@@ -73,17 +73,27 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void E01_LegacyF8UsesRuntimeVisualStyleAndTheme_GREEN()
+        public void E01_LegacyF8IsRetiredAndSharedVisualStyleIsPreserved()
         {
+            var designer = FormSource("QueryForm.Designer.cs");
             var queryForm = FormSource("QueryForm.cs");
             var localization = FormSource("QueryForm.Localization.cs");
+            var formLoad = FormSource("QueryForm.FormLoad.cs");
+            var sqlNavigator = FormSource("QueryForm.SqlNavigator.cs");
             var helper = Source("JasonQuery", "UI", "Helpers", "GridHelper.cs");
 
-            Assert.Contains("ApplyGridVisualStyle(c1GridTabList);", queryForm);
-            Assert.Contains("GridHelper.SetGridVisualStyle(grid);", queryForm);
-            Assert.Contains("SetTheme(c1GridTabList, \"VS2013Dark\");", localization);
-            Assert.Contains("SetTheme(c1GridTabList, \"(default)\");", localization);
-            Assert.Contains("var style = MyLibrary.IsDarkMode ? \"Office 2010 Black\" : MyLibrary.GridVisualStyle;", helper);
+            var legacySources = designer + queryForm + localization + formLoad + sqlNavigator;
+
+            Assert.IsFalse(legacySources.Contains("c1GridTabList"));
+            Assert.IsFalse(legacySources.Contains("tabTabList"));
+            Assert.IsFalse(legacySources.Contains("ResizeTabListGrid"));
+
+            var shared = FormSource("MainForm.SharedTabList.cs");
+            var visualStyle = MethodBody(shared, "private void ApplySharedTabListVisualParity()");
+
+            Assert.IsTrue(visualStyle.Contains("GridHelper.SetGridVisualStyle(grid);"));
+            Assert.IsTrue(visualStyle.Contains("GridHelper.SetGridVisualStyle(grid, 10);"));
+            Assert.IsTrue(helper.Contains("var style = MyLibrary.IsDarkMode ? \"Office 2010 Black\" : MyLibrary.GridVisualStyle;"));
         }
 
         [TestMethod]

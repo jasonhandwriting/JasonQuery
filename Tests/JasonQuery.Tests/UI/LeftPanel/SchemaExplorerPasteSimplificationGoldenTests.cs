@@ -31,6 +31,10 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 SchemaName = isColumn ? "ID, INTEGER" : "ORDERS",
                 SchemaNode = provider == DataSourceType.Oracle ? "JQ_OWNER" : "sampledb",
                 SchemaDbo = "dbo",
+                OracleSelectedOwner = provider == DataSourceType.Oracle ? "JQ_OWNER" : string.Empty,
+                HasQualifiedOracleSelectedOwner = provider == DataSourceType.Oracle && !isColumn,
+                CopyPasteScope = provider == DataSourceType.Oracle ? "JQ_OWNER" : string.Empty,
+                CopyPasteRawName = isColumn ? "ID" : "ORDERS",
                 IsColumnInfoRow = isColumn,
                 DisplayRowIndex = 3,
                 GroupLevel = 3
@@ -85,9 +89,9 @@ namespace JasonQuery.Tests.UI.LeftPanel
             CollectionAssert.DoesNotContain(columnMenu.ToArray(), SharedSchemaExplorerMenuCommand.PasteSelectAll);
 
             Assert.IsTrue(SharedSchemaExplorerPastePolicy.TryBuildText(LeftPanelTargetKind.QueryForm, table, SharedSchemaExplorerMenuCommand.PasteSelectAll, out var sql));
-            Assert.AreEqual("SELECT * FROM ORDERS", sql);
+            Assert.AreEqual("SELECT * FROM \"JQ_OWNER\".\"ORDERS\"", sql);
             Assert.IsTrue(SharedSchemaExplorerPastePolicy.TryBuildText(LeftPanelTargetKind.QueryForm, column, SharedSchemaExplorerMenuCommand.PasteName, out var name));
-            Assert.AreEqual("ID", name);
+            Assert.AreEqual("\"ID\"", name);
         }
     }
 }

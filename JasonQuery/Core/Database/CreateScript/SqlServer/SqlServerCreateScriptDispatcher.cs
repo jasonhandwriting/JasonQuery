@@ -1,8 +1,6 @@
-﻿using JasonQuery.Core.Database.CreateScript.SqlServer.Formatting;
-using JasonQuery.Core.Database.Metadata;
+﻿using JasonQuery.Core.Database.Metadata;
 using System;
 using System.Data;
-using System.Text;
 
 namespace JasonQuery.Core.Database.CreateScript.SqlServer
 {
@@ -16,8 +14,6 @@ namespace JasonQuery.Core.Database.CreateScript.SqlServer
             {
                 return script;
             }
-
-            var sbSqlLog = new StringBuilder();
 
             switch (request.SchemaType)
             {
@@ -63,18 +59,7 @@ namespace JasonQuery.Core.Database.CreateScript.SqlServer
                     }
             }
 
-            if (!string.IsNullOrWhiteSpace(script))
-            {
-                script = SqlServerCreateScriptFormatterDispatcher.Format
-                (
-                    request.SchemaType,
-                    request.SchemaNode,
-                    request.SchemaDbo,
-                    request.SchemaName,
-                    script
-                );
-            }
-
+            //Assemblers own the generated layout. Never reformat catalog SQL fragments or module bodies.
             return script;
         }
     }

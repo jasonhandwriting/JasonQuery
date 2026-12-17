@@ -54,6 +54,12 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.Table
             row["SchemaObject"] = metadataContext.connectionName;
             row["SchemaNode"] = metadataContext.databaseName;
             row["SchemaDbo"] = schemaDbo;
+
+            if (row.Table.Columns.Contains("SqlServerMetadataObjectName"))
+            {
+                row["SqlServerMetadataObjectName"] = tableName;
+            }
+
             row["SchemaType"] = schemaType;
             row["SchemaName"] = schemaName;
             row["ObjectID"] = objectId;

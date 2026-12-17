@@ -182,6 +182,7 @@
   <language category="form" class="SqlStatementViewerForm" type="object" id="btnShowAllCharacters2" attribute="ToolTipText" name="Show All Characters" />
   <language category="form" class="SqlStatementViewerForm" type="menueditor" id="SelectAll" attribute="Text" name="Select All" />
   <language category="form" class="SqlStatementViewerForm" type="menueditor" id="Copy" attribute="Text" name="Copy" />
+  <language category="form" class="SqlStatementViewerForm" type="msg" id="DdlDefinitionUnavailable" attribute="Text" name="To avoid generating incorrect or incomplete DDL, JasonQuery does not display object definitions that cannot be reliably retrieved or reconstructed." />
   <!-- CommitRollbackDialog-->
   <language category="form" class="CommitRollbackDialog" type="object" id="this" attribute="Text" name="Commit/Rollback" />
   <language category="form" class="CommitRollbackDialog" type="object" id="lblConnection" attribute="Text" name="Connection: " />
@@ -362,7 +363,6 @@
   <language category="form" class="ConnectionForm" type="object" id="grpLocalization" attribute="Text" name="Localization" />
   <language category="form" class="ConnectionForm" type="object" id="grpColorTheme" attribute="Text" name="Color Theme" />
   <language category="form" class="ConnectionForm" type="object" id="chkDarkMode" attribute="Text" name="Dark Mode" />
-  <language category="form" class="ConnectionForm" type="object" id="chkShowColumnInfo" attribute="Text" name="Show Column Info" />
   <language category="form" class="ConnectionForm" type="object" id="chkLog" attribute="Text" name="Enable Execution Logs (Advanced)" />
   <language category="form" class="ConnectionForm" type="object" id="rdoCreate" attribute="Text" name="Create New Database File" />
   <language category="form" class="ConnectionForm" type="object" id="rdoOpen" attribute="Text" name="Open Existing Database File" />
@@ -549,9 +549,7 @@
   <language category="form" class="GenerateSqlForm" type="object" id="rdoTable" attribute="Text" name="Table:" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoView" attribute="Text" name="View:" />
   <language category="form" class="GenerateSqlForm" type="object" id="btnSelectObject" attribute="Text" name="&amp;Select" />
-  <language category="form" class="GenerateSqlForm" type="object" id="rdoUpperAll" attribute="Text" name="UPPER case - All" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoUpperKeywords" attribute="Text" name="UPPER case - Keywords Only" />
-  <language category="form" class="GenerateSqlForm" type="object" id="rdoLowerAll" attribute="Text" name="lower case - All" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoLowerKeywords" attribute="Text" name="lower case - Keywords Only" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoDoNothing" attribute="Text" name="Do Nothing" />
   <language category="form" class="GenerateSqlForm" type="object" id="lblNumbers" attribute="Text" name="Number of column names per line:" />
@@ -577,6 +575,7 @@
   <language category="form" class="GenerateSqlForm" type="gridheader" id="NumericPrecision" attribute="Text" name="Numeric Precision" />
   <language category="form" class="GenerateSqlForm" type="msg" id="SelectSchemaFirst" attribute="Text" name="Please select a schema first." />
   <language category="form" class="GenerateSqlForm" type="msg" id="SelectDatabaseFirst" attribute="Text" name="Please select a specific database first." />
+  <language category="form" class="GenerateSqlForm" type="msg" id="MetadataProbeFailed" attribute="Text" name="Could not load the following table or view:&#x000A;{0}&#x000A;&#x000A;{1}&#x000A;&#x000A;Check the object name and access permissions, or resolve the reported error and try again." />
   <!-- SchemaBrowserForm-->
   <language category="form" class="SchemaBrowserForm" type="object" id="this" attribute="Text" name="Schema Browser" />
   <language category="form" class="SchemaBrowserForm" type="object" id="lblSchema" attribute="Text" name="Schema:" />
@@ -668,6 +667,9 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="btnRollbackSqlPreview" attribute="ToolTipText" name="Rollback" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnZoomInSqlPreview" attribute="ToolTipText" name="Zoom In&#x000A;Ctrl+Mouse Wheel Up" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnZoomOutSqlPreview" attribute="ToolTipText" name="Zoom Out&#x000A;Ctrl+Mouse Wheel Down" />
+  <language category="form" class="SchemaBrowserForm" type="object" id="lblOutdated1" attribute="Text" name="The displayed data may be outdated." />
+  <language category="form" class="SchemaBrowserForm" type="object" id="lblOutdated2" attribute="Text" name="Unapplied changes are preserved. Verify before proceeding." />
+  <language category="form" class="SchemaBrowserForm" type="object" id="btnOK" attribute="Text" name="OK" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Undo" attribute="Text" name="Undo" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Cut" attribute="Text" name="Cut" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Copy" attribute="Text" name="Copy" />
@@ -731,6 +733,16 @@
   <language category="form" class="SchemaBrowserForm" type="msg" id="SqlPreviewHint2" attribute="Text" name="-- Finally, press the &quot;Commit&quot; or &quot;Rollback&quot; button as needed." />
   <language category="form" class="SchemaBrowserForm" type="msg" id="InvalidPrimaryKeyValue" attribute="Text" name="Invalid Primary Key Value&#x000A;&#x000A;Column &quot;{0}&quot; is a primary key and cannot be empty.&#x000A;Oracle treats an empty string as NULL, and a primary key column cannot contain NULL.&#x000A;Enter a valid value or cancel the current edit.&#x000A;&#x000A;The change has not been executed." />
   <language category="form" class="SchemaBrowserForm" type="msg" id="InvalidNotNullValue" attribute="Text" name="Invalid Column Value&#x000A;&#x000A;Column &quot;{0}&quot; does not allow NULL.&#x000A;&#x000A;Oracle treats an empty string as NULL, and this column has a NOT NULL constraint.&#x000A;Enter a valid value or cancel the current edit.&#x000A;&#x000A;The change has not been executed." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserConfirmReloadAndDiscardUnappliedChanges" attribute="Text" name="The displayed data needs to be reloaded.&#x000A;&#x000A;Refreshing will replace the displayed data with data from the database and discard any unapplied changes. It will not commit or roll back the transaction.&#x000A;&#x000A;Do you want to continue?" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="DatabaseReadOnlyWriteDenied" attribute="Text" name="The current database is read-only. No data changes were sent." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="DatabaseWriteabilityUnverified" attribute="Text" name="Could not verify whether the current database is writable. No data changes were sent." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserTargetUnavailable" attribute="Text" name="The current database object, connection, or transaction could not be verified. The operation was stopped for safety." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserLoadedDataOutdated" attribute="Text" name="The displayed data may be outdated and cannot be edited safely." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserOperationPreparationFailed" attribute="Text" name="The current statement could not be prepared. It was not sent to the database." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserExecutionOutcomeUnknown" attribute="Text" name="The result of the database operation could not be confirmed. Do not repeat the operation. Verify the data and transaction state before continuing." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserSavepointRollbackUnverified" attribute="Text" name="Rollback to the savepoint could not be verified. Check the current transaction state before continuing." />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserConfirmApplyOutdatedData" attribute="Text" name="The displayed data may be outdated. Your local changes have been preserved. Continue applying these changes?" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserPreserveLocalChanges" attribute="Text" name="Preserve any unapplied changes you need and verify the transaction state before reloading data or reopening the Browser." />
   <!-- SchemaFilterDialog-->
   <language category="form" class="SchemaFilterDialog" type="object" id="this" attribute="Text" name="Table Filter" />
   <language category="form" class="SchemaFilterDialog" type="object" id="lblColumn" attribute="Text" name="Column:" />
@@ -952,23 +964,8 @@
   <language category="form" class="QueryForm" type="menugrid" id="UnfreezeColumn" attribute="Text" name="Unfreeze Column" />
   <language category="form" class="QueryForm" type="menugrid" id="Sort" attribute="Text" name="Sort" />
   <language category="form" class="QueryForm" type="menugrid" id="SortByNumber" attribute="Text" name="Sort by NUMBER" />
-  <language category="form" class="QueryForm" type="object" id="tabAutoReplace" attribute="Text" name="Auto Replace" />
-  <language category="form" class="QueryForm" type="object" id="tabSchemaInformation" attribute="Text" name="Schema Information" />
-  <language category="form" class="QueryForm" type="object" id="tabTabList" attribute="Text" name="Tab List" />
-  <language category="form" class="QueryForm" type="object" id="tabSqlNavigator" attribute="Text" name="SQL List" />
-  <language category="form" class="QueryForm" type="object" id="btnRefresh" attribute="ToolTipText" name="Refresh (Schema Information)" />
-  <language category="form" class="QueryForm" type="object" id="btnExpandCollapse" attribute="ToolTipText" name="Expand/Collapse" />
-  <language category="form" class="QueryForm" type="object" id="mnuExpandAll" attribute="Text" name="Expand All" />
-  <language category="form" class="QueryForm" type="object" id="mnuCollapseAll" attribute="Text" name="Collapse All" />
-  <language category="form" class="QueryForm" type="object" id="btnSettingOfFocus" attribute="ToolTipText" name="Setting of Focus" />
-  <language category="form" class="QueryForm" type="object" id="mnuFocusOnDataGrid" attribute="Text" name="After Pasting to Query Editor, Focus on Data Grid" />
-  <language category="form" class="QueryForm" type="object" id="mnuFocusOnQueryEditor" attribute="Text" name="After Pasting to Query Editor, Focus on Query Editor" />
-  <language category="form" class="QueryForm" type="object" id="lblSchemaType" attribute="Text" name="Schema Type:" />
-  <language category="form" class="QueryForm" type="object" id="lblSchemaFilter" attribute="Text" name="Filter:" />
-  <language category="form" class="QueryForm" type="object" id="btnHelp_SchemaFilter" attribute="ToolTipText" name="Filter by object, column name, and data type" />
   <language category="form" class="QueryForm" type="object" id="lblResultCopyQuotingWith" attribute="Text" name="Result Copy Quoting with:" />
   <language category="form" class="QueryForm" type="object" id="lblResultCopyFieldSeparator" attribute="Text" name="Result Copy Field Separator:" />
-  <language category="form" class="QueryForm" type="object" id="lblAutoReplace" attribute="Text" name="Auto Replace" />
   <language category="form" class="QueryForm" type="object" id="btnShowSql" attribute="ToolTipText" name="SQL Statement Viewer" />
   <language category="form" class="QueryForm" type="object" id="btnOptions" attribute="ToolTipText" name="Options" />
   <language category="form" class="QueryForm" type="object" id="mnuResultCopyQuotingWith" attribute="Text" name="Result Copy Quoting With" />
@@ -1010,9 +1007,6 @@
   <language category="form" class="QueryForm" type="statusbarobject" id="lblAverage" attribute="Text" name="Average:" />
   <language category="form" class="QueryForm" type="statusbarobject" id="lblCount" attribute="Text" name="Count:" />
   <language category="form" class="QueryForm" type="statusbarobject" id="lblSummary" attribute="Text" name="Sum:" />
-  <language category="form" class="QueryForm" type="gridheader" id="DoubleClickToSwitchTab" attribute="Text" name="Double-click the cell to switch to the tab" />
-  <language category="form" class="QueryForm" type="gridheader" id="Type" attribute="Text" name="Type" />
-  <language category="form" class="QueryForm" type="gridheader" id="SQLStatement" attribute="Text" name="SQL Statement" />
   <language category="form" class="QueryForm" type="gridheader" id="ColumnName" attribute="Text" name="Column Name" />
   <language category="form" class="QueryForm" type="gridheader" id="DataType" attribute="Text" name="Data Type" />
   <language category="form" class="QueryForm" type="msg" id="KeepNonExistingFile" attribute="Text" name="Keep non existing file" />
@@ -1074,14 +1068,14 @@
   <language category="form" class="QueryForm" type="msg" id="DoubleClickPaste" attribute="Text" name="(Double-Click to quickly paste)" />
   <language category="form" class="QueryForm" type="msg" id="RawDataModeDisableOnce" attribute="Text" name="Because this query contains large text or binary fields, the retrieved data may be specially processed to prevent performance issues; for example, the content might be condensed into a summary." />
   <language category="form" class="QueryForm" type="msg" id="Help_ColumnName" attribute="Text" name="After clicking on the column name, you can quickly switch to the specified column." />
-  <language category="form" class="QueryForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema Filter Overview" />
-  <language category="form" class="QueryForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="The Schema Filter allows you to search database objects using keywords and display the results in a tree structure.&#x000A;&#x000A;Supported object types include the following:&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;For Tables and Views, the filter also applies to:&#x000A;- Column names&#x000A;- Data types&#x000A;&#x000A;If the keyword matches either one, the table or view will be included in the result.&#x000A;&#x000A;This feature is especially useful when you know a column name but are not sure which tables or views reference it." />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryExecutionWarning" attribute="Text" name="This query requests database locks.&#x000A;&#x000A;JasonQuery will:&#x000A;• execute the original SQL without automatic paging;&#x000A;• keep the transaction and connection open;&#x000A;• require you to Commit or Rollback after execution.&#x000A;&#x000A;Review the WHERE condition carefully before continuing." />
   <language category="form" class="QueryForm" type="msg" id="DetectedLockingClause" attribute="Text" name="Detected locking clause:" />
   <language category="form" class="QueryForm" type="msg" id="LockingQuery" attribute="Text" name="Locking query" />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryCompletedPending" attribute="Text" name="The locking query completed. The transaction remains open. Commit or Rollback is required." />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryCancelledPending" attribute="Text" name="The locking query was cancelled after execution started. The transaction state may be uncertain. Commit or Rollback is required." />
   <language category="form" class="QueryForm" type="msg" id="AutoCompleteResolveError" attribute="Text" name="AutoComplete failed to retrieve suggestions. See SQL History for details." />
+  <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchPendingTransaction" attribute="Text" name="A transaction is still pending.&#x000A;&#x000A;Commit or roll back the transaction before switching databases." />
+  <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchRequiresStandaloneUse" attribute="Text" name="The USE statement must be executed separately from other SQL statements.&#x000A;&#x000A;No SQL statements were executed.&#x000A;&#x000A;Select only the USE statement and execute it again." />
   <language category="form" class="QueryForm" type="object" id="lblWelcome" attribute="Text" name="The following message will be automatically hidden after 2 minutes, or after you execute a SQL statement." />
   <language category="form" class="QueryForm" type="object" id="lblWelcome1" attribute="Text" name="[JasonQuery Tips]" />
   <language category="form" class="QueryForm" type="object" id="lblWelcome11" attribute="Text" name="F5: Executes the selected SQL block. If no text is selected, all content will be executed." />
@@ -2041,6 +2035,7 @@
   <language category="form" class="MainForm" type="gridheader" id="SQLStatement" attribute="Text" name="SQL Statement" />
   <language category="form" class="MainForm" type="gridheader" id="Keyword" attribute="Text" name="Keyword" />
   <language category="form" class="MainForm" type="gridheader" id="Replacement" attribute="Text" name="Replacement" />
+  <language category="form" class="MainForm" type="gridheader" id="DoubleClickToSwitchTab" attribute="Text" name="Double-click the cell to switch to the tab" />
   <language category="form" class="MainForm" type="msg" id="EmptyRecentFiles" attribute="Text" name="Are you sure you want to empty &quot;Recent Files&quot; ?" />
   <language category="form" class="MainForm" type="msg" id="EmptyMyFavorite" attribute="Text" name="Are you sure you want to empty &quot;My Favorite&quot; ?" />
   <language category="form" class="MainForm" type="msg" id="AliasName" attribute="Text" name="Alias Name: (Optional)" />
@@ -2051,6 +2046,7 @@
   <language category="form" class="MainForm" type="msg" id="CommitPrompt" attribute="Text" name="Not yet committed or rolled back!" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema Filter Overview" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="The Schema Filter allows you to search database objects using keywords and display the results in a tree structure.&#x000A;&#x000A;Supported object types include the following:&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;For Tables and Views, the filter also applies to:&#x000A;- Column names&#x000A;- Data types&#x000A;&#x000A;If the keyword matches either one, the table or view will be included in the result.&#x000A;&#x000A;This feature is especially useful when you know a column name but are not sure which tables or views reference it." />
+  <language category="form" class="MainForm" type="msg" id="DatabaseSwitchNotReady" attribute="Text" name="The database cannot be switched at this time.&#x000A;&#x000A;Please make sure the current operations have finished and try again." />
   <!-- ExportToFileForm-->
   <language category="form" class="ExportToFileForm" type="object" id="this" attribute="Text" name="Export All Data to File (Excel/CSV...)" />
   <language category="form" class="ExportToFileForm" type="object" id="lblFileName" attribute="Text" name="File name:" />
@@ -2169,8 +2165,7 @@
   <language category="Global" class="Global" type="msg" id="StoredProcedures" attribute="Text" name="Stored Procedure:" />
   <language category="Global" class="Global" type="msg" id="Triggers" attribute="Text" name="Trigger:" />
   <language category="Global" class="Global" type="msg" id="Truncated…" attribute="Text" name="…(truncated)" />
-  <language category="Global" class="Global" type="msg" id="Help_ColumnName" attribute="Text" name="This function may only be effective when querying a single table." />
-  <language category="Global" class="Global" type="msg" id="Help_ShowColumnInfo" attribute="Text" name="Display column information for Tables and Views in the Query Editor's &quot;Schema Information&quot;.&#x000A;&#x000A;When enabled, JasonQuery retrieves all column names and data types while loading the schema information.&#x000A;&#x000A;If the database contains a large number of Tables or Views, the schema initialization time may increase significantly.&#x000A;&#x000A;If you only need to browse object names, disabling this option can improve loading performance.&#x000A;&#x000A;You can change the setting from [Tools] &gt; [Options] &gt; [Query Editor]." />
+  <language category="Global" class="Global" type="msg" id="Help_ColumnName" attribute="Text" name="This feature supports queries involving one or more tables and views. Column comments are displayed when the source column can be identified and its comment is available." />
   <language category="Global" class="Global" type="msg" id="Help_RawDataMode" attribute="Text" name="Raw Data Mode significantly improves data display performance.&#x000A;&#x000A;When enabled, query results are displayed exactly as returned by the database, without much additional formatting or processing.&#x000A;&#x000A;As a result, the following display-related settings will not be applied:&#x000A;1. Date formatting&#x000A;2. Null value style&#x000A;3. Column type display&#x000A;4. Column comment display&#x000A;5. Auto-fit column width&#x000A;6. Cell Viewer (double-click action)&#x000A;&#x000A;Note:&#x000A;If the query result contains large text or binary data, this mode may be temporarily disabled for the current query to prevent performance or stability issues." />
   <language category="Global" class="Global" type="msg" id="Help_QueryTimeout" attribute="Text" name="This setting specifies the maximum time (in seconds) to wait for a server response when executing a query command before generating an error.&#x000A;&#x000A;The timeout is measured from the moment the query command is sent to the server.&#x000A;It includes only the waiting time for the server response and does not include the time required to fetch data.&#x000A;&#x000A;This is a connection-level setting and applies to all query editors created using this connection.&#x000A;&#x000A;The timeout value set in a Query Editor toolbar affects only that editor and takes precedence over this setting.&#x000A;&#x000A;A value of 0 indicates no time limit." />
   <language category="Global" class="Global" type="msg" id="PostgreSql22001DiagnosticTitle" attribute="Text" name="JasonQuery diagnostic hint:" />
@@ -2202,4 +2197,8 @@
   <language category="Global" class="Global" type="msg" id="Q298_EXECUTION_FAILED" attribute="Text" name="DDL execution was attempted, but the database returned an error. Inspect the target state before retrying." />
   <language category="Global" class="Global" type="msg" id="DdlPendingTransactionBlocked" attribute="Text" name="An unfinished transaction exists.&#x000A;&#x000A;A transaction has not yet been committed or rolled back.&#x000A;&#x000A;In Oracle or MySQL, table or column changes may implicitly commit unfinished transactions. To prevent unconfirmed data changes from being permanently committed, Execute has been disabled in this form.&#x000A;&#x000A;Return to the Query Editor, review SQL history and data, then decide whether to Commit or Rollback. Close and reopen this form afterward." />
   <language category="Global" class="Global" type="msg" id="DdlTransactionStateUnverified" attribute="Text" name="The transaction status could not be verified.&#x000A;&#x000A;The database transaction state could not be confirmed. To prevent unintended commits of data changes, Execute has been disabled in this form.&#x000A;&#x000A;Return to the Query Editor and check the connection, SQL history, and transaction state. Close and reopen this form after resolving the issue." />
+  <language category="Global" class="Global" type="msg" id="RuntimeLogReportGuidance" attribute="Text" name="If the problem persists, verify the transaction state and safely end the current connection. Select &quot;{RuntimeLogsOption}&quot; in the database connection window, reconnect, and reproduce the issue in a safe test environment. Review and remove sensitive information from the logs before submitting a GitHub issue. For security vulnerabilities, use private vulnerability reporting." />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryRequired" attribute="Text" name="The final outcome of the original database transaction could not be verified. Do not retry the transaction or make further data changes until its state has been verified. Preserve any unsaved changes you need." />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryCloseConsent" attribute="Text" name="The final outcome of the original database transaction could not be verified. Continuing to close JasonQuery will end the current connection. After reconnecting, verify the affected data. Do you want to continue closing JasonQuery?" />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryCleanupFailed" attribute="Text" name="The current connection could not be completely released. The transaction outcome is still unverified. After JasonQuery closes, reconnect and verify the affected data." />
 </JasonQuery>

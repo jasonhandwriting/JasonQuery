@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Data;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using System.Collections.Generic;
 using System.Linq;
 using System.Data;
@@ -17,7 +18,27 @@ namespace JasonQuery.Database.Providers.Executor
             var methodName = currentMethod.Name;
 
             //Composition of screening conditions ( (n.nspname = 'public' AND c.relname = 'customerinfo') OR (...) )
-            var tableFilters = string.Join(" OR ", tables.Select(t => $"(n.nspname = '{t.SchemaName}' AND c.relname = '{t.TableName}')"));
+            var predicates = new List<string>();
+
+            foreach (var table in tables)
+            {
+                var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral((string)table.SchemaName);
+                var tableLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral((string)table.TableName);
+
+                if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+                {
+                    return new DataTable();
+                }
+
+                predicates.Add($"(n.nspname = {schemaLiteral} AND c.relname = {tableLiteral})");
+            }
+
+            if (predicates.Count == 0)
+            {
+                return new DataTable();
+            }
+
+            var tableFilters = string.Join(" OR ", predicates);
 
             var sbSql = new StringBuilder();
 

@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using System;
@@ -30,6 +31,12 @@ namespace JasonQuery.UI.LeftPanel
             selection.HasQualifiedNonOracleColumnParent = false;
             selection.NonOracleRawParentTableName = string.Empty;
             selection.NonOracleRawColumnCaption = string.Empty;
+
+            if (selection.SourceType == DataSourceType.SqlServer && selection.IsColumnInfoRow)
+            {
+                selection.SqlServerRawObjectName = string.Empty;
+                selection.HasQualifiedSqlServerObjectIdentity = false;
+            }
 
             if (!IsNonOracle(selection.SourceType)
                 || selection.Kind != SchemaExplorerSelectionKind.ColumnInfo
@@ -63,9 +70,26 @@ namespace JasonQuery.UI.LeftPanel
                     || string.IsNullOrWhiteSpace(selection.ObjectId)
                     || !string.Equals(Raw(selectedDataRow, "SchemaDbo"), selection.SchemaDbo, StringComparison.Ordinal)
                     || !string.Equals(Raw(selectedDataRow, "ObjectID"), selection.ObjectId, StringComparison.Ordinal)
-                    || !TryUnprefixSqlServerTable(rawTable, selection.SchemaDbo, out _))
+                    || !TryUnprefixSqlServerTable(rawTable, selection.SchemaDbo, out var parentName))
                 {
                     return false;
+                }
+
+                //The selected Column DataRow is the source of the parent catalog name.
+                //Keep the legacy row shape available for old preview callers, but do not mark it as verified for shared F7 dispatch without the raw metadata field.
+                if (selectedDataRow.Table.Columns.Contains("SqlServerMetadataObjectName"))
+                {
+                    var catalogName = Raw(selectedDataRow, "SqlServerMetadataObjectName");
+
+                    if (string.IsNullOrWhiteSpace(catalogName)
+                        || !string.Equals(parentName, catalogName, StringComparison.Ordinal)
+                        || !int.TryParse(selection.ObjectId, out var objectId) || objectId <= 0)
+                    {
+                        return false;
+                    }
+
+                    selection.SqlServerRawObjectName = catalogName;
+                    selection.HasQualifiedSqlServerObjectIdentity = true;
                 }
             }
 
@@ -153,7 +177,7 @@ namespace JasonQuery.UI.LeftPanel
                     {
                         if (string.IsNullOrWhiteSpace(selection.SchemaDbo)
                             || string.IsNullOrWhiteSpace(selection.ObjectId)
-                            || !TryUnprefixSqlServerTable(rawTable, selection.SchemaDbo, out var tableName))
+                            || !TryResolveSqlServerDdlTable(selection, rawTable, out var tableName))
                         {
                             return false;
                         }
@@ -184,6 +208,85 @@ namespace JasonQuery.UI.LeftPanel
             return true;
         }
 
+        //Shared F7 dispatch requires catalog proof; the legacy preview policy alone is not authority to open a DDL form for an SQL Server object.
+        public static bool CanDispatchSqlServerDdl(SchemaExplorerSelectionInfo selection, bool requireColumnName)
+        {
+            if (selection == null)
+            {
+                return false;
+            }
+
+            if (selection.SourceType != DataSourceType.SqlServer)
+            {
+                return true;
+            }
+
+            return selection.HasQualifiedSqlServerObjectIdentity
+                   && TryCreate(selection, out _)
+                   && (!requireColumnName || (selection.HasQualifiedNonOracleColumnIdentity
+                       && DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(selection.NonOracleRawColumnName)));
+        }
+
+        public static bool CanOfferSqlServerDdlCommand(SchemaExplorerSelectionInfo selection, SharedSchemaExplorerMenuCommand command)
+        {
+            switch (command)
+            {
+                case SharedSchemaExplorerMenuCommand.CommentTable:
+                case SharedSchemaExplorerMenuCommand.DropTable:
+                case SharedSchemaExplorerMenuCommand.RenameTable:
+                case SharedSchemaExplorerMenuCommand.TruncateTable:
+                case SharedSchemaExplorerMenuCommand.AddColumn:
+                    {
+                        return CanDispatchSqlServerDdl(selection, false);
+                    }
+                case SharedSchemaExplorerMenuCommand.CommentColumn:
+                case SharedSchemaExplorerMenuCommand.RenameColumn:
+                case SharedSchemaExplorerMenuCommand.DropColumn:
+                    {
+                        return CanDispatchSqlServerDdl(selection, true);
+                    }
+                default:
+                    {
+                        return true;
+                    }
+            }
+        }
+
+        private static bool TryResolveSqlServerDdlTable(SchemaExplorerSelectionInfo selection, string parentCaption, out string tableName)
+        {
+            tableName = string.Empty;
+
+            if (!TryUnprefixSqlServerTable(parentCaption, selection.SchemaDbo, out var captionName)
+                || !DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(selection.SchemaNode)
+                || !DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(selection.SchemaDbo))
+            {
+                return false;
+            }
+
+            if (selection.HasQualifiedSqlServerObjectIdentity)
+            {
+                if (!int.TryParse(selection.ObjectId, out var objectId) || objectId <= 0
+                    || !string.Equals(captionName, selection.SqlServerRawObjectName, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                tableName = selection.SqlServerRawObjectName;
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(selection.SqlServerRawObjectName))
+                {
+                    return false;
+                }
+
+                tableName = captionName;
+            }
+
+            //Until the legacy DDL request supports explicit raw-name mode, reject values that would be interpreted as a different identifier by its API.
+            return DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(tableName);
+        }
+
         public static bool IsSameSelection(SchemaExplorerSelectionInfo captured, SchemaExplorerSelectionInfo current)
         {
             if (!TryCreate(captured, out var before) || !TryCreate(current, out var after))
@@ -202,6 +305,8 @@ namespace JasonQuery.UI.LeftPanel
                    && string.Equals(captured.SchemaNode, current.SchemaNode, StringComparison.Ordinal)
                    && string.Equals(captured.SchemaDbo, current.SchemaDbo, StringComparison.Ordinal)
                    && string.Equals(captured.ObjectId, current.ObjectId, StringComparison.Ordinal)
+                   && captured.HasQualifiedSqlServerObjectIdentity == current.HasQualifiedSqlServerObjectIdentity
+                   && string.Equals(captured.SqlServerRawObjectName, current.SqlServerRawObjectName, StringComparison.Ordinal)
                    && string.Equals(captured.NonOracleRawParentTableName, current.NonOracleRawParentTableName, StringComparison.Ordinal)
                    && string.Equals(captured.NonOracleRawColumnCaption, current.NonOracleRawColumnCaption, StringComparison.Ordinal)
                    && string.Equals(before.SchemaDatabase, after.SchemaDatabase, StringComparison.Ordinal)

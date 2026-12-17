@@ -1,4 +1,5 @@
-﻿using System;
+﻿using JasonQuery.Core.Database.Transactions;
+using System;
 using System.Data;
 
 namespace JasonQuery.Core.Database.Connection
@@ -31,6 +32,12 @@ namespace JasonQuery.Core.Database.Connection
             if (connect == null)
             {
                 errorMessage = $"{nameof(connect)} is null.";
+                return false;
+            }
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
                 return false;
             }
 

@@ -10,7 +10,7 @@
         //點到可顯示內容的 Table / View / Function / Procedure / Trigger / Index / Package
         SchemaObject = 2,
 
-        //點到欄位資訊列，例如 MyGlobal.IsShowColumnInfo 開啟後顯示的欄位列
+        //點到 Table / View 底下的欄位資訊列
         ColumnInfo = 3,
 
         //從 QueryForm 或外部指定物件開啟，不是從 Grid 點擊

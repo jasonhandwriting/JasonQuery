@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Data;
 using System.Text;
+using static JasonQuery.Core.Database.CreateScript.SqlServer.SqlServerCreateScriptExecutionHelper;
 
 namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.View
 {
@@ -7,12 +8,17 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.View
     {
         public string Build(string databaseName)
         {
+            return Build(databaseName, string.Empty);
+        }
+
+        public string Build(string databaseName, string excludeIsMsShippedClause)
+        {
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get View Column Information");
 
-            sbSql.AppendLine($"SELECT '{databaseName}' AS DbName,");
-            sbSql.AppendLine("       SCHEMA_NAME(v.Schema_ID) AS SchemaDbo,");
+            sbSql.AppendLine($"SELECT {UnicodeLiteral(databaseName)} AS DbName,");
+            sbSql.AppendLine("       s.Name AS SchemaDbo,");
             sbSql.AppendLine("       v.Name AS ViewName,");
             sbSql.AppendLine("       c.Column_ID AS OrdinalPosition,");
             sbSql.AppendLine("       c.Name AS ColumnName,");
@@ -30,10 +36,12 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.View
             sbSql.AppendLine("                          THEN '(' + CAST(c.Precision AS VARCHAR(5)) + ',' + CAST(c.Scale AS VARCHAR(5)) + ')'");
             sbSql.AppendLine("                     ELSE ''");
             sbSql.AppendLine("                END AS ColumnType");
-            sbSql.AppendLine($"  FROM {databaseName}.sys.Views v");
-            sbSql.AppendLine($"       JOIN {databaseName}.sys.Columns c ON v.Object_ID = c.Object_ID");
-            sbSql.AppendLine($"       JOIN {databaseName}.sys.Types t ON c.User_Type_ID = t.User_Type_ID");
-            sbSql.AppendLine(" WHERE t.Is_User_Defined = 0");
+            sbSql.AppendLine($"  FROM {QuoteIdentifier(databaseName)}.sys.All_Objects v");
+            sbSql.AppendLine($"       JOIN {QuoteIdentifier(databaseName)}.sys.Schemas s ON v.Schema_ID = s.Schema_ID");
+            sbSql.AppendLine($"       JOIN {QuoteIdentifier(databaseName)}.sys.All_Columns c ON v.Object_ID = c.Object_ID");
+            sbSql.AppendLine($"       JOIN {QuoteIdentifier(databaseName)}.sys.Types t ON c.User_Type_ID = t.User_Type_ID");
+            sbSql.AppendLine(" WHERE v.Type = 'V'");
+            sbSql.AppendLine($"   AND t.Is_User_Defined = 0{excludeIsMsShippedClause}");
             sbSql.Append(" ORDER BY DbName, SchemaDbo, ViewName, OrdinalPosition;");
 
             return sbSql.ToString();

@@ -94,12 +94,6 @@ namespace JasonQuery.Core.Config
         public static string SpecifiedSqlFile1 = string.Empty;
         public static string SpecifiedSqlFile2 = string.Empty;
 
-        //20241115 透過此變數，判斷是否要、何時要加載 Table 的所有欄位訊息
-        public static int ShowColumnInfo = -1;
-
-        public static bool IsShowColumnInfo = false;
-        public static bool IsSortByColumnName = false;
-        public static bool IsDefaultTabSchemaBrowser = false;
         public static bool IsAutoListMembers = false;
         public static bool ShouldSavePoint = false;
         public static int ProgressInsertInto = 0;
@@ -113,8 +107,6 @@ namespace JasonQuery.Core.Config
         public static string GlobalTemp3 = string.Empty; //暫存變數，判斷用！
         public static string GlobalTemp4 = string.Empty; //暫存變數，判斷用！
         public static string GlobalTemp5 = string.Empty; //暫存變數，判斷用！
-        public static string GlobalTemp6 = string.Empty; //20241207 暫存變數，判斷用！
-        public static string GlobalExecuteCommitRollback = string.Empty; //判斷Commit/Rollback！
         public static string GlobalTempDialog = string.Empty; //判斷 Dialog 視窗
 
         public static OracleReader OracleReader = new OracleReader();
@@ -299,30 +291,6 @@ namespace JasonQuery.Core.Config
             gridContextMenu.Show(c1Grid, new Point(x, y));
 
             c1Grid.SetActiveCell(row, col);
-        }
-
-        public static void DisplaySchemaBrowser(string schemaNode, string schemaType, string schemaName, string schemaDbo = "", string objectID = "", bool isGenerateAccessibleDescription = false)
-        {
-            using (var form = new SchemaBrowserForm())
-            {
-                form.DisplayRowIndex = -1;
-                form.SchemaNode = schemaNode;
-                form.SchemaType = schemaType;
-                form.SchemaName = DatabaseSqlExecutor.CurrentDataSource == DataSourceType.Oracle ? schemaName.ToUpper() : schemaName;
-                form.SchemaDbo = schemaDbo;
-                form.ObjectId = objectID;
-
-                if (isGenerateAccessibleDescription)
-                {
-                    form.AccessibleDescriptionString = $"{DateTime.Now:yyyyMMddHHmmssfff}";
-                }
-
-                //20250426 改寫 Width/Height 取值方法
-                var (formWidth, formHeight) = UIHelper.GetFormWidthHeightSettings(DomainUser, "SchemaBrowserFormWidth", "SchemaBrowserFormHeight", defaultWidth: form.ClientSize.Width, defaultHeight: form.ClientSize.Height);
-
-                form.ClientSize = new Size(formWidth - 16, formHeight - 38);
-                form.ShowDialog();
-            }
         }
 
         /// <summary>

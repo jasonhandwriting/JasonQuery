@@ -84,13 +84,6 @@ namespace JasonQuery.UI.Forms
             MessageBoxHelper.ShowNearCursor(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        private void btnHelp_ShowColumnInfo_Click(object sender, EventArgs e)
-        {
-            var message = LocalizationHelper.GetLanguageString("Display column information for Tables and Views in the Query Editor's \"Schema Information\".\r\n\r\nWhen enabled, JasonQuery retrieves all column names and data types while loading the schema information.\r\n\r\nIf the database contains a large number of Tables or Views, the schema initialization time may increase significantly.\r\n\r\nIf you only need to browse object names, disabling this option can improve loading performance.\r\n\r\nYou can change the setting from [Tools] > [Options] > [Query Editor].", "Global", "Global", "msg", "Help_ShowColumnInfo", "Text");
-
-            MessageBoxHelper.ShowNearCursor(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-
         private void btnHelp_SID_Click(object sender, EventArgs e)
         {
             //20260207 create new form: OracleSidHelpForm

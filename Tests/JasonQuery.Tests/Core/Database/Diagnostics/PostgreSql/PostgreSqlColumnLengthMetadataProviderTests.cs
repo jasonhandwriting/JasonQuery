@@ -246,6 +246,45 @@ namespace JasonQuery.Tests.Core.Database.Diagnostics.PostgreSql
             Assert.IsNull(columnInfo);
         }
 
+        [TestMethod]
+        [TestCategory("Unit")]
+        [TestCategory("PostgreSql")]
+        [TestCategory("Regression")]
+        public void GetColumnLengthInfo_WithCanonicalColumnInfo_ReturnsMetadata()
+        {
+            var table = CreateSchemaTable();
+
+            table.Columns["Schema_Browser"].ColumnName = "ColumnInfo";
+            table.Rows.Add("public", "a_test (0)", "t1, character varying(31)");
+
+            var provider = new PostgreSqlColumnLengthMetadataProvider(table);
+            var actual = provider.GetColumnLengthInfo("public", "a_test");
+
+            Assert.HasCount(1, actual);
+            Assert.AreEqual("t1", actual[0].ColumnName);
+            Assert.AreEqual(31, actual[0].CharacterMaximumLength);
+            Assert.IsFalse(table.Columns.Contains("Schema_Browser"));
+        }
+
+        [TestMethod]
+        [TestCategory("Unit")]
+        [TestCategory("PostgreSql")]
+        [TestCategory("Regression")]
+        public void GetColumnLengthInfo_WithBothColumns_PrefersCanonicalColumnInfo()
+        {
+            var table = CreateSchemaTable();
+
+            table.Columns.Add("ColumnInfo", typeof(string));
+            table.Rows.Add("public", "a_test (0)", "legacy, varchar(9)", "current, varchar(31)");
+
+            var provider = new PostgreSqlColumnLengthMetadataProvider(table);
+            var actual = provider.GetColumnLengthInfo("public", "a_test");
+
+            Assert.HasCount(1, actual);
+            Assert.AreEqual("current", actual[0].ColumnName);
+            Assert.AreEqual(31, actual[0].CharacterMaximumLength);
+        }
+
         private static DataTable CreateSchemaTable()
         {
             var table = new DataTable();

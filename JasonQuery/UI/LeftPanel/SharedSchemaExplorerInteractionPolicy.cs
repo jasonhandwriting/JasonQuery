@@ -80,4 +80,29 @@ namespace JasonQuery.UI.LeftPanel
             return selection != null && (selection.Kind == SchemaExplorerSelectionKind.SchemaObject || selection.Kind == SchemaExplorerSelectionKind.ColumnInfo || selection.Kind == SchemaExplorerSelectionKind.ExternalObject) && !string.IsNullOrWhiteSpace(selection.SchemaName);
         }
     }
+
+    //V15: only a matching, single-use left gesture can authorize MouseUp navigation.
+    internal sealed class SharedSchemaExplorerMouseGestureGate
+    {
+        private object _pressedGrid;
+
+        internal void Begin(object grid, bool isLeftButton)
+        {
+            _pressedGrid = isLeftButton ? grid : null;
+        }
+
+        internal bool TryConsume(object grid, bool isLeftButton)
+        {
+            var authorized = isLeftButton && grid != null && ReferenceEquals(_pressedGrid, grid);
+
+            Cancel();
+
+            return authorized;
+        }
+
+        internal void Cancel()
+        {
+            _pressedGrid = null;
+        }
+    }
 }

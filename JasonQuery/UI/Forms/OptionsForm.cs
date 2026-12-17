@@ -6358,7 +6358,7 @@ namespace JasonQuery.UI.Forms
 
         private void btnHelp_ColumnComment_Click(object sender, EventArgs e)
         {
-            var message = LocalizationHelper.GetLanguageString("This feature is only effective when querying a single table.", "Global", "Global", "msg", "Help_ColumnName", "Text");
+            var message = LocalizationHelper.GetLanguageString("This feature supports queries involving one or more tables and views. Column comments are displayed when the source column can be identified and its comment is available.", "Global", "Global", "msg", "Help_ColumnName", "Text");
 
             MessageBoxHelper.ShowNearCursor(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

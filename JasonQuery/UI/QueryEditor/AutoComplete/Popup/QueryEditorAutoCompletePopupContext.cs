@@ -12,8 +12,6 @@ namespace JasonQuery.UI.QueryEditor.AutoComplete.Popup
 
         public string QueryEditorFontSize { get; set; }
 
-        public int SplitterDistance { get; set; }
-
         public int MainFormLeft { get; set; }
 
         public int MainFormTop { get; set; }

@@ -74,6 +74,12 @@ namespace JasonQuery.UI.Forms
                 //特殊狀態下，C1TrueDBGrid 可能無法取得 DataBoundItem，改用 fallback
             }
 
+            //A filtered display index is not a DataTable.Rows index.
+            if (ReferenceEquals(grid, c1GridData) && _dtTableData != null && !string.IsNullOrEmpty(_dtTableData.DefaultView.RowFilter))
+            {
+                return null;
+            }
+
             if (_dtTableData == null || displayRowIndex >= _dtTableData.Rows.Count)
             {
                 return null;

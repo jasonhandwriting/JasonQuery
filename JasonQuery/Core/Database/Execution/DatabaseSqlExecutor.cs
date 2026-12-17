@@ -26,6 +26,7 @@ using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.QueryEditor;
 using JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.Table;
 using JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.View;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Logging;
 using JasonQuery.UI.Helpers;
 using JasonQuery.UI.LeftPanel;
@@ -1365,6 +1366,42 @@ namespace JasonQuery.Core.Database.Execution
             ExecuteQueryToDataTable(columnInfoSql, ref dtColumnName);
         }
 
+        //Generator metadata uses exact raw owner and object values, not the legacy login-scoped API.
+        public static void GetQualifiedColumnInfoAndPKInfo_Oracle(string owner, string schemaType, string rawName, ref DataTable dtColumnName, ref string pk, ref string columnInfoSql)
+        {
+            dtColumnName = null;
+            pk = string.Empty;
+            columnInfoSql = OracleTableColumnInfoSqlBuilder.BuildQualifiedColumnInfo(owner, rawName);
+
+            if (string.IsNullOrEmpty(columnInfoSql))
+            {
+                throw new InvalidOperationException("Oracle Generate SQL object identity is incomplete.");
+            }
+
+            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Tables))
+            {
+                var pkSql = OracleTableColumnInfoSqlBuilder.BuildQualifiedPrimaryKeyInfo(owner, rawName);
+
+                if (string.IsNullOrEmpty(pkSql))
+                {
+                    throw new InvalidOperationException("Oracle Generate SQL primary key identity is incomplete.");
+                }
+
+                var dtPk = new DataTable();
+
+                ExecuteQueryToDataTable(pkSql, ref dtPk);
+
+                if (dtPk == null)
+                {
+                    throw new InvalidOperationException("Oracle primary key metadata could not be loaded.");
+                }
+
+                pk = BuildPrimaryKeyText(dtPk);
+            }
+
+            ExecuteQueryToDataTable(columnInfoSql, ref dtColumnName);
+        }
+
         private static string LoadOraclePrimaryKeyText(string schemaName)
         {
             var pkSql = OracleTableColumnInfoSqlBuilder.BuildPrimaryKeyInfo(schemaName, DbUserUppercase);
@@ -1401,11 +1438,21 @@ namespace JasonQuery.Core.Database.Execution
 
                 columnInfoSql = PostgreSqlTableColumnInfoSqlBuilder.BuildTableColumnInfo(schemaNode, schemaName);
 
-                ExecuteQueryToDataTable(columnInfoSql, ref dtColumnName);
+                if (!string.IsNullOrEmpty(columnInfoSql))
+                {
+                    ExecuteQueryToDataTable(columnInfoSql, ref dtColumnName);
+                }
+
                 return;
             }
 
             var sql = PostgreSqlTableColumnInfoSqlBuilder.BuildViewColumnInfoProbeSql(schemaNode, schemaName);
+
+            if (string.IsNullOrEmpty(sql))
+            {
+                return;
+            }
+
             var dtSchema = new DataTable();
             var dtData = MyGlobal.PostgreSqlReader.ExecuteQueryPaged100Rows(sql, 0, 0, out bool isRollback, out bool isPermissionDenied, out string errorMessage, out var errCode, out dtSchema);
             var columnInfoCollector = SchemaColumnInfoBuilder.Build(CurrentDataSource, dtSchema);
@@ -1416,11 +1463,64 @@ namespace JasonQuery.Core.Database.Execution
             }
         }
 
+        //Generator-owned metadata reads must not roll back the enclosing user transaction.
+        internal static void GetGeneratorColumnInfoAndPKInfo_PostgreSql(string schemaNode, string schemaType, string schemaName, DataTable probeSchema, ref DataTable dtColumnName, ref string pk, ref string columnInfoSql)
+        {
+            dtColumnName = null;
+            pk = string.Empty;
+            columnInfoSql = string.Empty;
+
+            if (probeSchema == null || probeSchema.Rows.Count == 0)
+            {
+                throw new InvalidOperationException("PostgreSQL Generate SQL probe metadata is unavailable.");
+            }
+
+            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Tables))
+            {
+                var pkSql = PostgreSqlTableColumnInfoSqlBuilder.BuildPrimaryKeyInfo(schemaNode, schemaName);
+
+                columnInfoSql = PostgreSqlTableColumnInfoSqlBuilder.BuildTableColumnInfo(schemaNode, schemaName);
+
+                if (string.IsNullOrEmpty(pkSql) || string.IsNullOrEmpty(columnInfoSql))
+                {
+                    throw new InvalidOperationException("PostgreSQL Generate SQL catalog identity is incomplete.");
+                }
+
+                var dtPk = MyGlobal.PostgreSqlReader.ExecuteBrowserMetadataQueryToDataTable(pkSql);
+
+                if (dtPk == null)
+                {
+                    throw new InvalidOperationException("PostgreSQL primary key metadata could not be loaded.");
+                }
+
+                pk = BuildPrimaryKeyText(dtPk);
+                dtColumnName = MyGlobal.PostgreSqlReader.ExecuteBrowserMetadataQueryToDataTable(columnInfoSql);
+
+                return;
+            }
+
+            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Views))
+            {
+                //The protected probe already read KeyInfo for this exact qualified object.
+                var collector = SchemaColumnInfoBuilder.Build(DataSourceType.PostgreSql, probeSchema);
+
+                if (collector == null)
+                {
+                    throw new InvalidOperationException("PostgreSQL View column metadata is unavailable.");
+                }
+
+                dtColumnName = PostgreSqlViewColumnInfoTableBuilder.Build(probeSchema, collector);
+                return;
+            }
+
+            throw new InvalidOperationException("PostgreSQL Generate SQL object type is invalid.");
+        }
+
         private static string LoadPostgreSqlPrimaryKeyText(string schemaNode, string schemaName)
         {
             var pkSql = PostgreSqlTableColumnInfoSqlBuilder.BuildPrimaryKeyInfo(schemaNode, schemaName);
 
-            return LoadPrimaryKeyText(pkSql);
+            return string.IsNullOrEmpty(pkSql) ? string.Empty : LoadPrimaryKeyText(pkSql);
         }
 
         public static void GetColumnInfoAndPKInfo_SqlServer(string schemaNode, string schemaType, string schemaName, string schemaDbo, string objectId, ref DataTable dtColumnName, ref string pk, ref string columnInfoSql)
@@ -1499,6 +1599,11 @@ namespace JasonQuery.Core.Database.Execution
 
         public static void ExecuteQueryToDataTable(string sql, ref DataTable dt, bool showAlertOnError = true)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                throw new InvalidOperationException(TransactionRecoveryState.BlockedMessage);
+            }
+
             switch (GetEffectiveDataSourceType())
             {
                 case DataSourceType.Oracle:
@@ -1536,11 +1641,8 @@ namespace JasonQuery.Core.Database.Execution
                 TargetSchemaTable = dtTargetSchemaTable,
                 DbConnectionName = DbConnectionName,
                 DbUserNameUppercase = DbUserUppercase,
-
-                NeedSchemaRows = MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser),
-
-                SortByColumnName = MyGlobal.IsSortByColumnName,
-
+                NeedSchemaRows = true,
+                SortByColumnName = false,
                 ExecuteQuery = ExecuteMetadataQuery
             };
         }
@@ -1602,16 +1704,12 @@ namespace JasonQuery.Core.Database.Execution
 
             dtNewSchema.Columns.Add("SchemaType");
             dtNewSchema.Columns.Add("SchemaName");
+            dtNewSchema.Columns.Add("ColumnInfo");
 
-            if (MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser))
+            if (effectiveDataSourceType == DataSourceType.PostgreSql || effectiveDataSourceType == DataSourceType.SqlServer || effectiveDataSourceType == DataSourceType.MySql)
             {
-                dtNewSchema.Columns.Add("ColumnInfo");
-
-                if (effectiveDataSourceType == DataSourceType.PostgreSql || effectiveDataSourceType == DataSourceType.SqlServer || effectiveDataSourceType == DataSourceType.MySql)
-                {
-                    //Raw metadata identifier is never derived from the formatted ColumnInfo caption.
-                    dtNewSchema.Columns.Add("NonOracleMetadataColumnName");
-                }
+                //Raw metadata identifier is never derived from the formatted ColumnInfo caption.
+                dtNewSchema.Columns.Add("NonOracleMetadataColumnName");
             }
 
             if (effectiveDataSourceType == DataSourceType.Oracle)
@@ -1625,6 +1723,7 @@ namespace JasonQuery.Core.Database.Execution
                 case DataSourceType.SqlServer:
                     {
                         dtNewSchema.Columns.Add("SchemaDbo");
+                        dtNewSchema.Columns.Add("SqlServerMetadataObjectName");
                         dtNewSchema.Columns.Add("ObjectID");
                         dtNewSchema.Columns.Add("CreateDate");
                         dtNewSchema.Columns.Add("ModifyDate");
@@ -1633,6 +1732,7 @@ namespace JasonQuery.Core.Database.Execution
                     }
                 case DataSourceType.MySql:
                     {
+                        dtNewSchema.Columns.Add("MySqlMetadataObjectName");
                         dtNewSchema.Columns.Add("CreateDate");
                         dtNewSchema.Columns.Add("ModifyDate");
 
@@ -2063,6 +2163,30 @@ namespace JasonQuery.Core.Database.Execution
             MyGlobal.ClearMemory();
         }
 
+        public static void GetQualifiedTableInfo_Oracle(string owner, out DataTable dtTable)
+        {
+            var sql = OracleQueryEditorSqlBuilder.BuildTableInfo(owner);
+
+            if (string.IsNullOrEmpty(sql))
+            {
+                throw new InvalidOperationException("Oracle Generate SQL owner is unavailable.");
+            }
+
+            ExecuteQueryToOutDataTable(sql, out dtTable);
+        }
+
+        public static void GetQualifiedViewInfo_Oracle(string owner, out DataTable dtView)
+        {
+            var sql = OracleQueryEditorSqlBuilder.BuildViewInfo(owner);
+
+            if (string.IsNullOrEmpty(sql))
+            {
+                throw new InvalidOperationException("Oracle Generate SQL owner is unavailable.");
+            }
+
+            ExecuteQueryToOutDataTable(sql, out dtView);
+        }
+
         public static void GetTableInfo_Oracle(string schemaName, out DataTable dtTable)
         {
             var normalizedSchemaName = NormalizeOracleSchemaName(schemaName);
@@ -2137,7 +2261,7 @@ namespace JasonQuery.Core.Database.Execution
                     TargetSchemaTable = candidateSchema,
                     DbConnectionName = DbConnectionName,
                     IsVersion11OrGreater = DbServerVersion == ">=11",
-                    SortByColumnName = MyGlobal.IsSortByColumnName,
+                    SortByColumnName = false,
                     EnableFunctionAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedFunctions,
                     EnableTableAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTables,
                     EnableTriggerAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTriggers,
@@ -2253,7 +2377,7 @@ namespace JasonQuery.Core.Database.Execution
                 var options = new SqlServerQueryEditorMetadataLoadOptions
                 {
                     excludeIsMsShippedClause = ExcludeNativeDatabase ? "\r\n   AND Is_Ms_Shipped <> 1" : string.Empty,
-                    sortByColumnName = MyGlobal.IsSortByColumnName ? "Column_Name;" : "Ordinal_Position;",
+                    sortByColumnName = "Ordinal_Position;",
                     enableFunctionAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedFunctions,
                     enableTableAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTables,
                     enableTriggerAutoComplete = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTriggers,
@@ -2372,7 +2496,7 @@ namespace JasonQuery.Core.Database.Execution
 
                 var options = new MySqlQueryEditorMetadataLoadOptions
                 {
-                    AddSchemaRow = MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser),
+                    AddSchemaRow = true,
                     AutoCompleteFunction = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedFunctions,
                     AutoCompleteTable = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTables,
                     AutoCompleteTrigger = canUseDatabaseScopedAutoComplete && MyLibrary.AutoCompleteUserDefinedTriggers,
@@ -2628,14 +2752,16 @@ namespace JasonQuery.Core.Database.Execution
                 return dtResult;
             }
 
+            var sourceType = GetEffectiveDataSourceType();
+
             var tableList = tables
                 .Where(t => !string.IsNullOrWhiteSpace(t.Table))
                 .Select
                  (
                      t =>
                      (
-                         Schema: (t.Schema ?? string.Empty).Trim(),
-                         Table: t.Table.Trim()
+                         Schema: sourceType == DataSourceType.PostgreSql ? t.Schema : (t.Schema ?? string.Empty).Trim(),
+                         Table: sourceType == DataSourceType.PostgreSql ? t.Table : t.Table.Trim()
                      )
                  )
                 .Distinct()
@@ -2648,7 +2774,7 @@ namespace JasonQuery.Core.Database.Execution
 
             var sql = string.Empty;
 
-            switch (GetEffectiveDataSourceType())
+            switch (sourceType)
             {
                 case DataSourceType.Oracle:
                     {

@@ -138,6 +138,7 @@
     <Compile Include="Core\Config\AppConfigHelper.cs" />
     <Compile Include="Core\Database\DdlPreview\DdlPendingTransactionProtectionPolicy.cs" />
     <Compile Include="Core\Database\DdlPreview\DdlTransactionEvidencePolicy.cs" />
+    <Compile Include="Core\Database\Execution\EditorDatabaseSwitchPolicy.cs" />
     <Compile Include="Core\Security\ConnectionCredentials\ConnectionCredentialStorageContract.cs" />
     <Compile Include="Core\Security\ConnectionCredentials\ConnectionCredentialStorageMigrationBoundary.cs" />
     <Compile Include="Core\Security\ConnectionCredentials\ConnectionCredentialStorageVersion.cs" />
@@ -591,6 +592,7 @@
     <Compile Include="Core\SchemaExplorer\Selection\ISchemaExplorerRowReader.cs" />
     <Compile Include="Core\SchemaExplorer\Selection\SchemaExplorerGroupLevelPolicy.cs" />
     <Compile Include="Core\SchemaExplorer\Selection\SchemaExplorerSelectionInfo.cs" />
+    <Compile Include="Core\SchemaExplorer\Selection\SchemaBrowserObjectIdentityPolicy.cs" />
     <Compile Include="Core\SchemaExplorer\Selection\SchemaExplorerSelectionKind.cs" />
     <Compile Include="Core\SchemaExplorer\Selection\SchemaExplorerSelectionResolver.cs" />
     <Compile Include="Core\SchemaExplorer\Selection\SchemaExplorerSelectionResolveRequest.cs" />
@@ -754,9 +756,6 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\Forms\QueryForm.KeyCommands.ResultGridNavigation.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="UI\Forms\QueryForm.LeftPanel.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\Forms\QueryForm.Localization.cs">
@@ -931,9 +930,6 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\Forms\SchemaBrowserForm.Navigation.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="UI\Forms\SchemaBrowserForm.SchemaExplorerGrid.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="UI\Forms\SchemaBrowserForm.SchemaExplorerSelection.cs">

@@ -14,7 +14,7 @@ namespace JasonQuery.Core.Data.Schema
         public static ColumnInfoCollector Build(DataTable dtSchemaTable)
         {
             var isUsedProviderFallback = false;
-            var collector = new ColumnInfoCollector();
+            var collector = new ColumnInfoCollector(useExactIdentity: true);
 
             DataTableColumnHelper.SafeAddColumn(dtSchemaTable, "UsedProviderFallback"); //20260306 新增 UsedProviderFallback 欄位
 
@@ -77,11 +77,11 @@ namespace JasonQuery.Core.Data.Schema
                     //用一段 SQL 查出指定的 SchemaName + TableName 的所有正確的欄位型別
                     DataTable dtCatalogInfo = PostgreSqlSqlExecutor.GetPostgreSqlCatalogTypeInfo(targetTables);
 
-                    //Create Catalog Map：Key = Schema.Table.Column
+                    //Create Catalog Map: preserve the three raw identifier parts independently.
                     var catalogMap = dtCatalogInfo.AsEnumerable()
                                                   .ToDictionary
                                                    (
-                                                       r => $"{r["SchemaName"]}.{r["TableName"]}.{r["ColumnName"]}".ToLowerInvariant(),
+                                                       r => BuildCatalogIdentityKey(r.GetSafeString("SchemaName"), r.GetSafeString("TableName"), r.GetSafeString("ColumnName")),
                                                        r => $"{r["TrueTypeName"]}"
                                                    );
 
@@ -94,7 +94,7 @@ namespace JasonQuery.Core.Data.Schema
                             var schema = dr.GetSafeString("BaseSchemaName");
                             var table = dr.GetSafeString("BaseTableName");
                             var column = dr.GetSafeString("BaseColumnName");
-                            var cacheKey = $"{schema}.{table}.{column}".ToLowerInvariant();
+                            var cacheKey = BuildCatalogIdentityKey(schema, table, column);
 
                             if (catalogMap.TryGetValue(cacheKey, out string sTrueType))
                             {
@@ -116,6 +116,11 @@ namespace JasonQuery.Core.Data.Schema
             }
 
             return collector;
+        }
+
+        private static (string SchemaName, string TableName, string ColumnName) BuildCatalogIdentityKey(string schemaName, string tableName, string columnName)
+        {
+            return (schemaName, tableName, columnName);
         }
     }
 }

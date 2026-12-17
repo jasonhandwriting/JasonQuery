@@ -26,6 +26,7 @@ namespace JasonQuery.Core.Database.Diagnostics.PostgreSql
             var normalizedSchemaName = NormalizeSchemaName(schemaName);
             var normalizedTableName = NormalizeIdentifierName(tableName);
             var ordinalPosition = 0;
+            var columnInfoField = _schemaTable.Columns.Contains("ColumnInfo") ? "ColumnInfo" : "Schema_Browser";
 
             foreach (DataRow row in _schemaTable.Rows)
             {
@@ -37,7 +38,7 @@ namespace JasonQuery.Core.Database.Diagnostics.PostgreSql
                     continue;
                 }
 
-                var schemaBrowserText = Convert.ToString(row["Schema_Browser"]);
+                var schemaBrowserText = Convert.ToString(row[columnInfoField]);
 
                 if (!TryParseSchemaBrowserText(schemaBrowserText, out var columnName, out var dataType, out var maxLength))
                 {
@@ -86,7 +87,9 @@ namespace JasonQuery.Core.Database.Diagnostics.PostgreSql
 
         private static bool HasRequiredColumns(DataTable schemaTable)
         {
-            return schemaTable.Columns.Contains("SchemaNode") && schemaTable.Columns.Contains("SchemaName") && schemaTable.Columns.Contains("Schema_Browser");
+            return schemaTable.Columns.Contains("SchemaNode")
+                   && schemaTable.Columns.Contains("SchemaName")
+                   && (schemaTable.Columns.Contains("ColumnInfo") || schemaTable.Columns.Contains("Schema_Browser"));
         }
 
         private static bool TryParseSchemaBrowserText(string schemaBrowserText, out string columnName, out string dataType, out int maxLength)

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -578,23 +578,6 @@
   </data>
   <data name="txtSupportInfo.Text" xml:space="preserve">
     <value>JasonQuery for PostgreSQL supports PostgreSQL server since 7.1 version to 12, EnterpriseDB/EnterpriseDB Advanced Server/Postgres Plus Advanced Server/EDB Postgres Advanced Server, Pervasive Postgres SQL servers, Heroku Postgres.</value>
-  </data>
-  <data name="btnHelp_ShowColumnInfo.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
-    <value>
-        iVBORw0KGgoAAAANSUhEUgAAAA8AAAAPCAYAAAA71pVKAAAABGdBTUEAALGPC/xhBQAAAAlwSFlzAAAO
-        vAAADrwBlbxySQAAAp9JREFUOE9FU1tM01AYbliC7IknEi3yRng1MTHxwQcS9mKiiQ8SfNSYGRJCnBcu
-        iRgI0agM3/AWCT54ociCEkcHMjEMZERARrbIZSsr020gUOkoa3u2nd9z2g1P8uX7/++ytWnLFM7spm7x
-        xHS2Y0Gzd/7QuPuLWphAvkeY7lT3/tbZpR1kyVfMw4uqtX1Bs3Utaa4BAUmLO1m0rWKczgBQDpCd6tQn
-        uZqvcWQ1iuOxtKV1VrE5A+kJXwKpkpYDlMWAchj0HICen6lOfZoj+Rp6pcyb5X22zS+7vDFN/avlsIIw
-        rKzHcKPjJpQfr4BGxw1YjcZgn+h7xKc5mh+KHLBMvXfb3hNISWIqAzvk14NCzChR9L0dOJypvkt8MZWF
-        noAs0R5zmU9wbuEAxQ9yEFdyML+2AS9eD4Cx5zVyd6amZA3tk6CgK3ycYy59EMOzSQ1H5CxE9rImyxmD
-        p5dFOHvhIhwrrzBmohm6P6HiOtJjzvevyXNbOgSlDAR3/8MbjMJRUjpx6rQxF/QQAc2f6w/LTPWrUHhk
-        XcHf/yAwkTHwoLffuNzCXvDnCGi+ui8UZk4+WeC6/ZvIl0QwmdCxL6EbTECZPJ4CTH8yqUO3fwvRHlPp
-        nLHXcj+lwbACY7/0Q9x59s74Z3PXDnWaq+WWJdpjmsaibJVz2nV9NKq6hDQeFjUYjmq4UKYzAQyLOlDf
-        MSqqVc5vrrYvGyzTPZO0lLaN2yofTU3UuwW1N5SC94IKgxECQSOzCapTv7JraqL07rjt6fyW+Y47eMFa
-        0uyxlbV7XWeez0sNfBQ9ntvFL0P7QLmBFxHVyzq8riMtHlvz56j5bhdOpy9uuTq0whbdctuLm0a4khY+
-        bG31yJSLm0e4ottu+7WPq+zD6UT+q2KYf4mrhHM3YJ3IAAAAAElFTkSuQmCC
-</value>
   </data>
   <data name="c1GridDBInfo.Images" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>

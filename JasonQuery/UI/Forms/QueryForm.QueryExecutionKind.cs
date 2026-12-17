@@ -1,9 +1,13 @@
 ﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Config;
+using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Localization;
 using JasonQuery.Core.QueryEngine.Execution;
 using JasonQuery.Core.Database.Transactions.LockingQueries;
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using System.Windows.Forms;
 
 namespace JasonQuery.UI.Forms
 {
@@ -36,6 +40,43 @@ namespace JasonQuery.UI.Forms
             public int QueryCount { get; set; }
             public string StatementType { get; set; } = string.Empty;
             public string StatementText { get; set; } = string.Empty;
+        }
+
+        private bool TryAuthorizeEditorDatabaseSwitch(string sql)
+        {
+            var decision = EditorDatabaseSwitchPolicy.Evaluate(_currentSourceType, sql, AppConfigHelper.IsNotCommitYet);
+
+            if (decision == EditorDatabaseSwitchDecision.OrdinarySql)
+            {
+                return true;
+            }
+
+            if (decision == EditorDatabaseSwitchDecision.StandaloneUse)
+            {
+                var main = DatabaseSwitchHost;
+
+                if (main != null && main.OwnsDatabaseSwitchEditor(this) && main.CanProcessDatabaseSwitchRequest())
+                {
+                    return true;
+                }
+
+                var notReadyMessage = LocalizationHelper.GetLanguageString("The database cannot be switched at this time.\r\n\r\nPlease make sure the current operations have finished and try again.", "form", "MainForm", "msg", "DatabaseSwitchNotReady", "Text");
+
+                MessageBox.Show(this, notReadyMessage, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            var pending = decision == EditorDatabaseSwitchDecision.RejectPending;
+
+            var message = LocalizationHelper.GetLanguageString
+            (
+                pending ? EditorDatabaseSwitchPolicy.PendingMessage : EditorDatabaseSwitchPolicy.MixedBatchMessage,
+                "form", "QueryForm", "msg",
+                pending ? "DatabaseSwitchPendingTransaction" : "DatabaseSwitchRequiresStandaloneUse", "Text"
+            );
+
+            MessageBox.Show(this, message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
         }
 
         private QueryExecutionKindResult AnalyzeQueryExecutionKind(string queryText)

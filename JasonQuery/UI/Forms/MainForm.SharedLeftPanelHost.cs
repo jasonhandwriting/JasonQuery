@@ -69,6 +69,7 @@ namespace JasonQuery.UI.Forms
         private void SharedLeftPanelTabSelectionChanged(object sender, EventArgs e)
         {
             RefreshSharedLeftPanelHostState();
+            TryFocusActiveBrowserObjectInSharedSchemaExplorer();
         }
 
         private void SharedLeftPanelWorkspaceVisibilityChanged(object sender, EventArgs e)

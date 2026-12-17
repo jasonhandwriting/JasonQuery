@@ -82,6 +82,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string ConnectTo()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var errorMessage = string.Empty;
 
             _verifiedSessionUser = string.Empty;
@@ -246,8 +251,32 @@ namespace JasonQuery.Database.Providers.Readers
             return message.ToString().TrimEnd('\r', '\n');
         }
 
+        internal DatabaseTransactionExecutionResult ExecuteVerifiedTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return new DatabaseTransactionExecutionResult(DatabaseTransactionExecutionOutcome.Unverified, TransactionRecoveryState.BlockedMessage);
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+
+            return DatabaseTransactionActionCoordinator.ExecuteManagedTransaction(actionKind, connection, transaction, () =>
+            {
+                if (ReferenceEquals(_transaction, transaction))
+                {
+                    _transaction = null;
+                }
+            });
+        }
+
         public string Commit()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -270,6 +299,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string Rollback()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -465,8 +499,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -481,6 +513,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[3], out startRow);
                     int.TryParse(parts[4], out pageLength);
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new OracleScript(sql))
                 {
@@ -631,6 +665,12 @@ namespace JasonQuery.Database.Providers.Readers
             var rowsCount = 0;
             var dtData = new DataTable();
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return dtData;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -698,6 +738,12 @@ namespace JasonQuery.Database.Providers.Readers
         {
             errorMessage = string.Empty;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             var affectedRows = 0;
@@ -748,8 +794,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -762,6 +806,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[1], out selectionStart);
                     sql = parts[2].TrimEnd(' ', ';', '\r', '\n');
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new OracleScript(sql))
                 {
@@ -940,8 +986,6 @@ namespace JasonQuery.Database.Providers.Readers
             var hasPendingTransactionAfterExecute = false;
             var isTransactionClosedBySqlCommand = false;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -954,6 +998,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[1], out selectionStart);
                     sql = parts[2].TrimEnd(' ', ';', '\r', '\n');
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new OracleScript(sql, _conn))
                 {
@@ -987,7 +1033,12 @@ namespace JasonQuery.Database.Providers.Readers
 
                                     if (!string.Equals(statementType, "SELECT", StringComparison.OrdinalIgnoreCase))
                                     {
-                                        script.ExecuteNext(out var dr);
+                                        var dr = EditorTransactionCommandPolicy.ExecuteWithRecovery(sqlExecuted, TransactionRecoveryState.Current, () =>
+                                        {
+                                            script.ExecuteNext(out var dataReader);
+                                            return dataReader;
+                                        });
+
                                         affectedRows = dr.RecordsAffected;
                                         queryTime = MyGlobal.DateDiff(dtStartTime, DateTime.Now);
                                     }
@@ -1053,7 +1104,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _command.CommandText = scriptText; //20240706 只有一筆，改用 script.Statements[0].Text，因為 sql 裡面可能會包含註釋
                         _command.CommandTimeout = QueryTimeout;
                         _command.Connection = _conn;
-                        affectedRows = _command.ExecuteNonQuery();
+                        affectedRows = EditorTransactionCommandPolicy.ExecuteWithRecovery(scriptText, TransactionRecoveryState.Current, () => _command.ExecuteNonQuery());
 
                         queryTime = MyGlobal.DateDiff(dtStartTime, DateTime.Now);
 
@@ -1175,6 +1226,12 @@ namespace JasonQuery.Database.Providers.Readers
             hasPendingTransactionAfterExecute = false;
             isTransactionClosedBySqlCommand = false;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             return ExecuteSingleNonQueryCore(sql, out errorMessage, out hasPendingTransactionAfterExecute, out isTransactionClosedBySqlCommand);
@@ -1189,6 +1246,11 @@ namespace JasonQuery.Database.Providers.Readers
                                                             string selectedOwner, string selectedTable, string selectedColumn,
                                                             bool requireExistingColumn)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             if (expectedConnectionId == Guid.Empty || GetState() != ConnectionState.Open
                 || VerifiedConnectionId != expectedConnectionId || _conn == null || _transaction == null)
             {
@@ -1277,6 +1339,12 @@ namespace JasonQuery.Database.Providers.Readers
             errorMessage = string.Empty;
             hasPendingTransactionAfterExecute = false;
             isTransactionClosedBySqlCommand = false;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
 
             if (expectedConnectionId == Guid.Empty || GetState() != ConnectionState.Open || VerifiedConnectionId != expectedConnectionId || _command == null || _transaction == null)
             {
@@ -1666,6 +1734,11 @@ namespace JasonQuery.Database.Providers.Readers
             if (errorPosition == -1)
             {
                 return;
+            }
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage += "\r\n\r\n" + DatabaseTransactionActionHelper.GetRecoveryRequiredMessage();
             }
 
             SqlExecuteErrorPayloadBuilder.Publish

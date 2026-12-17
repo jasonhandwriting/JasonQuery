@@ -19,10 +19,13 @@ namespace JasonQuery.UI.Forms
         {
             try
             {
+                if (!CheckData(false, true, true))
+                {
+                    return;
+                }
+
                 //20241207 連線時，避免多觸發一次 CheckedChanged 事件，誤更新 Icon 設定值
                 _isConnecting = true;
-
-                MyGlobal.IsShowColumnInfo = chkShowColumnInfo.Checked; //先記住使用者是否有勾選
 
                 //針對「不儲存密碼」，先記住密碼內容
                 _password1 = GetCurrentPasswordText();
@@ -52,7 +55,6 @@ namespace JasonQuery.UI.Forms
                     MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
 
-                chkShowColumnInfo.Checked = MyGlobal.IsShowColumnInfo; //還原使用者是否有勾選
                 ConnectToDatabase();
             }
             catch (Exception ex)

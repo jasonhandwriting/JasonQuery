@@ -2,7 +2,7 @@
 
 namespace JasonQuery.Core.Database.Execution
 {
-    //F2-C2: only table/view structural DDL displayed by the current shared F7.
+    //F2-C2/V19: table/view structural DDL and CREATE/DROP INDEX displayed by shared F7.
     //This is a lightweight first-keyword classifier, not a general SQL parser.
     internal static class SchemaChangeDdlClassifier
     {
@@ -19,6 +19,11 @@ namespace JasonQuery.Core.Database.Execution
 
             if (string.Equals(action, "CREATE", StringComparison.Ordinal))
             {
+                if (IsCreateIndex(statementSql, objectType, position))
+                {
+                    return true;
+                }
+
                 if (string.Equals(objectType, "OR", StringComparison.Ordinal))
                 {
                     if (!string.Equals(NextKeyword(statementSql, ref position), "REPLACE", StringComparison.Ordinal))
@@ -40,6 +45,11 @@ namespace JasonQuery.Core.Database.Execution
                 }
             }
 
+            if (string.Equals(action, "DROP", StringComparison.Ordinal) && string.Equals(objectType, "INDEX", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
             if (string.Equals(action, "RENAME", StringComparison.Ordinal))
             {
                 //Oracle: RENAME old_name TO new_name; MySQL: RENAME TABLE ...
@@ -52,6 +62,28 @@ namespace JasonQuery.Core.Database.Execution
             }
 
             return string.Equals(objectType, "TABLE", StringComparison.Ordinal) || string.Equals(objectType, "VIEW", StringComparison.Ordinal);
+        }
+
+        private static bool IsCreateIndex(string sql, string objectType, int position)
+        {
+            if (string.Equals(objectType, "UNIQUE", StringComparison.Ordinal))
+            {
+                objectType = NextKeyword(sql, ref position);
+
+                if (string.Equals(objectType, "CLUSTERED", StringComparison.Ordinal) || string.Equals(objectType, "NONCLUSTERED", StringComparison.Ordinal))
+                {
+                    objectType = NextKeyword(sql, ref position);
+                }
+
+                return string.Equals(objectType, "INDEX", StringComparison.Ordinal);
+            }
+
+            if (string.Equals(objectType, "CLUSTERED", StringComparison.Ordinal) || string.Equals(objectType, "NONCLUSTERED", StringComparison.Ordinal) || string.Equals(objectType, "BITMAP", StringComparison.Ordinal))
+            {
+                objectType = NextKeyword(sql, ref position);
+            }
+
+            return string.Equals(objectType, "INDEX", StringComparison.Ordinal);
         }
 
         private static string NextKeyword(string sql, ref int position)

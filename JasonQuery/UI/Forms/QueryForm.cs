@@ -15,8 +15,8 @@ using JasonQuery.Core.Data.Formatters;
 using JasonQuery.Core.Data.Schema;
 using JasonQuery.Core.Data.Value;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.Execution;
-using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
@@ -34,6 +34,7 @@ using JasonQuery.UI.Services;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.SqlClient;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -54,6 +55,8 @@ namespace JasonQuery.UI.Forms
     {
         public event ValueUpdatedEventHandler ValueUpdated;
 
+        internal MainForm DatabaseSwitchHost { get; set; }
+
         public string BackupRealFullFileName { get; set; } = string.Empty; //20240302 使用者實際儲存的完整路徑+檔案名稱
         public int BackupCurrentPosition { get; set; } = 0; //20240302 備份檔案當時的游標位置
 
@@ -69,18 +72,15 @@ namespace JasonQuery.UI.Forms
         private string _unfreezeColumnName = string.Empty;
         private string _queryEditorFontSize = string.Empty;
         private bool _isMainContentShown;
-        private int _queryResultOptionsToolbarLayoutRequestId;
 
         //20260404 改用 Point? 來記錄游標位置，取代原本的 X,Y 字串變數
         private Point? _autoCompleteMousePosition; //觸發 AutoComplete 下拉清單時的 X, Y 座標
 
         private string _backupFileName = string.Empty; //20240301 for 定期備份的暫存檔名
-        private int _sqlNavigatorRowHeight; //20241214 記錄 SQL Navigator 的 RowHeight
 
         private string _sqlWithoutCommentMessage = string.Empty;
         private string _sqlCannotGetColumnInfoMessage = string.Empty;
 
-        private bool _isColumnAutoResizing; //是否正在「自動調整欄寬」？
         private int _lastRowOffset;
         private int _lastTimeOffset;
         private int _welcomeCountdownSeconds = 120;
@@ -117,7 +117,6 @@ namespace JasonQuery.UI.Forms
         private ContextMenuStrip _gridContextMenu = new ContextMenuStrip(); //Grid 右鍵選單
         private ContextMenuStrip _gridHeaderContextMenu = new ContextMenuStrip(); //Grid 右鍵選單 (標題列 - 排序用)
         private ContextMenuStrip _messageEditorContextMenu = new ContextMenuStrip(); //Message Editor 右鍵選單
-        private ContextMenuStrip _schemaBrowserContextMenu = new ContextMenuStrip(); //SchemaBrowser Grid 右鍵選單
 
 
         private readonly DataTable _dtNullTable = new DataTable(); //查詢前的空 Table，供 Grid 顯示使用
@@ -212,31 +211,20 @@ namespace JasonQuery.UI.Forms
         private void InitializeDefaultSelectedTabs()
         {
             c1DockingTab1.SuspendLayout();
-            c1DockingTab2.SuspendLayout();
 
             try
             {
                 c1DockingTab1.SelectedTab = tabMessage;
-
-                if (MyGlobal.IsDefaultTabSchemaBrowser)
-                {
-                    c1DockingTab2.SelectedTab = tabSchemaInformation;
-                }
-                else
-                {
-                    c1DockingTab2.SelectedTab = tabTabList;
-                }
             }
             finally
             {
-                c1DockingTab2.ResumeLayout(false);
                 c1DockingTab1.ResumeLayout(false);
             }
         }
 
         private void HideMainContentDuringOpening()
         {
-            splitContainer1.Visible = false;
+            splitContainer3.Visible = false;
         }
 
         private void ShowMainContentAfterOpening()
@@ -248,11 +236,7 @@ namespace JasonQuery.UI.Forms
 
             InitializeDefaultSelectedTabs();
 
-            splitContainer1.Visible = true;
-
-            splitContainer1.PerformLayout();
-            splitContainer1.Panel1.PerformLayout();
-            splitContainer1.Panel2.PerformLayout();
+            splitContainer3.Visible = true;
 
             splitContainer3.PerformLayout();
             splitContainer3.Panel1.PerformLayout();
@@ -267,8 +251,8 @@ namespace JasonQuery.UI.Forms
             ApplyEditorPanelLayout();
             ApplyQueryResultOptionsToolbarLayout();
 
-            splitContainer1.Invalidate(true);
-            splitContainer1.Update();
+            splitContainer3.Invalidate(true);
+            splitContainer3.Update();
 
             _isMainContentShown = true;
         }
@@ -354,13 +338,6 @@ namespace JasonQuery.UI.Forms
         {
             SuspendLayout();
 
-            splitContainer1.SuspendLayout();
-            splitContainer1.Panel1.SuspendLayout();
-            splitContainer1.Panel2.SuspendLayout();
-
-            splitContainer2.SuspendLayout();
-            splitContainer2.Panel1.SuspendLayout();
-
             splitContainer3.SuspendLayout();
             splitContainer3.Panel1.SuspendLayout();
             splitContainer3.Panel2.SuspendLayout();
@@ -370,14 +347,9 @@ namespace JasonQuery.UI.Forms
             splitContainer4.Panel2.SuspendLayout();
 
             c1DockingTab1.SuspendLayout();
-            c1DockingTab2.SuspendLayout();
 
             tabMessage.SuspendLayout();
             tabDataGrid.SuspendLayout();
-            tabAutoReplace.SuspendLayout();
-            tabSchemaInformation.SuspendLayout();
-            tabTabList.SuspendLayout();
-            tabSqlNavigator.SuspendLayout();
 
             pnlEditorMessageWelcome.SuspendLayout();
         }
@@ -386,14 +358,9 @@ namespace JasonQuery.UI.Forms
         {
             pnlEditorMessageWelcome.ResumeLayout(false);
 
-            tabSqlNavigator.ResumeLayout(false);
-            tabTabList.ResumeLayout(false);
-            tabSchemaInformation.ResumeLayout(false);
-            tabAutoReplace.ResumeLayout(false);
             tabDataGrid.ResumeLayout(false);
             tabMessage.ResumeLayout(false);
 
-            c1DockingTab2.ResumeLayout(false);
             c1DockingTab1.ResumeLayout(false);
 
             splitContainer4.Panel2.ResumeLayout(false);
@@ -403,13 +370,6 @@ namespace JasonQuery.UI.Forms
             splitContainer3.Panel2.ResumeLayout(false);
             splitContainer3.Panel1.ResumeLayout(false);
             splitContainer3.ResumeLayout(false);
-
-            splitContainer2.Panel1.ResumeLayout(false);
-            splitContainer2.ResumeLayout(false);
-
-            splitContainer1.Panel2.ResumeLayout(false);
-            splitContainer1.Panel1.ResumeLayout(false);
-            splitContainer1.ResumeLayout(false);
 
             ResumeLayout(true);
         }
@@ -853,8 +813,6 @@ namespace JasonQuery.UI.Forms
             lblAverageValue.Text = "0";
             c1TrueDBGrid1.DataSource = _dtNullTable;
 
-            c1GridAutoReplaceInfo.Cursor = Cursors.Default;
-
             //正常查詢，從 第0頁 開始
             btnNextPage.Tag = "0";
 
@@ -871,11 +829,14 @@ namespace JasonQuery.UI.Forms
 
         private void ExecuteQuery(string sql = "", bool isNextPage = false, bool isIndicator = true)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             try
             {
-                _f7PendingEditorStructuralDdl = false;
-                InitializeQueryExecutionState();
-
                 var textContext = ResolveQueryExecutionText(sql);
 
                 //20260501 將查詢前的處理整理成 context
@@ -887,6 +848,14 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                if (!TryAuthorizeEditorDatabaseSwitch(runContext.QueryText))
+                {
+                    return;
+                }
+
+                _f7PendingEditorStructuralDdl = false;
+
+                InitializeQueryExecutionState();
                 PrepareQueryExecutionBaseState(runContext.QueryText, isNextPage);
 
                 //20260501 Query / NonQuery / Extended / CommitRollback 分析結果包裝
@@ -899,6 +868,12 @@ namespace JasonQuery.UI.Forms
 
                 if (!ConfirmLockingQueryExecutionIfNeeded(runContext.QueryKind))
                 {
+                    return;
+                }
+
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
@@ -925,6 +900,16 @@ namespace JasonQuery.UI.Forms
                 if (!TryPrepareQueryExecutionReader())
                 {
                     ResetLockingQueryExecutionState();
+
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        tmrExecTime.Enabled = false;
+                        tmrQueryTime.Enabled = false;
+                        _isBusy = false;
+                        btnCancelQuery.Enabled = false;
+                        c1TrueDBGrid1.Enabled = true;
+                    }
+
                     return;
                 }
 
@@ -1386,7 +1371,7 @@ namespace JasonQuery.UI.Forms
 
         private DatabaseTransactionActionResult ExecuteAndApplyTransactionAction(DatabaseTransactionActionKind actionKind)
         {
-            var result = ExecuteTransactionAction(actionKind);
+            var result = TransactionRecoveryState.Current.Execute(actionKind, () => ExecuteTransactionAction(actionKind));
 
             ApplyTransactionActionResult(result);
 
@@ -1399,71 +1384,43 @@ namespace JasonQuery.UI.Forms
             {
                 case DataSourceType.Oracle:
                     {
-                        return actionKind == DatabaseTransactionActionKind.Commit ? DatabaseTransactionActionHelper.TryCommitAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.OracleReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Commit(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    )
-                                                                                  : DatabaseTransactionActionHelper.TryRollbackAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.OracleReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Rollback(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    );
+                        return DatabaseTransactionActionHelper.ExecuteVerified
+                        (
+                            actionKind, MyGlobal.OracleReader,
+                            reader => reader.GetState(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
+                            reader => reader.Disconnect()
+                        );
                     }
                 case DataSourceType.PostgreSql:
                     {
-                        return actionKind == DatabaseTransactionActionKind.Commit ? DatabaseTransactionActionHelper.TryCommitAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.PostgreSqlReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Commit(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    )
-                                                                                  : DatabaseTransactionActionHelper.TryRollbackAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.PostgreSqlReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Rollback(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    );
+                        return DatabaseTransactionActionHelper.ExecuteVerified
+                        (
+                            actionKind, MyGlobal.PostgreSqlReader,
+                            reader => reader.GetState(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
+                            reader => reader.Disconnect()
+                        );
                     }
                 case DataSourceType.SqlServer:
                     {
-                        return actionKind == DatabaseTransactionActionKind.Commit ? DatabaseTransactionActionHelper.TryCommitAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.SqlServerReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Commit(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    )
-                                                                                  : DatabaseTransactionActionHelper.TryRollbackAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.SqlServerReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Rollback(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    );
+                        return DatabaseTransactionActionHelper.ExecuteVerified
+                        (
+                            actionKind, MyGlobal.SqlServerReader,
+                            reader => reader.GetState(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
+                            reader => reader.Disconnect()
+                        );
                     }
                 case DataSourceType.MySql:
                     {
-                        return actionKind == DatabaseTransactionActionKind.Commit ? DatabaseTransactionActionHelper.TryCommitAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.MySqlReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Commit(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    )
-                                                                                  : DatabaseTransactionActionHelper.TryRollbackAndDisconnectResult
-                                                                                    (
-                                                                                        MyGlobal.MySqlReader,
-                                                                                        reader => reader.GetState(),
-                                                                                        reader => reader.Rollback(),
-                                                                                        reader => reader.Disconnect()
-                                                                                    );
+                        return DatabaseTransactionActionHelper.ExecuteVerified
+                        (
+                            actionKind, MyGlobal.MySqlReader,
+                            reader => reader.GetState(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
+                            reader => reader.Disconnect()
+                        );
                     }
                 default:
                     {
@@ -1485,15 +1442,33 @@ namespace JasonQuery.UI.Forms
 
             c1DockingTab1.SelectedTab = tabMessage;
 
-            UpdateMessage(result.Message);
+            var message = DatabaseTransactionActionHelper.GetDisplayMessage(result);
 
             var closeSuffix = MyGlobal.CommitRollbackCheck == -1 ? string.Empty : "\r\n(when user closes JasonQuery)";
+
+            if (result.RequiresRecovery)
+            {
+                UpdateSqlHistory(0, "Error", message + closeSuffix, string.Empty);
+                UpdateMessage(DatabaseTransactionActionHelper.ReportTransactionRecovery(result));
+                TransferValueToMainForm("TransactionRecoveryRequired`");
+                return;
+            }
+
+            UpdateMessage(TransactionRecoveryState.Current.IsRequired
+                          ? message + "\r\n\r\n" + DatabaseTransactionActionHelper.GetRecoveryRequiredMessage()
+                          : message);
+
             var historyResult = result.TransactionSucceeded ? "Complete" : "Error";
 
-            UpdateSqlHistory(0, historyResult, $"{result.Message}{closeSuffix}", string.Empty);
+            UpdateSqlHistory(0, historyResult, $"{message}{closeSuffix}", string.Empty);
 
             if (result.ShouldClearPendingState)
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 //只有 Commit / Rollback 確實成功，才清除 MainForm 的 pending 狀態。Disconnect 失敗不代表交易仍 pending。
                 var completedAction = result.ActionKind == DatabaseTransactionActionKind.Rollback ? "ROLLBACK" : "COMMIT";
 
@@ -1501,6 +1476,16 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+
+        //Separate application-close decision, never a transaction-success result.
+        internal const int RecoveryCloseApproved = 3;
+
+        private bool ConfirmTransactionRecoveryClose()
+        {
+            var message = DatabaseTransactionActionHelper.GetRecoveryCloseConsentMessage();
+
+            return MessageBox.Show(this, message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+        }
 
         private static void CancelCloseAfterTransactionFailure()
         {
@@ -1628,19 +1613,6 @@ namespace JasonQuery.UI.Forms
             lblExecTime.Text = $"{_execTime} {execTime}";
         }
 
-        private void tmrCheckIdleTime_Tick(object sender, EventArgs e)
-        {
-            if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo == -1)
-            {
-                tmrCheckIdleTime.Enabled = false;
-
-                using (TraceLogger.Time("Update Schema Info, call UpdateSchemaInfo() from tmrCheckIdleTime_Tick()"))
-                {
-                    UpdateSchemaInfo();
-                }
-            }
-        }
-
         private void tmrQueryTime_Tick(object sender, EventArgs e)
         {
             var queryTime = MyGlobal.DateDiff(_startTime, DateTime.Now);
@@ -1738,7 +1710,9 @@ namespace JasonQuery.UI.Forms
         //Keep USE as the first SQL token for SqlServerReader switch classification.
         private static string BuildSqlServerMenuUseSql(string databaseName)
         {
-            return $"USE {databaseName}";
+            var identifier = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.SqlServer, databaseName);
+
+            return string.IsNullOrWhiteSpace(databaseName) || string.IsNullOrEmpty(identifier) ? string.Empty : $"USE {identifier}";
         }
 
         //Consume the one-shot menu request before starting asynchronous SQL execution.
@@ -1748,13 +1722,79 @@ namespace JasonQuery.UI.Forms
 
             MyGlobal.GlobalTemp = string.Empty;
 
-            ExecuteQuery(command, false, false);
+            if (!string.IsNullOrEmpty(command) && CanDispatchConfirmedMenuDatabaseSwitch())
+            {
+                ExecuteQuery(command, false, false);
+            }
+        }
+
+        private static string BuildSqlServerSwitchConnectionString(string connectionString, string databaseName)
+        {
+            var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = databaseName };
+
+            return builder.ConnectionString;
+        }
+
+        //Only the first separator belongs to the event envelope. The database is raw text.
+        private static bool TryReadSqlServerSwitchEvent(string payload, out string receiver, out string databaseName)
+        {
+            receiver = string.Empty;
+            databaseName = string.Empty;
+
+            var separator = payload?.IndexOf(';') ?? -1;
+
+            if (separator <= 0 || separator == payload.Length - 1)
+            {
+                return false;
+            }
+
+            receiver = payload.Substring(0, separator);
+            databaseName = payload.Substring(separator + 1);
+
+            return true;
+        }
+
+        //SQL Server sends receiver;message;transactionState. The message can contain semicolons.
+        private static string[] ReadSqlServerAffectedParts(string payload)
+        {
+            var first = payload?.IndexOf(';') ?? -1;
+            var last = payload?.LastIndexOf(';') ?? -1;
+
+            if (first <= 0 || last <= first || last == payload.Length - 1)
+            {
+                return Array.Empty<string>();
+            }
+
+            return new[]
+            {
+                payload.Substring(0, first),
+                payload.Substring(first + 1, last - first - 1),
+                payload.Substring(last + 1)
+            };
         }
 
         internal bool CanProcessEditorTabClose => _isFormLoadFinished && !_isBusy && !IsDisposed && !Disposing && !InvokeRequired && tmrMother2Child.Enabled;
 
+        internal bool CanProcessDatabaseSwitch => CanProcessEditorTabClose && !btnCancelQuery.Enabled;
+
+        private bool CanDispatchConfirmedMenuDatabaseSwitch()
+        {
+            var main = DatabaseSwitchHost;
+
+            return CanProcessDatabaseSwitch && !AppConfigHelper.IsNotCommitYet
+                   && main != null && main.OwnsDatabaseSwitchEditor(this) && main.CanProcessDatabaseSwitchRequest();
+        }
+
         private void tmrMother2Child_Tick(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                ApplyCommitRollbackButtonState(false);
+                btnQuery.Enabled = false;
+                btnExecuteCurrentBlock.Enabled = false;
+                btnNextPage.Enabled = false;
+            }
+
             var fileName = string.Empty;
             var temp = string.Empty;
             var temp2 = string.Empty;
@@ -1801,9 +1841,7 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    AppConfigHelper.IsNotCommitYet = false;
-
-                    DisconnectDatabase(); //共用同一個 Connection，所以，Commit/Rollback 之後，每一個 Query Editor 的 lblNotCommitYet.Text 都要清空
+                    ApplyCommitRollbackButtonState(AppConfigHelper.IsNotCommitYet);
                 }
             }
             else if (MyGlobal.InfoFromMDIForm.StartsWith("UpdateCommitRollbackButton`", StringComparison.Ordinal)) //如果是 nonquery, 執行無錯誤, 更新 Commit / Rollback 按鈕
@@ -1820,7 +1858,7 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    ApplyCommitRollbackButtonState(true);
+                    ApplyCommitRollbackButtonState(AppConfigHelper.IsNotCommitYet);
                 }
             }
             else if (MyGlobal.InfoFromMDIForm.StartsWith("DisconnectAfterQueryOnly`", StringComparison.Ordinal)) //如果是單純查詢，且不需要等待 Commit / Rollback，全部「中斷連線」
@@ -1835,6 +1873,11 @@ namespace JasonQuery.UI.Forms
                     if (MyGlobal.InfoFromMDIForm == "DisconnectAfterQueryOnly`")
                     {
                         MyGlobal.InfoFromMDIForm = string.Empty;
+                    }
+
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        return;
                     }
 
                     AppConfigHelper.IsNotCommitYet = false;
@@ -1856,6 +1899,11 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        return;
+                    }
+
                     AppConfigHelper.IsNotCommitYet = false;
 
                     ApplyCommitRollbackButtonState(false);
@@ -1864,12 +1912,12 @@ namespace JasonQuery.UI.Forms
                     MyGlobal.PostgreSqlReader.Disconnect();
                 }
             }
-            else if (MyGlobal.InfoFromMDIForm.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal)) //20241011 更新 Schema 資訊
+            else if (MyGlobal.InfoFromMDIForm.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal))
             {
                 temp = MyGlobal.InfoFromMDIForm.Replace("UpdateSchemaInformation`", string.Empty);
                 temp = temp.Split(';')[0];
 
-                if (temp == AccessibleDescription) //確認是否為指定的 Tab
+                if (temp == AccessibleDescription)
                 {
                     MyGlobal.InfoFromMDIForm = MyGlobal.InfoFromMDIForm.Replace($"{AccessibleDescription};", string.Empty);
 
@@ -1878,40 +1926,15 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    //20250912 加上提示視窗 MessageForm
-                    var form = new MessageForm();
-
-                    form.Caption = LocalizationHelper.GetLanguageString("Please wait...", "Global", "Global", "msg", "PleaseWait", "Text");
-                    form.Info = LocalizationHelper.GetLanguageString("Organize schema information…", "Global", "Global", "msg", "OrganizeSchemaInfo", "Text");
-                    form.StartPosition = FormStartPosition.CenterScreen;
-                    form.IsNeedToMovePosition = true;
-                    form.TopMost = true; //TopMost 會在「所有的程式」最上層顯示
-                    form.TopLevel = true;
-                    form.Show(this);
-                    form.Refresh();
-                    Application.UseWaitCursor = true;
-
-                    using (TraceLogger.Time("Organize schema information"))
-                    {
-                        GridHelper.UpdateSchemaData(c1GridSchemaBrowser);
-                        txtSchemaFilter.Text = "*";
-                        txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblSchemaFilterPosition.Left - lblSchemaFilterPosition.Width - 2, 21);
-                        AutoResizeGridColumnWidthForSchema();
-                    }
-
-                    editor.Focus();
-                    form.Dispose();
-                    MyGlobal.ClearMemory();
-
-                    Application.UseWaitCursor = false;
+                    ApplyPublishedSharedSchemaMetadata();
                 }
             }
-            else if (MyGlobal.InfoFromMDIForm.StartsWith("UpdateSchemaInformationRefreshClick`", StringComparison.Ordinal)) //20241011 在 QueryForm 按下 Refresh 更新 Schema 資訊
+            else if (MyGlobal.InfoFromMDIForm.StartsWith("UpdateSchemaInformationRefreshClick`", StringComparison.Ordinal))
             {
                 temp = MyGlobal.InfoFromMDIForm.Replace("UpdateSchemaInformationRefreshClick`", string.Empty);
                 temp = temp.Split(';')[0];
 
-                if (temp == AccessibleDescription) //確認是否為指定的 Tab
+                if (temp == AccessibleDescription)
                 {
                     MyGlobal.InfoFromMDIForm = MyGlobal.InfoFromMDIForm.Replace($"{AccessibleDescription};", string.Empty);
 
@@ -1920,27 +1943,19 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    GridHelper.UpdateSchemaData(c1GridSchemaBrowser);
-                    txtSchemaFilter.Text = "*";
-                    txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblSchemaFilterPosition.Left - lblSchemaFilterPosition.Width - 2, 21);
-                    AutoResizeGridColumnWidthForSchema();
-                    editor.Focus();
-                    MyGlobal.ClearMemory();
+                    ApplyPublishedSharedSchemaMetadata();
                 }
             }
-            else if (MyGlobal.GlobalTemp5.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal)) //20250204 在 QueryForm 更新 Schema 資訊
+            else if (MyGlobal.GlobalTemp5.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal))
             {
-                if (string.IsNullOrEmpty(MyGlobal.GlobalTemp6)) //待 SchemaBrowserForm 更新完畢後，再更新 QueryForm
+                temp = MyGlobal.GlobalTemp5.Replace("UpdateSchemaInformation`", string.Empty);
+                temp = temp.Split(';')[0];
+
+                if (temp == AccessibleDescription)
                 {
-                    temp = MyGlobal.GlobalTemp5.Replace("UpdateSchemaInformation`", string.Empty);
-                    temp = temp.Split(';')[0];
+                    MyGlobal.GlobalTemp5 = string.Empty;
 
-                    if (temp == AccessibleDescription) //確認是否為指定的 Tab
-                    {
-                        MyGlobal.GlobalTemp5 = string.Empty; //觸發一次即可，後續再由「MyGlobal.sInfoFromMDIForm = "UpdateSchemaInformation`"」接手
-
-                        btnRefresh.PerformClick();
-                    }
+                    RefreshSchemaMetadataFromNotification();
                 }
             }
             else if (MyGlobal.GlobalTemp.StartsWith("AutoDisconnect`", StringComparison.Ordinal)) //是否為主表單通知要自動中斷連線？
@@ -2015,14 +2030,9 @@ namespace JasonQuery.UI.Forms
 
             if (IsSqlServer && MyGlobal.GlobalTemp.StartsWith($"SQLServerSwitchDatabaseFromMainForm{MyGlobal.Separator}", StringComparison.Ordinal)) //20220808 SQL Server，使用者透過功能表切換資料庫
             {
-                temp = MyGlobal.GlobalTemp.Replace($"SQLServerSwitchDatabaseFromMainForm{MyGlobal.Separator}", string.Empty);
+                temp = MyGlobal.GlobalTemp.Substring($"SQLServerSwitchDatabaseFromMainForm{MyGlobal.Separator}".Length);
 
-                var parts = temp.Split(';');
-
-                temp2 = parts[0]; //sAccessibleDescription, 指定哪一個 QueryEditor
-                temp3 = parts[1]; //切換哪一個資料庫
-
-                if (temp2 == AccessibleDescription) //確認是否為指定的 Tab
+                if (TryReadSqlServerSwitchEvent(temp, out temp2, out temp3) && temp2 == AccessibleDescription)
                 {
                     //20220808 此處只要直接執行 use 指令即可，接著會再呼叫 SQLServerSwitchDatabase 執行後續動作
                     DispatchSqlServerMenuUseOnce(temp3);
@@ -2049,31 +2059,18 @@ namespace JasonQuery.UI.Forms
 
             if (IsSqlServer && MyGlobal.GlobalTemp2.StartsWith($"SQLServerSwitchDatabase{MyGlobal.Separator}", StringComparison.Ordinal)) //20220423 SQL Server 使用 USE 指令切換資料庫
             {
-                temp = MyGlobal.GlobalTemp2.Replace($"SQLServerSwitchDatabase{MyGlobal.Separator}", string.Empty);
+                temp = MyGlobal.GlobalTemp2.Substring($"SQLServerSwitchDatabase{MyGlobal.Separator}".Length);
 
-                var parts = temp.Split(';');
-
-                temp2 = parts[0]; //sAccessibleDescription, 識別從哪一個 QueryEditor 傳過來的 SQL
-                temp3 = parts[1]; //切換哪一個資料庫
-
-                if (temp2 == AccessibleDescription) //確認是否為指定的 Tab
+                if (TryReadSqlServerSwitchEvent(temp, out temp2, out temp3) && temp2 == AccessibleDescription)
                 {
                     MyGlobal.GlobalTemp2 = string.Empty;
 
-                    if (DatabaseSqlExecutor.DbConnectionString.IndexOf("Initial Catalog", StringComparison.Ordinal) == -1)
+                    if (TransactionRecoveryState.Current.IsRequired)
                     {
-                        DatabaseSqlExecutor.DbConnectionString = DatabaseSqlExecutor.DbConnectionString.Replace("Integrated Security", $"Initial Catalog={temp3};Integrated Security");
-                    }
-                    else
-                    {
-                        var temp4 = TextHelper.GetStringBetween2(DatabaseSqlExecutor.DbConnectionString, "Initial Catalog=", ";", false);
-
-                        if (!string.IsNullOrEmpty(temp4))
-                        {
-                            DatabaseSqlExecutor.DbConnectionString = DatabaseSqlExecutor.DbConnectionString.Replace($"Initial Catalog={temp4};", $"Initial Catalog={temp3};");
-                        }
+                        return;
                     }
 
+                    DatabaseSqlExecutor.DbConnectionString = BuildSqlServerSwitchConnectionString(DatabaseSqlExecutor.DbConnectionString, temp3);
                     DatabaseSqlExecutor.DatabaseName = temp3;
 
                     //傳遞資訊至 MainForm，更新 Database 資訊
@@ -2090,14 +2087,7 @@ namespace JasonQuery.UI.Forms
 
                     form.Caption = message2;
 
-                    if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1)
-                    {
-                        message2 = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
-                    }
-                    else
-                    {
-                        message2 = LocalizationHelper.GetLanguageString("Getting schema information...", "Global", "Global", "msg", "GetSchemaInfo", "Text");
-                    }
+                    message2 = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
 
                     form.Info = message2;
                     form.IsNeedToMovePosition = true;
@@ -2108,17 +2098,14 @@ namespace JasonQuery.UI.Forms
 
                     //依切換的資料庫，重新載入一次最新的 Schema Data for SchemaBrowser
                     Application.UseWaitCursor = true;
-                    DatabaseSqlExecutor.UpdateSchemaData_SqlServer(c1GridSchemaBrowser, false);
-                    DatabaseSqlExecutor.UpdateTableAndViewInfoForAutoComplete_SqlServer(DatabaseSqlExecutor.DatabaseName); //透過 USE 指令 切換資料庫
+                    DatabaseSqlExecutor.UpdateSchemaData_SqlServer(null, false);
+                    DatabaseSqlExecutor.UpdateTableAndViewInfoForAutoComplete_SqlServer(DatabaseSqlExecutor.DatabaseName);
                     DatabaseSqlExecutor.dtTableAndViews.Merge(DatabaseSqlExecutor.dtDatabaseName); //切換資料庫後，要再合併所有的資料庫名稱，供 USE 指令使用
                     Application.UseWaitCursor = false;
 
                     form.Dispose();
 
-                    using (TraceLogger.Time("Auto Resize Grid Column Width"))
-                    {
-                        AutoResizeGridColumnWidth();
-                    }
+                    ApplyPublishedSharedSchemaMetadata();
 
                     TransferValueToMainForm($"SQLServerSwitchOKDatabaseByUseCommand`{AccessibleDescription}");
 
@@ -2129,21 +2116,35 @@ namespace JasonQuery.UI.Forms
 
             if (IsMySql && MyGlobal.GlobalTemp.StartsWith($"MySQLSwitchDatabaseFromMainForm{MyGlobal.Separator}", StringComparison.Ordinal)) //20220808 MySQL，使用者透過功能表切換資料庫
             {
-                temp = MyGlobal.GlobalTemp.Replace($"MySQLSwitchDatabaseFromMainForm{MyGlobal.Separator}", string.Empty);
+                temp = MyGlobal.GlobalTemp.Substring($"MySQLSwitchDatabaseFromMainForm{MyGlobal.Separator}".Length);
 
-                var parts = temp.Split(';');
+                //The first and last separators belong to the envelope; the database name is raw text.
+                var first = temp.IndexOf(';');
+                var last = temp.LastIndexOf(';');
 
-                temp2 = parts[0]; //sAccessibleDescription, 指定哪一個 QueryEditor
-                temp3 = parts[1]; //切換哪一個資料庫
+                if (first <= 0 || last <= first + 1)
+                {
+                    return;
+                }
 
-                var temp4 = parts[2]; //是否有其他頁籤要清空「切換資料庫」的提示訊息？
+                temp2 = temp.Substring(0, first);
+                temp3 = temp.Substring(first + 1, last - first - 1);
 
                 if (temp2 == AccessibleDescription) //確認是否為指定的 Tab
                 {
                     MyGlobal.GlobalTemp = string.Empty;
 
-                    //20220808 此處只要直接執行 use 指令即可，接著會再呼叫 MySQLSwitchDatabase 執行後續動作
-                    ExecuteQuery($"--Switch database\r\nUSE {temp3}", false, false);
+                    //A queued menu request is not authorization to switch during a newly pending transaction.
+                    if (CanDispatchConfirmedMenuDatabaseSwitch())
+                    {
+                        //20220808 此處只要直接執行 use 指令即可，接著會再呼叫 MySQLSwitchDatabase 執行後續動作
+                        var identifier = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, temp3);
+
+                        if (!string.IsNullOrEmpty(identifier))
+                        {
+                            ExecuteQuery($"-- Switch database\r\nUSE {identifier}", false, false);
+                        }
+                    }
                 }
             }
 
@@ -2167,30 +2168,34 @@ namespace JasonQuery.UI.Forms
 
             if (IsMySql && MyGlobal.GlobalTemp2.StartsWith($"MySQLSwitchDatabase{MyGlobal.Separator}", StringComparison.Ordinal)) //20220515 MySQL 使用 USE 指令切換資料庫，重新連線！
             {
-                temp = MyGlobal.GlobalTemp2.Replace($"MySQLSwitchDatabase{MyGlobal.Separator}", string.Empty);
+                temp = MyGlobal.GlobalTemp2.Substring($"MySQLSwitchDatabase{MyGlobal.Separator}".Length);
 
-                var parts = temp.Split(';');
+                var separator = temp.IndexOf(';');
 
-                temp2 = parts[0]; //sAccessibleDescription, 識別從哪一個 QueryEditor 傳過來的 SQL
-                temp3 = parts[1]; //切換哪一個資料庫
+                if (separator <= 0 || separator == temp.Length - 1)
+                {
+                    return;
+                }
+
+                temp2 = temp.Substring(0, separator);
+                temp3 = temp.Substring(separator + 1);
 
                 if (temp2 == AccessibleDescription) //確認是否為指定的 Tab
                 {
                     MyGlobal.GlobalTemp2 = string.Empty;
 
-                    if (DatabaseSqlExecutor.DbConnectionString.IndexOf("Database=", StringComparison.Ordinal) == -1)
+                    if (TransactionRecoveryState.Current.IsRequired)
                     {
-                        DatabaseSqlExecutor.DbConnectionString = DatabaseSqlExecutor.DbConnectionString.Replace("Unicode", $"Database={temp3};Unicode");
+                        return;
                     }
-                    else
-                    {
-                        var temp4 = TextHelper.GetStringBetween2(DatabaseSqlExecutor.DbConnectionString, "Database=", ";", false);
 
-                        if (!string.IsNullOrEmpty(temp4))
-                        {
-                            DatabaseSqlExecutor.DbConnectionString = DatabaseSqlExecutor.DbConnectionString.Replace($"Database={temp4};", $"Database={temp3};");
-                        }
-                    }
+                    var builder = new System.Data.Common.DbConnectionStringBuilder
+                    {
+                        ConnectionString = DatabaseSqlExecutor.DbConnectionString
+                    };
+
+                    builder["Database"] = temp3;
+                    DatabaseSqlExecutor.DbConnectionString = builder.ConnectionString;
 
                     DatabaseSqlExecutor.DatabaseName = temp3;
 
@@ -2208,14 +2213,7 @@ namespace JasonQuery.UI.Forms
 
                     form.Caption = messageWait;
 
-                    if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1)
-                    {
-                        messageWait = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
-                    }
-                    else
-                    {
-                        messageWait = LocalizationHelper.GetLanguageString("Getting schema information...", "Global", "Global", "msg", "GetSchemaInfo", "Text");
-                    }
+                    messageWait = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
 
                     form.Info = messageWait;
                     form.IsNeedToMovePosition = true;
@@ -2226,17 +2224,14 @@ namespace JasonQuery.UI.Forms
 
                     //依切換的資料庫，重新載入一次最新的 Schema Data for SchemaBrowser
                     Application.UseWaitCursor = true;
-                    DatabaseSqlExecutor.UpdateSchemaData_MySql(c1GridSchemaBrowser);
-                    DatabaseSqlExecutor.UpdateTableAndViewInfoForAutoComplete_MySql(DatabaseSqlExecutor.DatabaseName); //透過 USE 指令 切換資料庫
+                    DatabaseSqlExecutor.UpdateSchemaData_MySql(null);
+                    DatabaseSqlExecutor.UpdateTableAndViewInfoForAutoComplete_MySql(DatabaseSqlExecutor.DatabaseName);
                     DatabaseSqlExecutor.dtTableAndViews.Merge(DatabaseSqlExecutor.dtDatabaseName); //切換資料庫後，要再合併所有的資料庫名稱，供 USE 指令使用
                     Application.UseWaitCursor = false;
 
                     form.Dispose();
 
-                    using (TraceLogger.Time("Auto Resize Grid Column Width, MySQLSwitchDatabase"))
-                    {
-                        AutoResizeGridColumnWidth();
-                    }
+                    ApplyPublishedSharedSchemaMetadata();
 
                     TransferValueToMainForm($"MySQLSwitchOKDatabaseByUseCommand`{AccessibleDescription}");
 
@@ -2246,9 +2241,19 @@ namespace JasonQuery.UI.Forms
             }
             else if (MyGlobal.GlobalTemp.StartsWith($"SQLExecuteAffected{MyGlobal.Separator}", StringComparison.Ordinal)) //執行「異動的 SQL」，取得異動的筆數
             {
-                temp = MyGlobal.GlobalTemp.Replace($"SQLExecuteAffected{MyGlobal.Separator}", string.Empty);
+                temp = MyGlobal.GlobalTemp.Substring($"SQLExecuteAffected{MyGlobal.Separator}".Length);
 
-                var parts = temp.Split(';');
+                var parts = IsSqlServer ? ReadSqlServerAffectedParts(temp) : temp.Split(';');
+
+                if (IsMySql)
+                {
+                    parts = ReadSqlServerAffectedParts(temp);
+                }
+
+                if (parts.Length < 2)
+                {
+                    return;
+                }
 
                 temp2 = parts[0]; //AccessibleDescription, 識別從哪一個 QueryEditor 傳過來的 SQL
                 temp3 = parts[1]; //異動的筆數
@@ -2271,6 +2276,14 @@ namespace JasonQuery.UI.Forms
                     }
 
                     editorMessage.LineScroll(editorMessage.Lines.Count, 0);
+
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        _f7PendingEditorStructuralDdl = false;
+                        btnQuery.AccessibleDescription = string.Empty;
+
+                        return;
+                    }
 
                     var transactionState = parts.Length >= 3 ? parts[2] : "TX_UNCHANGED";
 
@@ -2336,14 +2349,9 @@ namespace JasonQuery.UI.Forms
 
                 if (temp == AccessibleDescription) //確認是否為指定的 Tab
                 {
-                    using (TraceLogger.Time("Update Schema Data, ReloadSchemaInfo"))
+                    using (TraceLogger.Time("Apply Published Schema Metadata, ReloadSchemaInfo"))
                     {
-                        GridHelper.UpdateSchemaData(c1GridSchemaBrowser, true);
-                    }
-
-                    using (TraceLogger.Time("Auto Resize Grid Column Width, ReloadSchemaInfo"))
-                    {
-                        AutoResizeGridColumnWidth();
+                        ApplyPublishedSharedSchemaMetadata();
                     }
 
                     //將關鍵字移除，以免重複觸發！
@@ -2370,59 +2378,9 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.GlobalTemp5 = string.Empty;
                     }
 
-                    using (TraceLogger.Time("Update Schema Data, ReloadSchemaInfo"))
+                    using (TraceLogger.Time("Apply Published Schema Metadata, ReloadSchemaInfo"))
                     {
-                        GridHelper.UpdateSchemaData(c1GridSchemaBrowser, true);
-                    }
-
-                    using (TraceLogger.Time("Auto Resize Grid Column Width, ReloadSchemaInfo"))
-                    {
-                        AutoResizeGridColumnWidth();
-                    }
-                }
-            }
-            else if (MyGlobal.GlobalTemp6.StartsWith("TabList`", StringComparison.Ordinal)) //20241207 更新 Tab List
-            {
-                //20241207 先將關鍵字移除，避免所有的處理都集中在非常小的時間段(毫秒級)，導致切換到指定 Cell 時互相干擾)
-                //20241208 還是會互相干擾，故取消切換到指定 Cell 的動作
-                MyGlobal.GlobalTemp6 = MyGlobal.GlobalTemp6.Replace("TabList`", string.Empty);
-                temp = MyGlobal.GlobalTemp6;
-                temp = temp.Split('`')[0];
-
-                //確認是否為指定的 Tab
-                if (temp != AccessibleDescription)
-                {
-                    MyGlobal.GlobalTemp6 = $"TabList`{MyGlobal.GlobalTemp6}";
-                }
-                else
-                {
-                    //將正要處理的頁籤去除，以免重複觸發！
-                    MyGlobal.GlobalTemp6 = MyGlobal.GlobalTemp6.Replace($"{AccessibleDescription}`", string.Empty);
-
-                    c1GridTabList.DataSource = MyGlobal.dtTabList;
-                    c1GridTabList.Size = new Size(tabTabList.Width - 2, tabTabList.Height - 2);
-                    c1GridTabList.Splits[0].RecordSelectors = false; //20241208 不顯示最左側的指示條
-                    c1GridTabList.AllowUpdate = false;
-
-                    foreach (C1DisplayColumn col in c1GridTabList.Splits[0].DisplayColumns)
-                    {
-                        if (col.Name == "Tab")
-                        {
-                            col.Width = c1GridTabList.Width - 4;
-                        }
-                        else if (col.Name == "AccessibleDescription")
-                        {
-                            col.Visible = false;
-                            col.Frozen = true;
-                        }
-                    }
-
-                    c1GridTabList.Columns["Tab"].Caption = LocalizationHelper.GetLanguageString("Double-click the cell to switch to the tab", "form", GetType().Name, "gridheader", "DoubleClickToSwitchTab", "Text");
-
-                    if (!string.IsNullOrEmpty(MyGlobal.GlobalTemp6))
-                    {
-                        //如果還有尚未處理的，才要再加上關鍵字
-                        MyGlobal.GlobalTemp6 = $"TabList`{MyGlobal.GlobalTemp6}";
+                        ApplyPublishedSharedSchemaMetadata();
                     }
                 }
             }
@@ -2437,7 +2395,21 @@ namespace JasonQuery.UI.Forms
                     //把關鍵字串重新命名，以免重複觸發！
                     MyGlobal.GlobalTemp = MyGlobal.GlobalTemp.Replace($"{AccessibleDescription};", $"+{AccessibleDescription}+;");
 
-                    if (AppConfigHelper.IsNotCommitYet && MyGlobal.CommitRollbackCheck == -1)
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        if (MyGlobal.CommitRollbackCheck == -1)
+                        {
+                            if (!TransactionRecoveryState.Current.TryConfirmClose(ConfirmTransactionRecoveryClose))
+                            {
+                                CancelCloseAfterTransactionFailure();
+
+                                return;
+                            }
+
+                            MyGlobal.CommitRollbackCheck = RecoveryCloseApproved;
+                        }
+                    }
+                    else if (AppConfigHelper.IsNotCommitYet && MyGlobal.CommitRollbackCheck == -1)
                     {
                         using (var form = new CommitRollbackDialog())
                         {
@@ -2453,10 +2425,15 @@ namespace JasonQuery.UI.Forms
 
                                         var result2 = ExecuteAndApplyTransactionAction(DatabaseTransactionActionKind.Commit);
 
-                                        if (!result2.ShouldClearPendingState)
+                                        if (!result2.ShouldClearPendingState && !result2.TryConfirmRecoveryClose(ConfirmTransactionRecoveryClose))
                                         {
                                             CancelCloseAfterTransactionFailure();
                                             return;
+                                        }
+
+                                        if (result2.RequiresRecovery)
+                                        {
+                                            MyGlobal.CommitRollbackCheck = RecoveryCloseApproved;
                                         }
 
                                         break;
@@ -2467,10 +2444,15 @@ namespace JasonQuery.UI.Forms
 
                                         var result2 = ExecuteAndApplyTransactionAction(DatabaseTransactionActionKind.Rollback);
 
-                                        if (!result2.ShouldClearPendingState)
+                                        if (!result2.ShouldClearPendingState && !result2.TryConfirmRecoveryClose(ConfirmTransactionRecoveryClose))
                                         {
                                             CancelCloseAfterTransactionFailure();
                                             return;
+                                        }
+
+                                        if (result2.RequiresRecovery)
+                                        {
+                                            MyGlobal.CommitRollbackCheck = RecoveryCloseApproved;
                                         }
 
                                         break;
@@ -2872,7 +2854,7 @@ namespace JasonQuery.UI.Forms
 
                         if (IsPostgreSql && !DatabaseSqlExecutor.UseAutoRollback)
                         {
-                            btnRollback.Enabled = true;
+                            btnRollback.Enabled = !TransactionRecoveryState.Current.IsRequired;
                         }
 
                         break;
@@ -3043,7 +3025,7 @@ namespace JasonQuery.UI.Forms
 
             var cancelledNonQueryHandled = TryHandleCancelledNonQueryCompletion(cancelQueryTag);
 
-            if (!cancelledNonQueryHandled && (TextHelper.IsNullOrEmptyTag(editorMessage.Tag)
+            if (!TransactionRecoveryState.Current.IsRequired && !cancelledNonQueryHandled && (TextHelper.IsNullOrEmptyTag(editorMessage.Tag)
                 || !string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase)))
             {
                 var result2Upper = btnQuery.AccessibleDescription.ToUpper();
@@ -3058,7 +3040,7 @@ namespace JasonQuery.UI.Forms
                         }
                 }
             }
-            else if (IsPostgreSql && string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase))
+            else if (!TransactionRecoveryState.Current.IsRequired && IsPostgreSql && string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase))
             {
                 //PostgreSQL 執行有錯誤：傳遞資訊至 MainForm，每個 QueryForm 全部中斷連線
                 //20220804 PostgreSQL 如果使用者有設定「Auto Rollback on error」，才需要中斷連線！
@@ -3072,8 +3054,8 @@ namespace JasonQuery.UI.Forms
 
             _isBusy = false;
 
-            btnQuery.Enabled = true;
-            btnExecuteCurrentBlock.Enabled = true;
+            btnQuery.Enabled = !TransactionRecoveryState.Current.IsRequired;
+            btnExecuteCurrentBlock.Enabled = !TransactionRecoveryState.Current.IsRequired;
             btnCancelQuery.Enabled = false;
 
             if (_isNextPageQuery)
@@ -3340,52 +3322,6 @@ namespace JasonQuery.UI.Forms
             LoadReplaceList();
         }
 
-        private void splitContainer1_KeyPress(object sender, KeyPressEventArgs e)
-        {
-            editor.Focus(); //Focus 移回 SQL Editor (Enter 鍵)
-        }
-
-        private void splitContainer1_KeyDown(object sender, KeyEventArgs e)
-        {
-            editor.Focus(); //Focus 移回 SQL Editor (上/下/左/右 鍵)
-        }
-
-        private void splitContainer1_SplitterMoving(object sender, SplitterCancelEventArgs e)
-        {
-            _isSplitterSaveRequired = true; //使用者手動調整，才要儲存 (Form Size 變動時，並不會觸發 SplitterMoving 事件)
-        }
-
-        private void splitContainer1_SplitterMoved(object sender, SplitterEventArgs e)
-        {
-            try
-            {
-                HideAutoCompleteGrid();
-
-                if (!_isSplitterSaveRequired)
-                {
-                    return;
-                }
-
-                txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblSchemaFilterPosition.Left - lblSchemaFilterPosition.Width - 2, 21);
-
-                AutoResizeGridColumnWidth();
-                AutoResizeGridColumnWidthForSchema();
-                ResizeTabListGrid();
-                ResizeSqlNavigatorGrid();
-
-                SaveSplitterData("L/R", splitContainer1.SplitterDistance);
-            }
-            catch (Exception ex)
-            {
-                ShowExceptionMessage(ex);
-            }
-            finally
-            {
-                _isSplitterSaveRequired = false;
-                editor.Focus();
-            }
-        }
-
         private void splitContainer3_MouseMove(object sender, MouseEventArgs e)
         {
             UpdateCursor();
@@ -3448,11 +3384,6 @@ namespace JasonQuery.UI.Forms
 
             switch (splitterKey)
             {
-                case "L/R":
-                    {
-                        splitContainer1.SplitterDistance = splitterDistance;
-                        break;
-                    }
                 case "LL/RR":
                     {
                         splitContainer4.SplitterDistance = splitterDistance;
@@ -3468,7 +3399,7 @@ namespace JasonQuery.UI.Forms
 
         private void SaveSplitterData(string splitterKey, int splitterValue)
         {
-            if (splitterKey != "U/D" && splitterKey != "L/R" && splitterKey != "LL/RR")
+            if (splitterKey != "U/D" && splitterKey != "LL/RR")
             {
                 return;
             }
@@ -4236,23 +4167,6 @@ namespace JasonQuery.UI.Forms
             }
 
             grid.Splits[_splitsIndex].ColumnCaptionHeight = height;
-        }
-
-        private void ApplyFixedGridVisualStyles()
-        {
-            ApplyGridVisualStyle(c1GridSchemaBrowser);
-            ApplyGridVisualStyle(c1GridTabList);
-            ApplyGridVisualStyle(c1GridSqlNavigator);
-        }
-
-        private static void ApplyGridVisualStyle(C1TrueDBGrid grid)
-        {
-            if (grid == null)
-            {
-                return;
-            }
-
-            GridHelper.SetGridVisualStyle(grid);
         }
 
         private GridHeadingCellTipHelper.GridHeadingCellTipOptions CreateGridHeadingCellTipOptions()
@@ -5484,7 +5398,7 @@ namespace JasonQuery.UI.Forms
             UpdateCursor();
         }
 
-        private void UpdateCursor(string control = "")
+        private void UpdateCursor()
         {
             if (_isBusy)
             {
@@ -5497,20 +5411,6 @@ namespace JasonQuery.UI.Forms
                     Cursor = Cursors.Default;
                     Application.UseWaitCursor = false;
                     c1TrueDBGrid1.Cursor = Cursors.Default;
-                }
-
-                switch (control)
-                {
-                    case "AutoReplace":
-                        {
-                            c1GridAutoReplaceInfo.Cursor = Cursors.Default;
-                            break;
-                        }
-                    case "SchemaBrowser":
-                        {
-                            c1GridSchemaBrowser.Cursor = Cursors.Default;
-                            break;
-                        }
                 }
             }
         }
@@ -6089,6 +5989,11 @@ namespace JasonQuery.UI.Forms
 
         private void DisconnectDatabase()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return;
+            }
+
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:
@@ -6203,602 +6108,12 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void c1DockingTab2_TabClick(object sender, EventArgs e)
-        {
-            switch (c1DockingTab2.SelectedTab.Name)
-            {
-                case "tabAutoReplace":
-                    {
-                        c1GridAutoReplaceInfo.Focus();
-                        break;
-                    }
-                case "tabSchemaInformation":
-                    {
-                        c1GridSchemaBrowser.Focus();
-                        break;
-                    }
-            }
-        }
-
         private void ApplyCommitRollbackButtonState(bool enabled)
         {
+            enabled = enabled && !TransactionRecoveryState.Current.IsRequired;
+
             btnCommit.Enabled = enabled;
             btnRollback.Enabled = enabled;
-        }
-
-        private void CheckNodeThenCollapsedOrExpanded(bool isMouseClick = false)
-        {
-            var currentRow = c1GridSchemaBrowser.Row;
-
-            switch (c1GridSchemaBrowser.Splits[0].Rows[currentRow].RowType)
-            {
-                //判斷是不是節點
-                case RowTypeEnum.CollapsedGroupRow:
-                    {
-                        c1GridSchemaBrowser.ExpandGroupRow(currentRow);
-                        AutoResizeGridColumnWidth();
-                        break;
-                    }
-                case RowTypeEnum.ExpandedGroupRow:
-                    {
-                        c1GridSchemaBrowser.CollapseGroupRow(currentRow);
-                        break;
-                    }
-                case RowTypeEnum.DataRow:
-                    {
-                        if (isMouseClick)
-                        {
-                            var schemaType = (c1GridSchemaBrowser.GetDataBoundItem(currentRow) as DataRowView).Row["SchemaType"].ToString();
-
-                            //20250829 針對 Tables，取得其 Column Name
-                            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Tables))
-                            {
-                                var columnName = (c1GridSchemaBrowser.GetDataBoundItem(currentRow) as DataRowView).Row["Schema_Browser"].ToString();
-                                var temp = columnName.IndexOf(", ", StringComparison.Ordinal);
-
-                                if (temp >= 0) //欄位名稱
-                                {
-                                    columnName = TextHelper.GetSafeSubstring(columnName, 0, temp + 2);
-                                }
-
-                                Clipboard.SetDataObject(columnName, false);
-                                editor.Paste();
-
-                                if (AppConfigHelper.IsAfterPasteFocusOnQueryEditor)
-                                {
-                                    editor.Focus();
-                                }
-                            }
-                        }
-
-                        break;
-                    }
-            }
-        }
-
-        private void btnSettingOfFocus_ButtonClick(object sender, EventArgs e)
-        {
-            mnuFocusOnQueryEditor.Checked = AppConfigHelper.IsAfterPasteFocusOnQueryEditor;
-            mnuFocusOnDataGrid.Checked = !AppConfigHelper.IsAfterPasteFocusOnQueryEditor;
-        }
-
-        private void mnuFocusOnDataGrid_Click(object sender, EventArgs e)
-        {
-            mnuFocusOnDataGrid.Checked = !mnuFocusOnDataGrid.Checked;
-            mnuFocusOnQueryEditor.Checked = !mnuFocusOnDataGrid.Checked;
-
-            AppConfigHelper.IsAfterPasteFocusOnQueryEditor = mnuFocusOnQueryEditor.Checked;
-            JasonQueryRepository.UpdateSetting("EditorConfig", "AfterPasteFocusOnQueryEditor", mnuFocusOnQueryEditor.Checked ? "1" : "0");
-        }
-
-        private void mnuFocusOnQueryEditor_Click(object sender, EventArgs e)
-        {
-            mnuFocusOnQueryEditor.Checked = !mnuFocusOnQueryEditor.Checked;
-            mnuFocusOnDataGrid.Checked = !mnuFocusOnQueryEditor.Checked;
-
-            AppConfigHelper.IsAfterPasteFocusOnQueryEditor = mnuFocusOnQueryEditor.Checked;
-            JasonQueryRepository.UpdateSetting("EditorConfig", "AfterPasteFocusOnQueryEditor", mnuFocusOnQueryEditor.Checked ? "1" : "0");
-        }
-
-        private void ArrangeSchemaDataForCopyPaste(string mode)
-        {
-            try
-            {
-                var currentRow = c1GridSchemaBrowser.Row;
-                var temp = string.Empty;
-                var vr = c1GridSchemaBrowser.Splits[0].Rows[currentRow];
-
-                //判斷是不是節點
-                if (c1GridSchemaBrowser.Splits[0].Rows[currentRow].RowType == RowTypeEnum.CollapsedGroupRow || c1GridSchemaBrowser.Splits[0].Rows[currentRow].RowType == RowTypeEnum.ExpandedGroupRow)
-                {
-                    var level = ((GroupRow)vr).Level;
-
-                    switch (_currentSourceType)
-                    {
-                        case DataSourceType.Oracle when level <= 1:
-                        case DataSourceType.PostgreSql when level <= 2:
-                        case DataSourceType.SqlServer when level <= 2:
-                        case DataSourceType.MySql when level <= 2:
-                            {
-                                return; //針對主要節點(例如 AliasName/Tables/Functions/View/Triggers)，不處理
-                            }
-                        default:
-                            {
-                                temp = ((GroupRow)vr).GroupedText;
-                                break;
-                            }
-                    }
-                }
-                else
-                {
-                    vr = c1GridSchemaBrowser.Splits[0].Rows[currentRow];
-
-                    var schemaType = (c1GridSchemaBrowser.GetDataBoundItem(currentRow) as DataRowView).Row["SchemaType"].ToString();
-
-                    if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Tables))
-                    {
-                        //原廠給的建議寫法：use GetDataBoundItem to get the DataRowView associated with the current row and then fetch data from its underlying row
-                        temp = (c1GridSchemaBrowser.GetDataBoundItem(currentRow) as DataRowView).Row["Schema_Browser"].ToString();
-                    }
-                    else
-                    {
-                        //原廠給的建議寫法：use GetDataBoundItem to get the DataRowView associated with the current row and then fetch data from its underlying row
-                        temp = (c1GridSchemaBrowser.GetDataBoundItem(currentRow) as DataRowView).Row["Schema_Browser"].ToString();
-                    }
-
-                    if (temp.IndexOf(", ", StringComparison.Ordinal) >= 0)
-                    {
-                        temp = temp.Split(new[] { ", " }, StringSplitOptions.None)[0];
-                    }
-
-                    if (temp.IndexOf(", ", StringComparison.Ordinal) >= 0)
-                    {
-                        temp = temp.Split(new[] { ", " }, StringSplitOptions.None)[0];
-                    }
-                }
-
-                if (string.IsNullOrEmpty(temp))
-                {
-                    return;
-                }
-
-                if (temp.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0)
-                {
-                    temp = temp.Substring(0, temp.IndexOf(MyGlobal.Separator, StringComparison.Ordinal));
-                }
-
-                TextHelper.CopyTextToClipboard(temp, "ArrangeSchemaData4CopyPaste(01)");
-
-                if (!mode.StartsWith("Paste", StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                switch (mode)
-                {
-                    case "Paste3":
-                        {
-                            TextHelper.CopyTextToClipboard(temp, "ArrangeSchemaData4CopyPaste(02)");
-                            break;
-                        }
-                    case "Paste4":
-                        {
-                            TextHelper.CopyTextToClipboard($"{temp}, ", "ArrangeSchemaData4CopyPaste(03)");
-                            break;
-                        }
-                    case "Paste5":
-                        {
-                            TextHelper.CopyTextToClipboard($"{temp}, \r\n", "ArrangeSchemaData4CopyPaste(04)");
-                            break;
-                        }
-                    case "Paste6":
-                        {
-                            TextHelper.CopyTextToClipboard($"{temp}\r\n", "ArrangeSchemaData4CopyPaste(05)");
-                            break;
-                        }
-                }
-
-                editor.Paste();
-
-                if (AppConfigHelper.IsAfterPasteFocusOnQueryEditor)
-                {
-                    editor.Focus();
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowExceptionMessage(ex);
-            }
-        }
-
-        private void c1GridSchemaBrowser_Enter(object sender, EventArgs e)
-        {
-            tsSchemaBrowser.BackColor = _toolstripFocused;
-        }
-
-        private void c1GridSchemaBrowser_FetchRowStyle(object sender, FetchRowStyleEventArgs e)
-        {
-            try
-            {
-                var data = c1GridSchemaBrowser.GetDataBoundItem(e.Row);
-                var name = ((DataRowView)data).Row.GetSafeString("SchemaObject");
-
-                if (name == DatabaseSqlExecutor.DbConnectionName)
-                {
-                    e.CellStyle.ForeColor = MyLibrary.IsDarkMode ? Color.Yellow : Color.Blue;
-                }
-            }
-            catch (Exception ex)
-            {
-                ShowExceptionMessage(ex);
-            }
-        }
-
-        private void c1GridSchemaBrowser_KeyDown(object sender, KeyEventArgs e)
-        {
-            switch (e.KeyCode)
-            {
-                case Keys.Left:
-                case Keys.Right:
-                    {
-                        e.Handled = true; //true：表示取消原本的左右鍵，不發揮作用 (不會右移或左移)，避免動作重複
-                        CheckNodeThenCollapsedOrExpanded();
-                        break;
-                    }
-            }
-        }
-
-        private void c1GridSchemaBrowser_Leave(object sender, EventArgs e)
-        {
-            tsSchemaBrowser.BackColor = _toolstripUnfocused;
-        }
-
-        private void c1GridSchemaBrowser_MouseDoubleClick(object sender, MouseEventArgs e)
-        {
-            CheckNodeThenCollapsedOrExpanded(true);
-        }
-
-        private void c1GridSchemaBrowser_MouseDown(object sender, MouseEventArgs e)
-        {
-            var schemaName = string.Empty;
-            var tableName = string.Empty; //20241214 for EditColumnForm, 取得 Table Name
-            var columnType = string.Empty; //20241214 for EditColumnForm & MySQL, 取得 Column Type
-            var displayRowIndex = c1GridSchemaBrowser.RowContaining(e.Y);
-
-            if (displayRowIndex == -1)
-            {
-                return; //忽略標題列
-            }
-
-            if (e.Button != MouseButtons.Right)
-            {
-                return;
-            }
-
-            _schemaBrowserContextMenu = new ContextMenuStrip();
-            c1GridSchemaBrowser.ContextMenuStrip = _schemaBrowserContextMenu;
-
-            var vr = c1GridSchemaBrowser.Splits[0].Rows[displayRowIndex];
-
-            c1GridSchemaBrowser.Row = displayRowIndex;
-
-            var schemaType = string.Empty;
-            var schemaType2 = string.Empty;
-            var schemaNode = string.Empty;
-            var schemaDbo = string.Empty;
-            var objectId = string.Empty;
-            int level;
-            var title1 = LocalizationHelper.GetLanguageString("Copy to Clipboard", "form", "GenerateSqlForm", "object", "btnCopyToClipboard", "Text");
-            var title2 = LocalizationHelper.GetLanguageString("Paste to Query Editor", "form", "GenerateSqlForm", "object", "btnPasteToQueryEditor", "Text");
-            var packageSpecBody = string.Empty;
-
-            if (c1GridSchemaBrowser.Splits[0].Rows[displayRowIndex].RowType == RowTypeEnum.CollapsedGroupRow || c1GridSchemaBrowser.Splits[0].Rows[displayRowIndex].RowType == RowTypeEnum.ExpandedGroupRow)
-            {
-                level = ((GroupRow)vr).Level;
-
-                //此寫法可能有問題：原廠的 bug，有時會取到錯誤的值
-                schemaType = c1GridSchemaBrowser.Columns["SchemaType"].CellValue(((GroupRow)vr).StartIndex).ToString();
-
-                var j = 2;
-
-                if (IsOracle)
-                {
-                    j = 1;
-                }
-
-                //原廠給的暫時性解法
-                for (var i = displayRowIndex - 1; i >= 0; i--)
-                {
-                    if (!(c1GridSchemaBrowser.Splits[0].Rows[i] is GroupRow groupRow))
-                    {
-                        continue;
-                    }
-
-                    if (groupRow.Level != j)
-                    {
-                        continue;
-                    }
-
-                    schemaType2 = groupRow.GroupedText;
-                    break;
-                }
-
-                var groupedText = ((GroupRow)vr).GroupedText;
-                var dtSchema0 = c1GridSchemaBrowser.GetDataTableSourceOrNull();
-
-                //20220516 判斷 sSchemaType 哪一個是正確的
-                if (schemaType != schemaType2 && !string.IsNullOrEmpty(schemaType2))
-                {
-                    var tempSchemaObject1 = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaObject", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                    var tempSchemaObject2 = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaObject", ("SchemaType", schemaType2), ("SchemaName", groupedText));
-
-                    switch (_currentSourceType)
-                    {
-                        case DataSourceType.Oracle when level > 1:
-                        case DataSourceType.PostgreSql when level > 2:
-                        case DataSourceType.SqlServer when level > 2:
-                        case DataSourceType.MySql when level > 2:
-                            {
-                                if (string.IsNullOrEmpty(tempSchemaObject1) && !string.IsNullOrEmpty(tempSchemaObject2))
-                                {
-                                    schemaType = schemaType2;
-                                }
-
-                                break;
-                            }
-                    }
-                }
-
-                switch (_currentSourceType)
-                {
-                    case DataSourceType.PostgreSql when level > 2:
-                        {
-                            schemaNode = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaNode", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                            break;
-                        }
-                    case DataSourceType.SqlServer when level > 2:
-                        {
-                            schemaNode = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaNode", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                            schemaDbo = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaDbo", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                            objectId = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "ObjectID", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                            break;
-                        }
-                    case DataSourceType.MySql when level > 2:
-                        {
-                            schemaNode = DataTableSearchHelper.FindValueFromDataTable(dtSchema0, "SchemaNode", ("SchemaType", schemaType), ("SchemaName", groupedText));
-                            break;
-                        }
-                }
-
-                var temp01 = schemaType.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                if (temp01 >= 0)
-                {
-                    schemaType = schemaType.Substring(0, temp01);
-                }
-
-                schemaName = groupedText;
-
-                var temp02 = schemaName.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                if (temp02 >= 0)
-                {
-                    if (IsOracle && SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Packages))
-                    {
-                        packageSpecBody = schemaName.EndsWith("(Spec)", StringComparison.Ordinal) ? "Spec" : "Body";
-                    }
-
-                    schemaName = schemaName.Substring(0, temp02);
-                }
-
-                switch (_currentSourceType)
-                {
-                    case DataSourceType.SqlServer when level == 1:
-                    case DataSourceType.MySql when level == 1:
-                    case DataSourceType.Oracle when level <= 1:
-                    case DataSourceType.PostgreSql when level <= 2:
-                    case DataSourceType.SqlServer when level <= 2:
-                    case DataSourceType.MySql when level <= 2:
-                        {
-                            return; //針對主要節點(例如 AliasName/Tables/Functions/View/Triggers)，右鍵不處理
-                        }
-                    case DataSourceType.Oracle:
-                        {
-                            if (SchemaObjectTypeHelper.StartsWithAny(schemaType, SchemaObjectNames.Functions, SchemaObjectNames.Triggers,
-                                                                     SchemaObjectNames.Procedures, SchemaObjectNames.Packages))
-                            {
-                                UIHelper.GenerateRightMenuForCopyOnly(false, _schemaBrowserContextMenu, c1GridSchemaBrowser, editor, title1, title2, schemaName, e.X, e.Y, false, string.Empty, string.Empty, string.Empty, string.Empty, schemaType, packageSpecBody);
-                            }
-                            else
-                            {
-                                UIHelper.GenerateRightMenuForCopy_Oracle(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaType, title1, title2, schemaName, e.X, e.Y, packageSpecBody);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.PostgreSql:
-                        {
-                            if (SchemaObjectTypeHelper.StartsWithAny(schemaType, SchemaObjectNames.Functions, SchemaObjectNames.Triggers))
-                            {
-                                UIHelper.GenerateRightMenuForCopyOnly(false, _schemaBrowserContextMenu, c1GridSchemaBrowser, editor, title1, title2, schemaName, e.X, e.Y, false, schemaNode, string.Empty, string.Empty, string.Empty, schemaType);
-                            }
-                            else
-                            {
-                                UIHelper.GenerateRightMenuForCopy_PostgreSql(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaType, title1, title2, schemaName, e.X, e.Y);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.SqlServer:
-                        {
-                            if (SchemaObjectTypeHelper.StartsWithAny(schemaType, SchemaObjectNames.Functions, SchemaObjectNames.Triggers,
-                                                                     SchemaObjectNames.Procedures, SchemaObjectNames.Indexes))
-                            {
-                                UIHelper.GenerateRightMenuForCopyOnly(false, _schemaBrowserContextMenu, c1GridSchemaBrowser, editor, title1, title2, schemaName, e.X, e.Y, false, schemaNode, string.Empty, string.Empty, string.Empty, schemaType, string.Empty, schemaDbo);
-                            }
-                            else
-                            {
-                                UIHelper.GenerateRightMenuForCopy_SqlServer(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaDbo, schemaType, title1, title2, schemaName, e.X, e.Y, objectId);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.MySql:
-                        {
-                            if (SchemaObjectTypeHelper.StartsWithAny(schemaType, SchemaObjectNames.Functions, SchemaObjectNames.Triggers,
-                                                                     SchemaObjectNames.Procedures, SchemaObjectNames.Indexes))
-                            {
-                                UIHelper.GenerateRightMenuForCopyOnly(false, _schemaBrowserContextMenu, c1GridSchemaBrowser, editor, title1, title2, schemaName, e.X, e.Y, false, schemaNode, string.Empty, string.Empty, string.Empty, schemaType);
-                            }
-                            else
-                            {
-                                UIHelper.GenerateRightMenuForCopy_MySql(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaType, title1, title2, schemaName, e.X, e.Y);
-                            }
-
-                            break;
-                        }
-                }
-            }
-            else //滑鼠所在處並不是節點！
-            {
-                //20220418：原廠給的改善寫法
-                schemaType = (c1GridSchemaBrowser.GetDataBoundItem(displayRowIndex) as DataRowView).Row["SchemaType"].ToString();
-
-                var temp01 = schemaType.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                if (temp01 >= 0)
-                {
-                    schemaType = schemaType.Substring(0, temp01);
-                }
-
-                //20241214 針對 Tables，取得其 Table Name
-                if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Tables))
-                {
-                    switch (_currentSourceType)
-                    {
-                        case DataSourceType.Oracle:
-                            {
-                                schemaNode = DatabaseSqlExecutor.DbUser;
-                                break;
-                            }
-                        case DataSourceType.PostgreSql:
-                            {
-                                schemaNode = (c1GridSchemaBrowser.GetDataBoundItem(displayRowIndex) as DataRowView).Row["SchemaNode"].ToString();
-                                break;
-                            }
-                        case DataSourceType.SqlServer:
-                            {
-                                schemaNode = (c1GridSchemaBrowser.GetDataBoundItem(displayRowIndex) as DataRowView).Row["SchemaDbo"].ToString();
-                                break;
-                            }
-                    }
-
-                    tableName = (c1GridSchemaBrowser.GetDataBoundItem(displayRowIndex) as DataRowView).Row["SchemaName"].ToString();
-
-                    var temp02 = tableName.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                    if (temp02 >= 0)
-                    {
-                        tableName = tableName.Substring(0, temp02);
-                    }
-
-                    if (IsSqlServer)
-                    {
-                        tableName = tableName.Replace($"{schemaNode}.", string.Empty);
-                    }
-                }
-
-                schemaName = (c1GridSchemaBrowser.GetDataBoundItem(displayRowIndex) as DataRowView).Row["Schema_Browser"].ToString();
-
-                var temp03 = schemaName.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-                var temp04 = schemaName.IndexOf(", ", StringComparison.Ordinal);
-
-                if (temp03 >= 0)
-                {
-                    schemaName = schemaName.Substring(0, temp03);
-                }
-                else if (temp04 >= 0) //欄位名稱
-                {
-                    //20241214 取得 Column Type
-                    columnType = schemaName.Substring(temp04 + 2);
-
-                    schemaName = schemaName.Substring(0, temp04);
-                }
-
-                if (string.IsNullOrEmpty(schemaName))
-                {
-                    //如果使用者有開啟「顯示欄位名稱」，除了「Table」外，其餘的項目，sSchemaName 都會是空值
-                    return;
-                }
-
-                var isContinue = true;
-                var isViewOrTable = SchemaObjectTypeHelper.IsAny(schemaType, SchemaObjectNames.Tables, SchemaObjectNames.Views);
-
-                switch (_currentSourceType)
-                {
-                    case DataSourceType.Oracle when MyGlobal.IsShowColumnInfo:
-                    case DataSourceType.PostgreSql when MyGlobal.IsShowColumnInfo:
-                    case DataSourceType.SqlServer when MyGlobal.IsShowColumnInfo:
-                    case DataSourceType.MySql when MyGlobal.IsShowColumnInfo:
-                        {
-                            break; //不是節點，有顯示 Column Info，如果 sSchemaName 不是空值，就顯示右鍵功能表
-                        }
-                    case DataSourceType.Oracle:
-                        {
-                            if (isViewOrTable)
-                            {
-                                isContinue = false;
-                                UIHelper.GenerateRightMenuForCopy_Oracle(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaType, title1, title2, schemaName, e.X, e.Y);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.PostgreSql:
-                        {
-                            schemaNode = c1GridSchemaBrowser.Columns["SchemaNode"].CellValue(vr.DataRowIndex).ToString();
-
-                            if (isViewOrTable)
-                            {
-                                isContinue = false;
-                                UIHelper.GenerateRightMenuForCopy_PostgreSql(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaType, title1, title2, schemaName, e.X, e.Y);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.SqlServer:
-                        {
-                            if (isViewOrTable)
-                            {
-                                isContinue = false;
-                                schemaNode = c1GridSchemaBrowser.Columns["SchemaNode"].CellValue(vr.DataRowIndex).ToString();
-                                schemaDbo = c1GridSchemaBrowser.Columns["SchemaDbo"].CellValue(vr.DataRowIndex).ToString();
-                                objectId = c1GridSchemaBrowser.Columns["ObjectID"].CellValue(vr.DataRowIndex).ToString();
-
-                                UIHelper.GenerateRightMenuForCopy_SqlServer(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaDbo, schemaType, title1, title2, schemaName, e.X, e.Y, objectId);
-                            }
-
-                            break;
-                        }
-                    case DataSourceType.MySql:
-                        {
-                            schemaNode = c1GridSchemaBrowser.Columns["SchemaNode"].CellValue(vr.DataRowIndex).ToString();
-
-                            if (isViewOrTable)
-                            {
-                                isContinue = false;
-                                UIHelper.GenerateRightMenuForCopy_MySql(false, c1GridSchemaBrowser, _schemaBrowserContextMenu, editor, AccessibleDescription, schemaNode, schemaType, title1, title2, schemaName, e.X, e.Y);
-                            }
-
-                            break;
-                        }
-                }
-
-                if (isContinue)
-                {
-                    //在欄位名稱按右鍵
-                    UIHelper.GenerateRightMenuForCopyOnly(false, _schemaBrowserContextMenu, c1GridSchemaBrowser, editor, title1, title2, schemaName, e.X, e.Y, true, schemaNode, tableName, columnType, DatabaseSqlExecutor.DatabaseName, schemaType, packageSpecBody, schemaDbo);
-                }
-            }
         }
 
         private void nudQueryTimeout_Enter(object sender, EventArgs e)
@@ -6956,49 +6271,6 @@ namespace JasonQuery.UI.Forms
         private void c1StatusBar2_MouseMove(object sender, MouseEventArgs e)
         {
             HideAutoCompleteGrid();
-        }
-
-        private void AutoResizeGridColumnWidth()
-        {
-            var width = 0;
-
-            if (c1GridSchemaBrowser.IsDataTableSourceNullOrEmpty())
-            {
-                return;
-            }
-
-            var i = 3 + (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1 ? 1 : 0);
-
-            switch (_currentSourceType)
-            {
-                case DataSourceType.Oracle:
-                    {
-                        i--;
-                        width = 96 + (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1 ? 10 : 0);
-                        break;
-                    }
-                case DataSourceType.PostgreSql:
-                case DataSourceType.SqlServer:
-                case DataSourceType.MySql:
-                    {
-                        width = 110 + (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1 ? 10 : 0);
-                        break;
-                    }
-            }
-
-            var widthText = TextHelper.GetSafeString(splitContainer2.Panel1.Width);
-
-            int.TryParse(widthText, out var width2);
-            width2 = width2 <= 60 ? 120 : width2;
-
-            c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width = width2 - width;
-
-            if (c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width < 60)
-            {
-                c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width = 60;
-            }
-
-            c1GridSchemaBrowser.Refresh();
         }
 
         private void HideAutoCompleteGrid(bool value = true)

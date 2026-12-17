@@ -117,14 +117,16 @@ namespace JasonQuery.UI.Forms
 
                             var dtColumnInfo = new DataTable();
 
+                            if ((_isRefreshingTableData || IsLazyTab(SchemaBrowserLazyTab.TableData)) && !CanReadBrowserTableOnCurrentConnection())
+                            {
+                                return true;
+                            }
+
                             DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtColumnInfo);
 
                             if (dtColumnInfo == null || dtColumnInfo.Rows.Count == 0)
                             {
-                                c1GridStructure.DataSource = null;
-                                c1Grid100RowsTop.DataSource = null;
-                                c1GridData.DataSource = null;
-                                c1GridColumns.DataSource = null;
+                                return true;
                             }
                             else
                             {
@@ -241,6 +243,7 @@ namespace JasonQuery.UI.Forms
                             SqlTraceHelper.AppendHeader(sbSql, "---Get the First 100 Records (Using Devart ExecutePageReader)");
                             sbSql.Append($"SELECT * FROM `{schemaNode}`.`{schemaName}`;");
                             sql = sbSql.ToString();
+
                             ExecuteQuery100Rows(sql, 0, 100);
                         }
 

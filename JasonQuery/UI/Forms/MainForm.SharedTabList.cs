@@ -10,8 +10,7 @@ using System.Windows.Forms;
 
 namespace JasonQuery.UI.Forms
 {
-    //F8-B: MainForm owns only the shared, read-only Tab List view.
-    //QueryForm's legacy F8 grid and notification path remain unchanged.
+    //MainForm owns the shared, read-only Tab List view.
     public partial class MainForm
     {
         private void InitializeSharedTabList()
@@ -82,7 +81,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            //Never bind MyGlobal.dtTabList directly: legacy QueryForm uses that table.
+            //Bind an independent snapshot of the current workspace tab list.
             c1GridSharedTabList.DataSource = SharedTabListSnapshotPolicy.Create(MyGlobal.dtTabList);
             c1GridSharedTabList.AllowUpdate = false;
 
@@ -115,12 +114,11 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            //Reuse the existing QueryForm F8 gridheader key, without adding localization keys.
             c1GridSharedTabList.Columns["Tab"].Caption = LocalizationHelper.GetLanguageString
             (
                 "Double-click the cell to switch to the tab",
                 "form",
-                "QueryForm",
+                GetType().Name,
                 "gridheader",
                 "DoubleClickToSwitchTab",
                 "Text"

@@ -15,6 +15,14 @@ namespace JasonQuery.Core.Database.DmlPreview
                 return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.InvalidRequest);
             }
 
+            //Do not resolve PostgreSQL row identity through DataColumnCollection's case-insensitive fallback.
+            if (request.DataSourceType == DataSourceType.PostgreSql
+                && (!TryGetExactColumn(request.CurrentRow.Table, request.RowIdentityColumnName, out _)
+                    || !TryGetExactColumn(request.OriginalTable, request.RowIdentityColumnName, out _)))
+            {
+                return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.OriginalRowNotFound);
+            }
+
             if (!DmlPreviewOriginalRowResolver.TryResolve(request.CurrentRow, request.OriginalTable, request.RowIdentityColumnName, out DataRow originalRow))
             {
                 return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.OriginalRowNotFound);
@@ -37,7 +45,9 @@ namespace JasonQuery.Core.Database.DmlPreview
                 return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.PrimaryKeyMetadataMissing);
             }
 
-            var normalizedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var isPostgreSql = request.DataSourceType == DataSourceType.PostgreSql;
+            var nameComparer = isPostgreSql ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var normalizedNames = new HashSet<string>(nameComparer);
 
             foreach (var primaryKeyColumn in primaryKeyColumns)
             {
@@ -46,7 +56,9 @@ namespace JasonQuery.Core.Database.DmlPreview
                     return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.PrimaryKeyColumnNameMissing);
                 }
 
-                if (!normalizedNames.Add(primaryKeyColumn.ColumnName.Trim()))
+                var keyName = isPostgreSql ? primaryKeyColumn.ColumnName : primaryKeyColumn.ColumnName.Trim();
+
+                if (!normalizedNames.Add(keyName))
                 {
                     return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.DuplicatePrimaryKeyColumn);
                 }
@@ -61,7 +73,7 @@ namespace JasonQuery.Core.Database.DmlPreview
                                                   .ThenBy
                                                    (
                                                        column => column.ColumnName,
-                                                       StringComparer.OrdinalIgnoreCase
+                                                       nameComparer
                                                    )
                                                   .ToList();
 
@@ -72,14 +84,28 @@ namespace JasonQuery.Core.Database.DmlPreview
 
             foreach (var primaryKeyColumn in orderedColumns)
             {
-                var columnName = primaryKeyColumn.ColumnName.Trim();
+                var columnName = isPostgreSql ? primaryKeyColumn.ColumnName : primaryKeyColumn.ColumnName.Trim();
+                DataColumn valueColumn;
 
-                if (originalRow.Table == null || !originalRow.Table.Columns.Contains(columnName))
+                if (isPostgreSql)
                 {
-                    return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.PrimaryKeyValueColumnMissing);
+                    if (!TryGetExactColumn(originalRow.Table, columnName, out valueColumn))
+                    {
+                        return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.PrimaryKeyValueColumnMissing);
+                    }
+                }
+                else
+                {
+                    if (originalRow.Table == null || !originalRow.Table.Columns.Contains(columnName))
+                    {
+                        return DmlPreviewWhereConditionResult.Failed(DmlPreviewWhereConditionFailureKind.PrimaryKeyValueColumnMissing);
+                    }
+
+                    valueColumn = originalRow.Table.Columns[columnName];
                 }
 
-                var originalValue = originalRow[columnName] == DBNull.Value ? "NULL" : originalRow[columnName]?.ToString();
+                var rawValue = originalRow[valueColumn];
+                var originalValue = rawValue == DBNull.Value ? "NULL" : rawValue?.ToString();
 
                 var sqlValue = DmlPreviewSqlLiteralFormatter.Format
                                (
@@ -125,6 +151,35 @@ namespace JasonQuery.Core.Database.DmlPreview
             var condition = string.Join($"\r\n   {andKeyword} ", conditions);
 
             return DmlPreviewWhereConditionResult.Succeeded(condition, DmlPreviewWhereConditionSource.PrimaryKey);
+        }
+
+        //DataColumnCollection.Contains and its string indexer can accept a case-insensitive match.
+        internal static bool TryGetExactColumn(DataTable table, string columnName, out DataColumn column)
+        {
+            column = null;
+
+            if (table == null || string.IsNullOrEmpty(columnName))
+            {
+                return false;
+            }
+
+            foreach (DataColumn candidate in table.Columns)
+            {
+                if (!string.Equals(candidate.ColumnName, columnName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (column != null)
+                {
+                    column = null;
+                    return false;
+                }
+
+                column = candidate;
+            }
+
+            return column != null;
         }
 
         private static DmlPreviewWhereConditionResult BuildPhysicalRowIdentifierCondition(DmlPreviewWhereConditionRequest request, DataRow originalRow)

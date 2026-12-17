@@ -54,21 +54,6 @@ namespace JasonQuery.UI.Forms
             _sqlWithoutCommentMessage = LocalizationHelper.GetLanguageString("The SQL statement you are querying does not contain any comments, and the \"Show Column Comments\" function has been automatically ignored!", "form", GetType().Name, "msg", "SqlWithoutComment", "Text");
             _sqlCannotGetColumnInfoMessage = LocalizationHelper.GetLanguageString("This SQL statement cannot retrieve information about the underlying table or view. (may contain a subquery or be enclosed in parentheses)", "form", GetType().Name, "msg", "SqlCannotGetColumnInfo", "Text");
 
-            var dtTemp = c1GridTabList.GetDataTableSourceOrNull();
-
-            if (dtTemp?.Rows.Count > 0)
-            {
-                c1GridTabList.Columns[0].Caption = LocalizationHelper.GetLanguageString("Double-click the cell to switch to the tab", "form", GetType().Name, "gridheader", "DoubleClickToSwitchTab", "Text");
-            }
-
-            dtTemp = c1GridSqlNavigator.GetDataTableSourceOrNull();
-
-            if (dtTemp?.Rows.Count > 0)
-            {
-                c1GridSqlNavigator.Columns[0].Caption = LocalizationHelper.GetLanguageString("Type", "form", GetType().Name, "gridheader", "Type", "Text");
-                c1GridSqlNavigator.Columns[1].Caption = LocalizationHelper.GetLanguageString("SQL Statement", "form", GetType().Name, "gridheader", "SQLStatement", "Text");
-            }
-
             if (!isFormLoad)
             {
                 if (string.IsNullOrEmpty(DatabaseSqlExecutor.DatabaseName) && (IsSqlServer || IsMySql))
@@ -138,21 +123,13 @@ namespace JasonQuery.UI.Forms
 
                 lblInfoEditor.BackColor = ColorTranslator.FromHtml("#DFE9F5");
 
-                c1ThemeController1.SetTheme(c1GridTabList, "VS2013Dark");
-                c1GridTabList.BackColor = ColorTranslator.FromHtml("#2D2D30");
-
-                c1ThemeController1.SetTheme(c1GridSqlNavigator, "VS2013Dark");
-                c1GridSqlNavigator.BackColor = ColorTranslator.FromHtml("#2D2D30");
-
-                UIHelper.SetDockingTabColor(c1DockingTab1,
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
-
-                UIHelper.SetDockingTabColor(c1DockingTab2,
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
+                UIHelper.SetDockingTabColor
+                (
+                    c1DockingTab1,
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor)
+                );
             }
             else
             {
@@ -171,21 +148,13 @@ namespace JasonQuery.UI.Forms
 
                 lblInfoEditor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorEditorBackground);
 
-                c1ThemeController1.SetTheme(c1GridTabList, "(default)");
-                c1GridTabList.BackColor = ColorTranslator.FromHtml("#F0F0F0");
-
-                c1ThemeController1.SetTheme(c1GridSqlNavigator, "(default)");
-                c1GridSqlNavigator.BackColor = ColorTranslator.FromHtml("#F0F0F0");
-
-                UIHelper.SetDockingTabColor(c1DockingTab1,
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
-
-                UIHelper.SetDockingTabColor(c1DockingTab2,
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
-                                            ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
+                UIHelper.SetDockingTabColor
+                (
+                    c1DockingTab1,
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
+                    ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor)
+                );
 
                 txtIndentWord.VisualStyle = VisualStyle.Office2007Blue;
                 chkShowFilterRow.VisualStyle = VisualStyle.Office2007Blue;
@@ -223,12 +192,6 @@ namespace JasonQuery.UI.Forms
 
         private void ApplyLocalizationLayoutAdjustments()
         {
-            lblSchemaFilterPosition.Text = lblSchemaFilter.Text;
-            txtSchemaFilter.Location = new Point(lblSchemaFilterPosition.Left + lblSchemaFilterPosition.Width + 3, txtSchemaFilter.Top);
-            txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblSchemaFilterPosition.Left - lblSchemaFilterPosition.Width - 2, 21);
-
-            AutoResizeGridColumnWidthForSchema();
-
             c1TrueDBGrid1.AllowRowSizing = TextHelper.GetKeyFromDictionary(MyGlobal.dicRowSizing, MyGlobal.RowSize) == "AllRows"
                                            ? RowSizingEnum.AllRows : RowSizingEnum.IndividualRows;
 
@@ -354,60 +317,7 @@ namespace JasonQuery.UI.Forms
             const int checkBoxGlyphAndGapWidth = 18;
             const int safetyWidth = 4;
 
-            return textSize.Width
-                 + checkBoxGlyphAndGapWidth
-                 + checkBox.Padding.Left
-                 + checkBox.Padding.Right
-                 + safetyWidth;
-        }
-
-        private void UpdateDataGridToolStripSpacer()
-        {
-            tsDataGrid.PerformLayout();
-
-            var desiredFindLabelLeft = chkShowColumnComments.Right + 8;
-            var spacerStart = toolStripLabel2.Bounds.Right;
-            var separatorWidth = toolStripSeparator11.Width;
-
-            var targetWidth = desiredFindLabelLeft - spacerStart - separatorWidth;
-
-            if (targetWidth < 0)
-            {
-                targetWidth = 0;
-            }
-
-            lblSpace.Font = chkSize.Font;
-
-            for (var i = 0; i < 200; i++)
-            {
-                lblSpace.Text = new string(' ', i);
-                tsDataGrid.PerformLayout();
-
-                if (lblSpace.Width >= targetWidth)
-                {
-                    break;
-                }
-            }
-        }
-
-        private static int GetRight(Control control)
-        {
-            return control.Left + GetLayoutWidth(control);
-        }
-
-        private static int GetLayoutWidth(Control control)
-        {
-            if (control == null)
-            {
-                return 0;
-            }
-
-            if (control.AutoSize)
-            {
-                return Math.Max(control.Width, control.PreferredSize.Width);
-            }
-
-            return control.Width;
+            return textSize.Width + checkBoxGlyphAndGapWidth + checkBox.Padding.Left + checkBox.Padding.Right + safetyWidth;
         }
 
         private void ApplyLocalizationStatusBarTexts()
@@ -493,7 +403,6 @@ namespace JasonQuery.UI.Forms
 
             ApplyEditorMenu();
             ApplyGridMenu();
-            GridHelper.SetGridVisualStyle(c1GridSchemaBrowser, 10);
         }
 
         private void ApplyLocalizationFinalCleanup()
@@ -505,81 +414,6 @@ namespace JasonQuery.UI.Forms
             lblInfoEditor.Text = string.Empty;
             lblInfoEditor.Tag = string.Empty;
             c1StatusBar2.Tag = string.Empty;
-        }
-
-        private void RequestQueryResultOptionsToolbarLayoutAfterLocalization()
-        {
-            if (!_isFormLoadFinished)
-            {
-                return;
-            }
-
-            if (!IsHandleCreated || IsDisposed || Disposing)
-            {
-                return;
-            }
-
-            var requestId = ++_queryResultOptionsToolbarLayoutRequestId;
-
-            BeginInvoke
-            (
-                new Action
-                (
-                    () =>
-                    {
-                        ApplyQueryResultOptionsToolbarLayoutAfterLocalization(requestId);
-
-                        BeginInvoke
-                        (
-                            new Action
-                            (
-                                () =>
-                                {
-                                    ApplyQueryResultOptionsToolbarLayoutAfterLocalization(requestId);
-                                }
-                            )
-                        );
-                    }
-                )
-            );
-        }
-
-        private void ApplyQueryResultOptionsToolbarLayoutAfterLocalization(int requestId)
-        {
-            if (requestId != _queryResultOptionsToolbarLayoutRequestId)
-            {
-                return;
-            }
-
-            if (IsDisposed || Disposing)
-            {
-                return;
-            }
-
-            if (!splitContainer1.Visible)
-            {
-                return;
-            }
-
-            splitContainer3.Panel2.SuspendLayout();
-            tsDataGrid.SuspendLayout();
-
-            try
-            {
-                tsDataGrid.PerformLayout();
-
-                ApplyQueryResultOptionsToolbarLayout();
-
-                tsDataGrid.PerformLayout();
-            }
-            finally
-            {
-                tsDataGrid.ResumeLayout(true);
-                splitContainer3.Panel2.ResumeLayout(true);
-            }
-
-            tsDataGrid.Invalidate();
-            splitContainer3.Panel2.Invalidate(true);
         }
     }
 }

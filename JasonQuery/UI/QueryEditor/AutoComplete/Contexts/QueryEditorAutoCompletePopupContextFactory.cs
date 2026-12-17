@@ -17,8 +17,6 @@ namespace JasonQuery.UI.QueryEditor.AutoComplete.Contexts
         Scintilla Editor { get; }
 
         string QueryEditorFontSize { get; }
-
-        int SplitterDistance { get; }
     }
 
     internal sealed class QueryEditorAutoCompletePopupContextFactory
@@ -39,7 +37,6 @@ namespace JasonQuery.UI.QueryEditor.AutoComplete.Contexts
                 OwnerForm = _host.OwnerForm,
                 Editor = _host.Editor,
                 QueryEditorFontSize = _host.QueryEditorFontSize,
-                SplitterDistance = _host.SplitterDistance,
                 MainFormLeft = AppConfigHelper.MainFormLeft,
                 MainFormTop = AppConfigHelper.MainFormTop,
                 HideRecordSelectors = true,

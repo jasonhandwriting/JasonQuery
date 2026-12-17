@@ -1,4 +1,6 @@
-﻿namespace JasonQuery.Core.Database.CreateScript.SqlServer
+﻿using System;
+
+namespace JasonQuery.Core.Database.CreateScript.SqlServer
 {
     internal sealed class SqlServerCreateScriptRequest
     {
@@ -8,7 +10,7 @@
 
         public string SchemaDbo { get; private set; }
 
-        public string SchemaName { get; private set; }
+        public string SchemaName { get; internal set; }
 
         public string ObjectID { get; set; }
 
@@ -28,6 +30,17 @@
             }
         }
 
+        private static string RemoveLeadingSchemaPrefix(string schema, string name)
+        {
+            name = name ?? string.Empty;
+
+            var prefix = schema + ".";
+
+            return !string.IsNullOrEmpty(schema) && name.StartsWith(prefix, StringComparison.Ordinal)
+                   ? name.Substring(prefix.Length)
+                   : name;
+        }
+
         public static SqlServerCreateScriptRequest Create(string schemaType, string schemaNode, string schemaDbo, string schemaName,
                                                           string objectID, bool excludeNativeDatabase, string dateTimeFormat, int sqlServerMajorVersion = 0)
         {
@@ -38,7 +51,7 @@
                 SchemaDbo = schemaDbo ?? string.Empty,
                 SchemaName = schemaName ?? string.Empty,
                 ObjectID = objectID ?? string.Empty,
-                SchemaNameWithoutSchemaDbo = (schemaName ?? string.Empty).Replace($"{schemaDbo}.", string.Empty),
+                SchemaNameWithoutSchemaDbo = RemoveLeadingSchemaPrefix(schemaDbo, schemaName),
                 ExcludeNativeDatabase = excludeNativeDatabase,
                 DateTimeFormat = dateTimeFormat ?? "yyyy/MM/dd HH:mm:ss",
                 SqlServerMajorVersion = sqlServerMajorVersion > 0 ? sqlServerMajorVersion : 0

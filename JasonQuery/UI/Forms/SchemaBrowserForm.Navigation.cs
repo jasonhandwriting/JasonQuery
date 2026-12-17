@@ -38,9 +38,42 @@ namespace JasonQuery.UI.Forms
             CheckButtonsStatus();
         }
 
+        private bool _schemaBrowserTabLoadQueued;
+
+        private void QueueSelectedSchemaBrowserTabLoad()
+        {
+            if (!_isFormLoadFinished || _isRestoringSchemaBrowserTab || _schemaBrowserTabLoadQueued || IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return;
+            }
+
+            _schemaBrowserTabLoadQueued = true;
+
+            //Use the final selection after C1 has processed the click and layout events.
+            BeginInvoke(new Action(() =>
+            {
+                _schemaBrowserTabLoadQueued = false;
+
+                if (!IsDisposed && !Disposing && !_isRestoringSchemaBrowserTab)
+                {
+                    EnsureSelectedSchemaBrowserTabLoaded();
+                }
+            }));
+        }
+
+        private void tabSchemaBrowser_SelectedTabChanged(object sender, EventArgs e)
+        {
+            QueueSelectedSchemaBrowserTabLoad();
+        }
+
         private void tabSchemaBrowser_TabClick(object sender, EventArgs e)
         {
-            EnsureSelectedSchemaBrowserTabLoaded();
+            if (_isRestoringSchemaBrowserTab || tabSchemaBrowser.SelectedTab == null)
+            {
+                return;
+            }
+
+            QueueSelectedSchemaBrowserTabLoad();
 
             var focusMap = new Dictionary<string, Action>
             {

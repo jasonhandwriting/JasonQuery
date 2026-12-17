@@ -99,7 +99,6 @@ namespace JasonLibrary.Core
         private static string _sqlToCodeStringBuilderVariableName = string.Empty;
 
         //SQL Formatter 頁籤：
-        private static string _generateSqlConvertCase = string.Empty;
         private static int _generateSqlNumbers = 5;
 
         private static string _rowSizing = string.Empty;
@@ -768,12 +767,6 @@ namespace JasonLibrary.Core
         public static bool SqlFormatterConvertCaseForKeywords { get; set; }
 
         public static int SqlFormatterConvertCaseForKeywordsCase { get; set; } = 1;
-
-        public static string GenerateSqlConvertCase
-        {
-            get => _generateSqlConvertCase;
-            set => _generateSqlConvertCase = "`UpperAll`UpperKeywords`LowerAll`".Contains($"`{value}`") ? value : "UpperAll";
-        }
 
         public static int GenerateSqlNumbers //GenerateSql: 每列 Select 欄位名稱的數量
         {

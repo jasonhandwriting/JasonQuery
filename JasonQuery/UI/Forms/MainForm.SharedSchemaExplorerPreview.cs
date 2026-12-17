@@ -3,12 +3,14 @@ using JasonLibrary.Core;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Transactions;
+using JasonQuery.Core.Localization;
 using JasonQuery.UI.LeftPanel;
+using JasonQuery.UI.Services;
 using System;
 using System.Drawing;
-using System.Windows.Forms;
 using System.Runtime.InteropServices;
-using JasonQuery.Core.Localization;
+using System.Windows.Forms;
 
 namespace JasonQuery.UI.Forms
 {
@@ -111,6 +113,7 @@ namespace JasonQuery.UI.Forms
             if (!SharedSchemaExplorerPreviewPolicy.CanOffer(state, _currentSourceType, tabControl1.Visible, availableWidth))
             {
                 _sharedSchemaPreviewRequested = false;
+
                 SyncSharedSchemaExplorerPreviewUI();
 
                 return;
@@ -212,6 +215,7 @@ namespace JasonQuery.UI.Forms
             if (_sharedSchemaPreviewHeader.Height != height)
             {
                 _sharedSchemaPreviewHeader.Height = height;
+
                 LayoutSharedSchemaPreviewHost();
             }
         }
@@ -228,6 +232,7 @@ namespace JasonQuery.UI.Forms
             var headerHeight = _sharedSchemaPreviewHeader == null ? 0 : _sharedSchemaPreviewHeader.Height;
 
             _sharedLeftPanelHostPanel.Bounds = new Rectangle(0, top, tabLeftSchemaExplorer.ClientSize.Width, Math.Max(1, headerHeight));
+
             LayoutSharedSchemaExplorerPreviewGrid();
         }
 
@@ -361,6 +366,7 @@ namespace JasonQuery.UI.Forms
                 if (!rightPanel.IsDisposed && rightPanel.IsHandleCreated)
                 {
                     SendRedrawMessage(rightPanel.Handle, SetRedrawMessage, IntPtr.Zero, IntPtr.Zero);
+
                     redrawWasSuspended = true;
                 }
 
@@ -458,8 +464,76 @@ namespace JasonQuery.UI.Forms
             RedrawWindow(rightPanel.Handle, IntPtr.Zero, IntPtr.Zero, RedrawInvalidate | RedrawErase | RedrawAllChildren | RedrawFrame | RedrawUpdateNow);
         }
 
-        //Only user-requested Refresh or an initial unbound F7 activation queries the DB.
-        //SELECT/physical Disconnect and ordinary tab selection preserve the snapshot.
+        private bool HasSelectedSharedSchemaDatabase()
+        {
+            return (_currentSourceType != DataSourceType.SqlServer && _currentSourceType != DataSourceType.MySql)
+                   || !string.IsNullOrWhiteSpace(DatabaseSqlExecutor.DatabaseName);
+        }
+
+        private void ShowSharedSchemaDatabaseRequiredStatus()
+        {
+            SetSharedSchemaExplorerStatus(LocalizationHelper.GetLanguageString
+            (
+                "Please use the USE statement to select a particular database first.",
+                "form", "QueryForm", "msg", "SelectDatabaseFirst", "Text"
+            ));
+        }
+
+        //Only for a new logical workspace, never for a normal Refresh or physical Disconnect.
+        private static void ClearInitialSharedSchemaMetadataInputs()
+        {
+            DatabaseSqlExecutor.dtSchema = null;
+            DatabaseSqlExecutor.dtTableAndViews = null;
+            DatabaseSqlExecutor.dtDatabaseName = null;
+            MyGlobal.dtAutoCompleteForAll = null;
+            MyLibrary.KeywordsUserDefinedFunctions = string.Empty;
+            MyLibrary.KeywordsUserDefinedTables = string.Empty;
+            MyLibrary.KeywordsUserDefinedTriggers = string.Empty;
+            MyLibrary.KeywordsUserDefinedViews = string.Empty;
+        }
+
+        private void InitializeSharedSchemaExplorerMetadata()
+        {
+            if (!_hasLogicalWorkspaceConnection || _currentSourceType == DataSourceType.None
+                || IsDisposed || Disposing || _sharedSchemaPreviewBinding || AppConfigHelper.IsNotCommitYet)
+            {
+                return;
+            }
+
+            ClearInitialSharedSchemaMetadataInputs();
+
+            if (!HasSelectedSharedSchemaDatabase())
+            {
+                try
+                {
+                    //No database-scoped metadata exists yet. Retain USE-name lookup support.
+                    if (_currentSourceType == DataSourceType.SqlServer)
+                    {
+                        DatabaseSqlExecutor.UpdateDatabaseInfoForAutoComplete_SqlServer();
+                    }
+                    else
+                    {
+                        DatabaseSqlExecutor.UpdateDatabaseInfoForAutoComplete_MySql();
+                    }
+
+                    DatabaseSqlExecutor.dtTableAndViews = DatabaseSqlExecutor.dtDatabaseName?.Copy();
+                }
+                catch (Exception ex)
+                {
+                    ClearInitialSharedSchemaMetadataInputs();
+
+                    ExceptionDialogService.Show(this, ex);
+                }
+
+                ShowSharedSchemaDatabaseRequiredStatus();
+
+                return;
+            }
+
+            RefreshSharedSchemaExplorerMetadataCore(true);
+        }
+
+        //Manual Refresh keeps its existing UI gate. Ordinary tab selection does not query the DB.
         private void RefreshSharedSchemaExplorerPreviewMetadata()
         {
             if (_sharedSchemaPreviewBinding || !_sharedSchemaPreviewRequested || _sharedLeftPanelHostPanel == null
@@ -468,9 +542,37 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            if (!HasSelectedSharedSchemaDatabase())
+            {
+                ShowSharedSchemaDatabaseRequiredStatus();
+
+                return;
+            }
+
+            RefreshSharedSchemaExplorerMetadataCore(false);
+        }
+
+        //Startup and manual Refresh share exactly one provider-dispatch and publication path.
+        private void RefreshSharedSchemaExplorerMetadataCore(bool isInitialLoad)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                SetSharedSchemaExplorerStatus(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage());
+
+                return;
+            }
+
+            if (_sharedSchemaPreviewBinding || !_hasLogicalWorkspaceConnection || IsDisposed || Disposing
+                || _sharedLeftPanelHostPanel == null || _sharedLeftPanelHostPanel.IsDisposed
+                || _sharedSchemaPreviewStatus == null)
+            {
+                return;
+            }
+
             if (AppConfigHelper.IsNotCommitYet)
             {
                 SetSharedSchemaExplorerStatus("F7: finish the pending transaction before refreshing metadata.");
+
                 return;
             }
 
@@ -484,7 +586,7 @@ namespace JasonQuery.UI.Forms
             );
 
             //Capture current GroupBy focus BEFORE the progress window and metadata loader.
-            _schemaExplorerFocusPendingRestore = CaptureSchemaExplorerFocusBeforeRebind();
+            _schemaExplorerFocusPendingRestore = isInitialLoad ? null : CaptureSchemaExplorerFocusBeforeRebind();
 
             _sharedSchemaPreviewBinding = true;
 
@@ -505,12 +607,7 @@ namespace JasonQuery.UI.Forms
                 using (var progressForm = new MessageForm())
                 {
                     progressForm.Caption = LocalizationHelper.GetLanguageString("Please wait...", "Global", "Global", "msg", "PleaseWait", "Text");
-                    progressForm.Info = LocalizationHelper.GetLanguageString("Getting schema information...", "Global", "Global", "msg", "GetSchemaInfo", "Text");
-
-                    if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1)
-                    {
-                        progressForm.Info = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
-                    }
+                    progressForm.Info = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
 
                     progressForm.IsNeedToMovePosition = true;
                     progressForm.StartPosition = FormStartPosition.CenterScreen;
@@ -548,16 +645,27 @@ namespace JasonQuery.UI.Forms
                     }
 
                     //A DB switch or unexpected connection change during load must not publish new metadata under an unrelated logical scope.
-                    if (!string.Equals(scopeBefore, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal))
+                    var stateAfter = CaptureSharedLeftPanelHostState();
+
+                    if (!stateAfter.IsConnected || stateAfter.ConnectionRevision != stateBefore.ConnectionRevision
+                        || !string.Equals(scopeBefore, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal))
                     {
                         throw new InvalidOperationException("Database scope changed during metadata refresh.");
                     }
 
-                    var includeColumns = MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1;
-
-                    if (!TryBindSharedSchemaExplorerMetadata(DatabaseSqlExecutor.dtSchema, _currentSourceType, includeColumns, true))
+                    if (!TryBindSharedSchemaExplorerMetadata(DatabaseSqlExecutor.dtSchema, _currentSourceType, true, true))
                     {
                         throw new InvalidOperationException("Metadata was loaded but could not be verified and bound.");
+                    }
+
+                    if (isInitialLoad)
+                    {
+                        //The snapshot is already bound. Finish the visual startup after a right-hand tab exists.
+                        SetSharedSchemaExplorerStatus(string.Empty);
+
+                        ClearF7SchemaDirtyAfterSuccessfulReload();
+
+                        return;
                     }
 
                     var grid = _sharedSchemaExplorerGrid;
@@ -584,7 +692,7 @@ namespace JasonQuery.UI.Forms
                     ClearF7SchemaDirtyAfterSuccessfulReload();
                 }
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 if (retainSameScope && string.Equals(scopeBefore, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal))
                 {
@@ -603,11 +711,13 @@ namespace JasonQuery.UI.Forms
                         try
                         {
                             BindSharedSchemaExplorerSnapshot(_sharedSchemaExplorerGrid, retained);
+
                             _sharedSchemaMetadataSnapshot = retained;
                         }
                         catch (Exception)
                         {
                             _sharedSchemaMetadataSnapshot = null;
+
                             ClearSharedSchemaExplorerGridBinding(_sharedSchemaExplorerGrid);
                         }
                     }
@@ -618,6 +728,18 @@ namespace JasonQuery.UI.Forms
                 }
 
                 SetSharedSchemaExplorerStatus("F7: metadata refresh failed; previously valid data retained when possible.");
+
+                if (isInitialLoad)
+                {
+                    if (_sharedLeftPanelHostState.ConnectionRevision == stateBefore.ConnectionRevision
+                        && string.Equals(scopeBefore, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal)
+                        && !IsSharedSchemaSnapshotInCurrentScope())
+                    {
+                        ClearInitialSharedSchemaMetadataInputs();
+                    }
+
+                    ExceptionDialogService.Show(this, ex);
+                }
             }
             finally
             {
@@ -625,6 +747,7 @@ namespace JasonQuery.UI.Forms
                 _schemaExplorerFocusPendingRestore = null;
 
                 _sharedSchemaPreviewBinding = false;
+
                 SyncSharedSchemaExplorerPreviewUI();
             }
         }

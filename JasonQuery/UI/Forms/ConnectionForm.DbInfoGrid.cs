@@ -309,7 +309,6 @@ namespace JasonQuery.UI.Forms
             btnDelete.Enabled = true;
             btnCopy.Enabled = true;
             chkDarkMode.Checked = GetDarkModeValue();
-            chkShowColumnInfo.Checked = true; //20250205 固定為顯示欄位資訊 (因為 0.90 版本開始，已改為不會在啟動時讀取/整理欄位資訊，啟動速度加快了，故此處改為一律顯示)
 
             var tabBackColor = GetCellValue(menu.TabBackColor, currentRow);
             var tabActiveForeColor = GetCellValue(menu.TabActiveForeColor, currentRow);

@@ -2,6 +2,7 @@
 using JasonQuery.Core.Database.CreateScript.SqlServer;
 using System;
 using System.Text;
+using static JasonQuery.Core.Database.CreateScript.SqlServer.SqlServerCreateScriptExecutionHelper;
 
 namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.CreateScript.Module
 {
@@ -13,9 +14,10 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.CreateScript.Module
 
             SqlTraceHelper.AppendHeader(sb, $"---Get Module({objectType}) Definition");
 
-            sb.AppendLine("SELECT m.Definition, o.*");
-            sb.AppendLine($"  FROM {request.SchemaNode}.sys.All_Objects o");
-            sb.AppendLine($"       INNER JOIN {request.SchemaNode}.sys.All_Sql_Modules m ON o.Object_ID = m.Object_ID");
+            sb.AppendLine("SELECT m.Definition, m.Uses_Ansi_Nulls, m.Uses_Quoted_Identifier, o.*");
+            sb.AppendLine($"  FROM {QuoteIdentifier(request.SchemaNode)}.sys.All_Objects o");
+            sb.AppendLine($"       INNER JOIN {QuoteIdentifier(request.SchemaNode)}.sys.All_Sql_Modules m ON o.Object_ID = m.Object_ID");
+            sb.AppendLine($"       INNER JOIN {QuoteIdentifier(request.SchemaNode)}.sys.Schemas s ON o.Schema_ID = s.Schema_ID");
 
             if (string.Equals(objectType, "P", StringComparison.OrdinalIgnoreCase))
             {
@@ -27,17 +29,29 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.CreateScript.Module
             }
             else
             {
-                sb.AppendLine($" WHERE o.Type = '{objectType}'");
+                sb.AppendLine($" WHERE o.Type = {UnicodeLiteral(objectType)}");
             }
 
-            sb.AppendLine($"   AND SCHEMA_NAME(o.Schema_ID) = '{request.SchemaDbo}'");
+            sb.AppendLine($"   AND s.Name = {UnicodeLiteral(request.SchemaDbo)}");
 
             if (request.ExcludeNativeDatabase)
             {
                 sb.AppendLine("   AND o.Is_Ms_Shipped <> 1");
             }
 
-            sb.Append($"   AND o.Name = '{request.SchemaNameWithoutSchemaDbo}';");
+            if (!string.IsNullOrEmpty(request.ObjectID))
+            {
+                sb.AppendLine($"   AND o.Object_ID = {ObjectIdPredicate(request.ObjectID)}");
+            }
+
+            if (!string.Equals(request.SchemaName, request.SchemaNameWithoutSchemaDbo, StringComparison.Ordinal))
+            {
+                sb.AppendLine($"   AND (o.Name = {UnicodeLiteral(request.SchemaName)} OR o.Name = {UnicodeLiteral(request.SchemaNameWithoutSchemaDbo)});");
+            }
+            else
+            {
+                sb.AppendLine($"   AND o.Name = {UnicodeLiteral(request.SchemaNameWithoutSchemaDbo)};");
+            }
 
             return sb.ToString();
         }

@@ -84,5 +84,63 @@ namespace JasonQuery.Tests.Core.Database.SqlBuilder.Oracle
 
             Assert.Contains("ORDER BY SchemaType, SchemaName", sql);
         }
+
+        [TestMethod]
+        [TestCategory("V17F1B1a")]
+        public void V17F1B1a04_ColumnCatalogUsesExactOwnerAndObject()
+        {
+            var sql = BuildQualifiedCatalogSql("BuildQualifiedColumnInfo", "Mi'XeD", "Or'ders");
+
+            Assert.IsTrue(sql.Contains("FROM All_Tab_Columns"));
+            Assert.IsTrue(sql.Contains("NLSSORT(Owner, 'NLS_SORT=BINARY') = NLSSORT('Mi''XeD', 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("NLSSORT(Table_Name, 'NLS_SORT=BINARY') = NLSSORT('Or''ders', 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("ORDER BY Column_ID"));
+            Assert.IsTrue(sql.Contains("AS DataTypeName"));
+            Assert.IsFalse(sql.Contains("User_Tab_Columns"));
+            Assert.IsFalse(sql.Contains("UPPER("));
+        }
+
+        [TestMethod]
+        [TestCategory("V17F1B1a")]
+        public void V17F1B1a05_PrimaryKeyCatalogUsesExactOwnerAndObject()
+        {
+            var sql = BuildQualifiedCatalogSql("BuildQualifiedPrimaryKeyInfo", "Mi'XeD", "Or'ders");
+
+            Assert.IsTrue(sql.Contains("All_Constraints"));
+            Assert.IsTrue(sql.Contains("All_Cons_Columns"));
+            Assert.IsTrue(sql.Contains("NLSSORT(cols.Owner, 'NLS_SORT=BINARY') = NLSSORT('Mi''XeD', 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("NLSSORT(cols.Table_Name, 'NLS_SORT=BINARY') = NLSSORT('Or''ders', 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("NLSSORT(cons.Owner, 'NLS_SORT=BINARY') = NLSSORT(cols.Owner, 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("NLSSORT(cons.Constraint_Name, 'NLS_SORT=BINARY') = NLSSORT(cols.Constraint_Name, 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("NLSSORT(cons.Table_Name, 'NLS_SORT=BINARY') = NLSSORT(cols.Table_Name, 'NLS_SORT=BINARY')"));
+            Assert.IsTrue(sql.Contains("cons.Constraint_Type = 'P'"));
+            Assert.IsTrue(sql.Contains("ORDER BY cols.Position"));
+            Assert.IsFalse(sql.Contains("UPPER("));
+        }
+
+        [TestMethod]
+        [TestCategory("V17F1B1a")]
+        public void V17F1B1a06_QualifiedCatalogRejectsInvalidIdentity()
+        {
+            foreach (var method in new[] { "BuildQualifiedColumnInfo", "BuildQualifiedPrimaryKeyInfo" })
+            {
+                Assert.AreEqual(string.Empty, BuildQualifiedCatalogSql(method, null, "T"));
+                Assert.AreEqual(string.Empty, BuildQualifiedCatalogSql(method, "HR", ""));
+                Assert.AreEqual(string.Empty, BuildQualifiedCatalogSql(method, " ", "T"));
+                Assert.AreEqual(string.Empty, BuildQualifiedCatalogSql(method, "HR", "A\r\nB"));
+                Assert.AreEqual(string.Empty, BuildQualifiedCatalogSql(method, "H\0R", "T"));
+            }
+        }
+
+        private static string BuildQualifiedCatalogSql(string methodName, string owner, string rawName)
+        {
+            var type = typeof(OracleQueryEditorSqlBuilder).Assembly.GetType("JasonQuery.Core.Database.SqlBuilder.Oracle.Metadata.Table.OracleTableColumnInfoSqlBuilder", true);
+            var method = type.GetMethod(methodName, new[] { typeof(string), typeof(string) });
+
+            Assert.IsNotNull(method, "V17-F1-B1a: the owner-qualified Oracle catalog builder is missing: " + methodName);
+
+            return (string)method.Invoke(null, new object[] { owner, rawName });
+        }
+
     }
 }

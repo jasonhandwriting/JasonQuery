@@ -58,6 +58,12 @@ namespace JasonQuery.Database.Providers.Readers
             serverVersion = string.Empty;
             errorMessage = string.Empty;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
+
             var connection = _conn;
             var transaction = _transaction;
 
@@ -117,6 +123,12 @@ namespace JasonQuery.Database.Providers.Readers
         {
             sessionSqlMode = string.Empty;
             errorMessage = "F7S1_C3C_SQL_MODE_CONNECTION_UNVERIFIED";
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
 
             var connection = _conn;
             var transaction = _transaction;
@@ -196,6 +208,12 @@ namespace JasonQuery.Database.Providers.Readers
         {
             snapshot = null;
             errorMessage = "F7U3C4B3_DEFINITION_UNVERIFIED";
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
 
             //Only simple raw identifiers are supported in the first qualification.
             //This also makes metadata query literals and SHOW CREATE identifiers exact.
@@ -561,6 +579,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string ConnectTo(string connectionString)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var errorMessage = string.Empty;
 
             _f7DdlConnectionId = Guid.Empty;
@@ -586,8 +609,32 @@ namespace JasonQuery.Database.Providers.Readers
             return GetState() == ConnectionState.Open ? string.Empty : errorMessage;
         }
 
+        internal DatabaseTransactionExecutionResult ExecuteVerifiedTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return new DatabaseTransactionExecutionResult(DatabaseTransactionExecutionOutcome.Unverified, TransactionRecoveryState.BlockedMessage);
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+
+            return DatabaseTransactionActionCoordinator.ExecuteManagedTransaction(actionKind, connection, transaction, () =>
+            {
+                if (ReferenceEquals(_transaction, transaction))
+                {
+                    _transaction = null;
+                }
+            });
+        }
+
         public string Commit()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -610,6 +657,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string Rollback()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -854,8 +906,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -872,11 +922,17 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[5], out pageLength);
                 }
 
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, sql, AppConfigHelper.IsNotCommitYet, false);
+
+                EnsureConnectionOpen();
+
                 using (var script = new Devart.Data.Oracle.OracleScript(sql))
                 {
                     sql = Regex.Replace(script.Statements[0].Text, @"(?<!\r)\n", "\r\n"); //經過 OracleScript(sql) 解析的 SQL 指令，部份換行符號會被替換成 \n，故此處要統一替換為 \r\n
                     positionOffset = script.Statements[0].Offset; //去掉註解後，真正要執行的 SQL 指令
                 }
+
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, sql, AppConfigHelper.IsNotCommitYet, false);
 
                 _command.CommandType = CommandType.Text;
                 _command.CommandText = sql;
@@ -1057,6 +1113,12 @@ namespace JasonQuery.Database.Providers.Readers
             var rowsCount = 0;
             var dtData = new DataTable();
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return dtData;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -1130,6 +1192,12 @@ namespace JasonQuery.Database.Providers.Readers
         {
             errorMessage = string.Empty;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             var affectedRows = 0;
@@ -1184,8 +1252,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -1200,11 +1266,17 @@ namespace JasonQuery.Database.Providers.Readers
                     sql = parts[3].TrimEnd(' ', ';', '\r', '\n');
                 }
 
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, sql, AppConfigHelper.IsNotCommitYet, false);
+
+                EnsureConnectionOpen();
+
                 using (var script = new Devart.Data.Oracle.OracleScript(sql))
                 {
                     sql = Regex.Replace(script.Statements[0].Text, @"(?<!\r)\n", "\r\n"); //經過 OracleScript(sql) 解析的 SQL 指令，部份換行符號會被替換成 \n，故此處要統一替換為 \r\n
                     positionOffset = script.Statements[0].Offset; //去掉註解後，真正要執行的 SQL 指令
                 }
+
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, sql, AppConfigHelper.IsNotCommitYet, false);
 
                 _command.CommandType = CommandType.Text;
                 _command.CommandText = sql;
@@ -1351,8 +1423,6 @@ namespace JasonQuery.Database.Providers.Readers
             var hasPendingTransactionAfterExecute = false;
             var isTransactionClosedBySqlCommand = false;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -1367,11 +1437,28 @@ namespace JasonQuery.Database.Providers.Readers
                     sql = parts[3].TrimEnd(' ', ';', '\r', '\n');
                 }
 
-                using (var script = new Devart.Data.Oracle.OracleScript(sql))
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, sql, AppConfigHelper.IsNotCommitYet, true);
+
+                var standaloneUseSql = EditorDatabaseSwitchPolicy.GetStandaloneUseSql(DataSourceType.MySql, sql);
+
+                EnsureConnectionOpen();
+
+                using (var script = new Devart.Data.Oracle.OracleScript(standaloneUseSql == null ? sql : string.Empty))
                 {
+                    if (standaloneUseSql == null)
+                    {
+                        for (var statementIndex = 0; statementIndex < script.Statements.Count; statementIndex++)
+                        {
+                            if (EditorDatabaseSwitchPolicy.Evaluate(DataSourceType.MySql, script.Statements[statementIndex].Text, false) != EditorDatabaseSwitchDecision.OrdinarySql)
+                            {
+                                throw new InvalidOperationException(EditorDatabaseSwitchPolicy.MixedBatchMessage);
+                            }
+                        }
+                    }
+
                     _command.CommandTimeout = QueryTimeout;
 
-                    if (script.Statements.Count > 1)
+                    if (standaloneUseSql == null && script.Statements.Count > 1)
                     {
                         _command.CommandType = CommandType.Text;
                         _command.Connection = _conn;
@@ -1400,33 +1487,17 @@ namespace JasonQuery.Database.Providers.Readers
                                     var statementType = script.Statements[i].StatementType.ToString();
                                     var firstWord = GetFirstWord(sqlExecuted);
 
-                                    if (IsUseStatement(statementType, firstWord))
-                                    {
-                                        databaseName = GetMySqlDatabaseNameFromUseStatement(sqlExecuted);
-                                        sqlExecuted = $"USE `{databaseName}`";
-                                    }
-
                                     if (!string.Equals(statementType, "SELECT", StringComparison.OrdinalIgnoreCase))
                                     {
                                         _command.CommandText = sqlExecuted;
-                                        affectedRows = _command.ExecuteNonQuery();
+                                        affectedRows = EditorTransactionCommandPolicy.ExecuteWithRecovery(sqlExecuted, TransactionRecoveryState.Current, () => _command.ExecuteNonQuery());
                                     }
 
                                     queryTime = MyGlobal.DateDiff(dtStartTime, DateTime.Now);
 
                                     result = GetResultString(statementType, firstWord, affectedRows, out _sqlStatementType, sqlExecuted);
 
-                                    if (result == "Use script - Database changed!")
-                                    {
-                                        executedResult += $"Database ({databaseName}) changed!";
-                                        DatabaseSqlExecutor.DatabaseName = databaseName;
-                                        MyGlobal.GlobalTemp2 = $"MySQLSwitchDatabase{MyGlobal.Separator}{accessibleDescription};{databaseName}";
-                                        MyGlobal.GlobalTemp3 = $"MySQLSwitchDatabaseByUsing`{databaseName}";
-                                    }
-                                    else
-                                    {
-                                        executedResult += $"{result}\r\n";
-                                    }
+                                    executedResult += $"{result}\r\n";
 
                                     DatabaseTransactionStatePolicy.Apply
                                     (
@@ -1476,17 +1547,11 @@ namespace JasonQuery.Database.Providers.Readers
                     }
                     else //ExecuteNonQuery, 單一 SQL
                     {
-                        var scriptText = script.Statements[0].Text;
-                        var statementType = script.Statements[0].StatementType.ToString();
+                        var scriptText = standaloneUseSql ?? script.Statements[0].Text;
+                        var statementType = standaloneUseSql != null ? "UNKNOWN" : script.Statements[0].StatementType.ToString();
                         var firstWord = GetFirstWord(scriptText);
 
                         databaseName = string.Empty;
-
-                        if (IsUseStatement(statementType, firstWord))
-                        {
-                            databaseName = GetMySqlDatabaseNameFromUseStatement(scriptText);
-                            scriptText = $"USE `{databaseName}`";
-                        }
 
                         dtStartTime = DateTime.Now;
                         sqlExecuted = sql;
@@ -1496,7 +1561,12 @@ namespace JasonQuery.Database.Providers.Readers
                         _command.CommandTimeout = QueryTimeout;
                         _command.Connection = _conn;
 
-                        affectedRows = _command.ExecuteNonQuery();
+                        if (standaloneUseSql != null)
+                        {
+                            EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.MySql, standaloneUseSql, AppConfigHelper.IsNotCommitYet, true);
+                        }
+
+                        affectedRows = EditorTransactionCommandPolicy.ExecuteWithRecovery(scriptText, TransactionRecoveryState.Current, () => _command.ExecuteNonQuery());
 
                         queryTime = MyGlobal.DateDiff(dtStartTime, DateTime.Now);
 
@@ -1505,6 +1575,45 @@ namespace JasonQuery.Database.Providers.Readers
 
                         if (result == "Use script - Database changed!")
                         {
+                            //Confirm the actual session database on the same connection before publication.
+                            var connection = _conn;
+                            var transaction = _transaction;
+
+                            try
+                            {
+                                using (var identityCommand = new MySqlCommand())
+                                {
+                                    identityCommand.Connection = connection;
+                                    identityCommand.Transaction = transaction;
+                                    identityCommand.CommandType = CommandType.Text;
+                                    identityCommand.CommandText = "SELECT DATABASE()";
+                                    identityCommand.CommandTimeout = QueryTimeout;
+                                    databaseName = Convert.ToString(identityCommand.ExecuteScalar());
+                                }
+
+                                if (string.IsNullOrWhiteSpace(databaseName) || !ReferenceEquals(_conn, connection) || !ReferenceEquals(_transaction, transaction))
+                                {
+                                    throw new InvalidOperationException("The database identity could not be confirmed after USE.");
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                executedResult = string.Empty;
+
+                                if (ReferenceEquals(_conn, connection) && ReferenceEquals(_transaction, transaction))
+                                {
+                                    _f7DdlConnectionId = Guid.Empty;
+
+                                    //USE was authorized only with no pending user work. Do not discard a newly pending transaction.
+                                    if (!AppConfigHelper.IsNotCommitYet)
+                                    {
+                                        Disconnect();
+                                    }
+                                }
+
+                                throw new InvalidOperationException("The database identity could not be confirmed after USE. Verify the connection before retrying.", ex);
+                            }
+
                             executedResult = $"Database ({databaseName}) changed!";
                             DatabaseSqlExecutor.DatabaseName = databaseName;
                             MyGlobal.GlobalTemp2 = $"MySQLSwitchDatabase{MyGlobal.Separator}{accessibleDescription};{databaseName}";
@@ -1652,6 +1761,12 @@ namespace JasonQuery.Database.Providers.Readers
             hasPendingTransactionAfterExecute = false;
             isTransactionClosedBySqlCommand = false;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             if (AppConfigHelper.IsNotCommitYet || expectedConnectionId == Guid.Empty
                 || preview == null || preview.ConnectionId == Guid.Empty
                 || preview.ServerConnectionId <= 0 || CurrentOpenConnectionId != expectedConnectionId
@@ -1760,6 +1875,12 @@ namespace JasonQuery.Database.Providers.Readers
             errorMessage = string.Empty;
             hasPendingTransactionAfterExecute = false;
             isTransactionClosedBySqlCommand = false;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
 
             //Fail closed without opening a connection or altering the caller's transaction.
             if (expectedConnectionId == Guid.Empty || CurrentOpenConnectionId != expectedConnectionId)
@@ -1917,6 +2038,12 @@ namespace JasonQuery.Database.Providers.Readers
             isTransactionClosedBySqlCommand = false;
 
             var affectedRows = 0;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
 
             EnsureConnectionOpen();
 
@@ -2395,6 +2522,11 @@ namespace JasonQuery.Database.Providers.Readers
             if (errorPosition == -1)
             {
                 return;
+            }
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage += "\r\n\r\n" + DatabaseTransactionActionHelper.GetRecoveryRequiredMessage();
             }
 
             SqlExecuteErrorPayloadBuilder.Publish

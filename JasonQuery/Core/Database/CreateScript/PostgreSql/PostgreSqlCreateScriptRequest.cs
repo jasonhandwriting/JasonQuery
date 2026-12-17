@@ -21,19 +21,21 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
         public string RoutineArguments { get; private set; }
 
+        public bool HasRoutineSignature { get; private set; }
+
         public bool IsVersion11OrAbove => string.Equals(DbVersion, ">=11", StringComparison.Ordinal);
 
         public static PostgreSqlCreateScriptRequest Create(string schemaNode, string schemaType, string schemaName, string databaseName, string dbVersion)
         {
             var request = new PostgreSqlCreateScriptRequest
             {
-                SchemaNode = (schemaNode ?? string.Empty).Trim(),
+                SchemaNode = schemaNode ?? string.Empty,
                 SchemaType = (schemaType ?? string.Empty).Trim(),
-                SchemaName = (schemaName ?? string.Empty).Trim(),
-                DatabaseName = (databaseName ?? string.Empty).Trim(),
+                SchemaName = schemaName ?? string.Empty,
+                DatabaseName = databaseName ?? string.Empty,
                 DbVersion = (dbVersion ?? string.Empty).Trim(),
-                ObjectName = (schemaName ?? string.Empty).Trim(),
-                RoutineNameLong = (schemaName ?? string.Empty).Trim(),
+                ObjectName = schemaName ?? string.Empty,
+                RoutineNameLong = schemaName ?? string.Empty,
                 RoutineArguments = string.Empty
             };
 
@@ -53,6 +55,7 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             if (pos >= 0 && request.SchemaName.EndsWith(")", StringComparison.Ordinal))
             {
+                request.HasRoutineSignature = true;
                 request.ObjectName = request.SchemaName.Substring(0, pos);
                 request.RoutineArguments = request.SchemaName.Substring(pos + 1, request.SchemaName.Length - pos - 2);
             }

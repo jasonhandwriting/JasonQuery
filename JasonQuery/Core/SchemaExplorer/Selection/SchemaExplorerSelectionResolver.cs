@@ -179,7 +179,7 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             //Provider scope is the parent group (level 1), not the first matching DataRow.
             var parentScope = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel - 1);
 
-            FillDatabaseSpecificInfoForGroupRow(selection, schemaDataTable, parentScope);
+            FillDatabaseSpecificInfoForGroupRow(selection, schemaDataTable, parentScope, request.RequireExactNonOracleViewScope);
 
             NormalizeSelection(selection);
 
@@ -270,18 +270,41 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             return schemaType;
         }
 
-        private static void FillDatabaseSpecificInfoForGroupRow(SchemaExplorerSelectionInfo selection, DataTable schemaDataTable, string parentScope)
+        private static void FillDatabaseSpecificInfoForGroupRow(SchemaExplorerSelectionInfo selection, DataTable schemaDataTable, string parentScope, bool requireExactNonOracleViewScope)
         {
+            selection.SqlServerRawObjectName = string.Empty;
+            selection.HasQualifiedSqlServerObjectIdentity = false;
+
+            //Group captions can include a count after MyGlobal.Separator. Resolve the type before choosing the identity policy.
+            var normalizedSchemaType = NormalizeBeforeSeparator(selection.SchemaType);
+            var requiresExactScope = (selection.SourceType == DataSourceType.PostgreSql || selection.SourceType == DataSourceType.SqlServer || selection.SourceType == DataSourceType.MySql) && (SchemaObjectTypeHelper.Is(normalizedSchemaType, SchemaObjectNames.Tables) || (requireExactNonOracleViewScope && SchemaObjectTypeHelper.Is(normalizedSchemaType, SchemaObjectNames.Views)));
+
             if (schemaDataTable == null || schemaDataTable.Rows.Count == 0)
             {
+                if (requiresExactScope)
+                {
+                    selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                    selection.SchemaNode = string.Empty;
+                }
+
                 return;
             }
 
-            //F7-U2-A: Table DDL candidates need an exact database/schema parent.
+            //F7-U2-A / LR-S2c: Table and View groups need an exact database/schema parent.
             //Do not use the generic case-insensitive first-row lookup for a DDL target.
-            if ((selection.SourceType == DataSourceType.PostgreSql || selection.SourceType == DataSourceType.SqlServer || selection.SourceType == DataSourceType.MySql) && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Tables))
+            if (requiresExactScope)
             {
+                selection.SchemaNode = string.Empty;
+
                 if (string.IsNullOrWhiteSpace(parentScope))
+                {
+                    selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                    return;
+                }
+
+                var normalizedSchemaName = NormalizeBeforeSeparator(selection.SchemaName);
+
+                if (string.IsNullOrWhiteSpace(normalizedSchemaName))
                 {
                     selection.Kind = SchemaExplorerSelectionKind.Invalid;
                     return;
@@ -290,11 +313,13 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
                 var found = false;
                 var exactSchema = string.Empty;
                 var exactObjectId = string.Empty;
+                string exactRawName = null;
+                var rawIdentityComplete = true;
                 DataRow first = null;
 
                 foreach (DataRow row in schemaDataTable.Rows)
                 {
-                    if (!string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaType")), selection.SchemaType, StringComparison.Ordinal) || !string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaName")), selection.SchemaName, StringComparison.Ordinal) || !string.Equals(GetSafeString(row, "SchemaNode"), parentScope, StringComparison.Ordinal))
+                    if (!string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaType")), normalizedSchemaType, StringComparison.Ordinal) || !string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaName")), normalizedSchemaName, StringComparison.Ordinal) || !string.Equals(GetSafeString(row, "SchemaNode"), parentScope, StringComparison.Ordinal))
                     {
                         continue;
                     }
@@ -308,6 +333,22 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
                         {
                             selection.Kind = SchemaExplorerSelectionKind.Invalid;
                             return;
+                        }
+
+                        var candidateRawName = GetSafeString(row, "SqlServerMetadataObjectName");
+
+                        if (string.IsNullOrWhiteSpace(candidateRawName))
+                        {
+                            rawIdentityComplete = false;
+                        }
+                        else if (exactRawName != null && !string.Equals(exactRawName, candidateRawName, StringComparison.Ordinal))
+                        {
+                            selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                            return;
+                        }
+                        else
+                        {
+                            exactRawName = candidateRawName;
                         }
 
                         exactSchema = candidateSchema;
@@ -336,12 +377,20 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
                     selection.ObjectId = exactObjectId;
                     selection.CreateDate = GetSafeString(first, "CreateDate");
                     selection.ModifyDate = GetSafeString(first, "ModifyDate");
+
+                    if (rawIdentityComplete && !string.IsNullOrWhiteSpace(exactRawName)
+                        && string.Equals(NormalizeBeforeSeparator(exactSchema + "." + exactRawName), normalizedSchemaName, StringComparison.Ordinal)
+                        && int.TryParse(exactObjectId, out var objectId) && objectId > 0)
+                    {
+                        selection.SqlServerRawObjectName = exactRawName;
+                        selection.HasQualifiedSqlServerObjectIdentity = true;
+                    }
                 }
 
                 return;
             }
 
-            //Retain existing non-Table display behavior; Oracle owner qualification is separate.
+            //Retain existing other-object display behavior; Oracle owner qualification is separate.
             switch (selection.SourceType)
             {
                 case DataSourceType.PostgreSql:
@@ -384,6 +433,9 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
 
         private static void FillSelectionFromDataRow(SchemaExplorerSelectionInfo selection, DataRow row)
         {
+            selection.SqlServerRawObjectName = string.Empty;
+            selection.HasQualifiedSqlServerObjectIdentity = false;
+
             switch (selection.SourceType)
             {
                 case DataSourceType.Oracle:
@@ -409,6 +461,19 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
                         selection.ObjectId = GetSafeString(row, "ObjectID");
                         selection.CreateDate = GetSafeString(row, "CreateDate");
                         selection.ModifyDate = GetSafeString(row, "ModifyDate");
+
+                        var rawName = GetSafeString(row, "SqlServerMetadataObjectName");
+                        var rawType = NormalizeBeforeSeparator(selection.SchemaType);
+
+                        if ((SchemaObjectTypeHelper.Is(rawType, SchemaObjectNames.Tables) || SchemaObjectTypeHelper.Is(rawType, SchemaObjectNames.Views))
+                            && !string.IsNullOrWhiteSpace(selection.SchemaNode) && !string.IsNullOrWhiteSpace(selection.SchemaDbo)
+                            && !string.IsNullOrWhiteSpace(rawName) && int.TryParse(selection.ObjectId, out var objectId) && objectId > 0
+                            && string.Equals(NormalizeBeforeSeparator(selection.SchemaDbo + "." + rawName), NormalizeBeforeSeparator(selection.SchemaName), StringComparison.Ordinal))
+                        {
+                            selection.SqlServerRawObjectName = rawName;
+                            selection.HasQualifiedSqlServerObjectIdentity = true;
+                        }
+
                         break;
                     }
             }

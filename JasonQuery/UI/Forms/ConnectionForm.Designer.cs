@@ -229,8 +229,6 @@
             this.btnExport = new C1.Win.C1Input.C1Button();
             this.picDatabase = new System.Windows.Forms.PictureBox();
             this.lblMainFormIconStyle = new System.Windows.Forms.Label();
-            this.btnHelp_ShowColumnInfo = new C1.Win.C1Input.C1Button();
-            this.chkShowColumnInfo = new C1.Win.C1Input.C1CheckBox();
             this.c1GridDBInfo = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
             this.grpOpenFile = new System.Windows.Forms.GroupBox();
             this.txtOpenSpecifiedFile = new System.Windows.Forms.TextBox();
@@ -361,8 +359,6 @@
             ((System.ComponentModel.ISupportInitialize)(this.btnImport)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnExport)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.picDatabase)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnHelp_ShowColumnInfo)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.chkShowColumnInfo)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1GridDBInfo)).BeginInit();
             this.grpOpenFile.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).BeginInit();
@@ -415,8 +411,6 @@
             this.grpConnect.Controls.Add(this.btnExport);
             this.grpConnect.Controls.Add(this.picDatabase);
             this.grpConnect.Controls.Add(this.lblMainFormIconStyle);
-            this.grpConnect.Controls.Add(this.btnHelp_ShowColumnInfo);
-            this.grpConnect.Controls.Add(this.chkShowColumnInfo);
             this.grpConnect.FlatStyle = System.Windows.Forms.FlatStyle.Popup;
             this.grpConnect.Location = new System.Drawing.Point(10, 2);
             this.grpConnect.Name = "grpConnect";
@@ -3206,39 +3200,6 @@
             this.c1ThemeController1.SetTheme(this.lblMainFormIconStyle, "(default)");
             this.lblMainFormIconStyle.Visible = false;
             // 
-            // btnHelp_ShowColumnInfo
-            // 
-            this.btnHelp_ShowColumnInfo.Image = ((System.Drawing.Image)(resources.GetObject("btnHelp_ShowColumnInfo.Image")));
-            this.btnHelp_ShowColumnInfo.Location = new System.Drawing.Point(722, 233);
-            this.btnHelp_ShowColumnInfo.Name = "btnHelp_ShowColumnInfo";
-            this.btnHelp_ShowColumnInfo.Size = new System.Drawing.Size(21, 21);
-            this.btnHelp_ShowColumnInfo.TabIndex = 106;
-            this.c1ThemeController1.SetTheme(this.btnHelp_ShowColumnInfo, "(default)");
-            this.btnHelp_ShowColumnInfo.UseVisualStyleBackColor = true;
-            this.btnHelp_ShowColumnInfo.Visible = false;
-            this.btnHelp_ShowColumnInfo.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.btnHelp_ShowColumnInfo.Click += new System.EventHandler(this.btnHelp_ShowColumnInfo_Click);
-            // 
-            // chkShowColumnInfo
-            // 
-            this.chkShowColumnInfo.AutoSize = true;
-            this.chkShowColumnInfo.BackColor = System.Drawing.Color.Transparent;
-            this.chkShowColumnInfo.BorderColor = System.Drawing.Color.Transparent;
-            this.chkShowColumnInfo.BorderStyle = System.Windows.Forms.BorderStyle.None;
-            this.chkShowColumnInfo.Enabled = false;
-            this.chkShowColumnInfo.ForeColor = System.Drawing.Color.Black;
-            this.chkShowColumnInfo.Location = new System.Drawing.Point(539, 233);
-            this.chkShowColumnInfo.Name = "chkShowColumnInfo";
-            this.chkShowColumnInfo.Padding = new System.Windows.Forms.Padding(1);
-            this.chkShowColumnInfo.Size = new System.Drawing.Size(175, 22);
-            this.chkShowColumnInfo.TabIndex = 105;
-            this.chkShowColumnInfo.Text = "Show Column Information";
-            this.c1ThemeController1.SetTheme(this.chkShowColumnInfo, "(default)");
-            this.chkShowColumnInfo.UseVisualStyleBackColor = true;
-            this.chkShowColumnInfo.Value = null;
-            this.chkShowColumnInfo.Visible = false;
-            this.chkShowColumnInfo.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            // 
             // c1GridDBInfo
             // 
             this.c1GridDBInfo.AllowUpdate = false;
@@ -3447,8 +3408,6 @@
             ((System.ComponentModel.ISupportInitialize)(this.btnImport)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnExport)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.picDatabase)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnHelp_ShowColumnInfo)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.chkShowColumnInfo)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1GridDBInfo)).EndInit();
             this.grpOpenFile.ResumeLayout(false);
             this.grpOpenFile.PerformLayout();
@@ -3575,8 +3534,6 @@
         private System.Windows.Forms.PictureBox picMySQL;
         private C1.Win.C1Input.C1CheckBox chkUnicode_MySQL;
         private C1.Win.C1Input.C1Button btnHelp_Unicode_MySQL;
-        private C1.Win.C1Input.C1Button btnHelp_ShowColumnInfo;
-        private C1.Win.C1Input.C1CheckBox chkShowColumnInfo;
         private C1.Win.C1Input.C1ComboBox cboDatabase_MySQL;
         private C1.Win.C1Input.C1ComboBox cboDatabase_PostgreSQL;
         private C1.Win.C1Input.C1ComboBox cboDatabase_SQLServer;

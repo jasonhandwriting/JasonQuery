@@ -33,6 +33,11 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.View
                 row["SchemaName"] = columnInfo;
             }
 
+            if (columns.Contains("NonOracleMetadataColumnName"))
+            {
+                row["NonOracleMetadataColumnName"] = columnName;
+            }
+
             return row;
         }
     }

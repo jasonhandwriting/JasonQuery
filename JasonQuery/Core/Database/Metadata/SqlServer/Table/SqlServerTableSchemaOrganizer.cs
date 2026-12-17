@@ -59,16 +59,18 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.Table
                     TableName: tableName
                 );
 
-                if (!context.columnInfoMap.TryGetValue(key, out var columnRows))
+                if (!context.columnInfoMap.TryGetValue(key, out var columnRows) || columnRows.Count == 0)
                 {
-                    columnRows = new List<DataRow>();
+                    metadataContext.dtSchema.Rows.Add(_rowBuilder.Build(context, tableRowData, null, schemaType));
                 }
-
-                foreach (var columnRowData in columnRows)
+                else
                 {
-                    var schemaRow = _rowBuilder.Build(context, tableRowData, columnRowData, schemaType);
+                    foreach (var columnRowData in columnRows)
+                    {
+                        var schemaRow = _rowBuilder.Build(context, tableRowData, columnRowData, schemaType);
 
-                    metadataContext.dtSchema.Rows.Add(schemaRow);
+                        metadataContext.dtSchema.Rows.Add(schemaRow);
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(tableName))

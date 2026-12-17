@@ -665,7 +665,9 @@ namespace JasonQuery.UI.Forms
                 RequireOracleDdlTargetIdentity = IsOracle && OracleTargetIdentity != null,
                 OracleTargetIdentity = validatedTarget,
                 TableName = tableName,
-                NewTableName = txtNewTableName.Text,
+                NewTableName = IsSqlServer && RequireNonOracleF7TableDdlGate && operation == TableDdlOperation.Rename
+                               ? DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName(txtNewTableName.Text)
+                               : txtNewTableName.Text,
                 Comment = txtComment.Text,
                 HasExistingSqlServerComment = _hasSqlServerTableComment,
                 OracleCascadeConstraints = chkCascadeConstraints.Checked,
@@ -690,6 +692,7 @@ namespace JasonQuery.UI.Forms
         private void editorSqlPreview_TextChanged(object sender, EventArgs e)
         {
             UpdateSqlPreviewCopyState();
+
             btnExecute.Enabled = !OfflineSqlPreviewOnly && !_ddlPendingTransactionLocked && _commentMetadataReady && !string.IsNullOrEmpty(editorSqlPreview.Text);
         }
 
@@ -1753,6 +1756,12 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            if (IsSqlServer && RequireNonOracleF7TableDdlGate)
+            {
+                //Raw-name validation is shared by typing, pasting, preview and Execute rebuild.
+                return;
+            }
+
             e.Handled = _invalidChars.Contains(e.KeyChar); //阻止非法字元输入
         }
 
@@ -1763,12 +1772,15 @@ namespace JasonQuery.UI.Forms
                 //20260429 防範使用者可能透過滑鼠右鍵「貼上」繞過 KeyPress 事件
                 bool hasInvalidChar = false;
 
-                foreach (char c in txtNewTableName.Text)
+                if (!(IsSqlServer && RequireNonOracleF7TableDdlGate))
                 {
-                    if (_invalidChars.Contains(c))
+                    foreach (char c in txtNewTableName.Text)
                     {
-                        hasInvalidChar = true;
-                        break;
+                        if (_invalidChars.Contains(c))
+                        {
+                            hasInvalidChar = true;
+                            break;
+                        }
                     }
                 }
 

@@ -16,9 +16,9 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
 
         [TestMethod]
         [TestCategory("Unit")]
-        public void QuoteIdentifier_PostgreSql_ReturnsIdentifierUnchanged()
+        public void QuoteIdentifier_PostgreSql_QuotesRawIdentifier()
         {
-            Assert.AreEqual("countryinfo", DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, "countryinfo"));
+            Assert.AreEqual("\"countryinfo\"", DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, "countryinfo"));
         }
 
         [TestMethod]
@@ -74,7 +74,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
         [TestCategory("Unit")]
         public void BuildTableName_PostgreSql_ReturnsSchemaAndTable()
         {
-            Assert.AreEqual("public.countryinfo", DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "public", "countryinfo"));
+            Assert.AreEqual("\"public\".\"countryinfo\"", DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "public", "countryinfo"));
         }
 
         [TestMethod]
@@ -523,6 +523,75 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                                 "'a'",
                                 true)
                             );
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A01_PostgreSqlRawNamesPreserveExactIdentity()
+        {
+            var cases = new[]
+            {
+                new[] { "A_test2", "\"A_test2\"" },
+                new[] { "a_test2", "\"a_test2\"" },
+                new[] { "Order", "\"Order\"" },
+                new[] { "sales.order", "\"sales.order\"" },
+                new[] { "a\"b", "\"a\"\"b\"" },
+                new[] { "\"A_test2\"", "\"\"\"A_test2\"\"\"" },
+                new[] { " A_test2 ", "\" A_test2 \"" },
+                new[] { "O'Brien", "\"O'Brien\"" }
+            };
+
+            foreach (var item in cases)
+            {
+                Assert.AreEqual(item[1], DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, item[0]), item[0]);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A02_PostgreSqlQualifiedNamesQuoteEachRawPart()
+        {
+            var cases = new[]
+            {
+                new[] { "Sales", "Order", "\"Sales\".\"Order\"" },
+                new[] { "public", "A_test2", "\"public\".\"A_test2\"" },
+                new[] { "public", "a_test2", "\"public\".\"a_test2\"" },
+                new[] { "Sales Dept", "Order Detail", "\"Sales Dept\".\"Order Detail\"" },
+                new[] { "a.b", "c.d", "\"a.b\".\"c.d\"" },
+                new[] { "s\"1", "t\"2", "\"s\"\"1\".\"t\"\"2\"" },
+                new[] { "public", "\"A_test2\"", "\"public\".\"\"\"A_test2\"\"\"" }
+            };
+
+            foreach (var item in cases)
+            {
+                Assert.AreEqual(item[2], DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, item[0], item[1]));
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A03_PostgreSqlMissingScopeDoesNotFallBackToUnqualifiedDml()
+        {
+            foreach (var schema in new[] { null, string.Empty })
+            {
+                var table = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, schema, "A_test2");
+
+                Assert.AreEqual(string.Empty, table);
+                Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildInsert(table, "\"id\"", "1", true));
+                Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildUpdate(table, "\"id\" = 2", "\"id\" = 1", true));
+                Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildDelete(table, "\"id\" = 1", true));
+            }
+
+            Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "public", string.Empty));
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A04_PostgreSqlNulIdentifierIsRejectedWithoutFallback()
+        {
+            Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, "a\0b"));
+            Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "s\0x", "orders"));
+            Assert.AreEqual(string.Empty, DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "public", "a\0b"));
         }
 
         private static void AssertUpdate(string tableName, string setClause, string whereCondition, string expected)

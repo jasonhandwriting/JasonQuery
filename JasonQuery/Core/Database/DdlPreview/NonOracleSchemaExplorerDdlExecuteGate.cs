@@ -111,6 +111,14 @@ namespace JasonQuery.Core.Database.DdlPreview
                 return "F7U2C2_TABLE_MISMATCH";
             }
 
+            if (provider == DataSourceType.SqlServer
+                && (!DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(formDatabase)
+                    || !DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(formSchema)
+                    || !DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(formTable)))
+            {
+                return "F7U2C2_METADATA_UNQUALIFIED";
+            }
+
             if (string.IsNullOrWhiteSpace(displayedSql) || string.IsNullOrWhiteSpace(rebuiltSql))
             {
                 return "F7U2C2_SQL_EMPTY";
@@ -275,7 +283,7 @@ namespace JasonQuery.Core.Database.DdlPreview
 
             const RegexOptions options = RegexOptions.CultureInvariant;
             const string pgIdentifier = "\"(?:\"\"|[^\";\\r\\n])+\"";
-            const string sqlIdentifier = @"\[(?:\]\]|[^\];\r\n])+\]";
+            const string sqlIdentifier = @"\[(?:\]\]|[^\]\r\n\0])+\]";
             const string myIdentifier = @"`(?:``|[^`;\r\n])+`";
 
             var pgTable = pgIdentifier + @"\." + pgIdentifier;
@@ -385,7 +393,7 @@ namespace JasonQuery.Core.Database.DdlPreview
 
             const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
             const string pgIdentifier = "\"(?:\"\"|[^\";\r\n])+\"";
-            const string sqlIdentifier = @"\[(?:\]\]|[^\];\r\n])+\]";
+            const string sqlIdentifier = @"\[(?:\]\]|[^\]\r\n\0])+\]";
             const string myIdentifier = @"`(?:``|[^`;\r\n])+`";
             const string sqlValue = @"(?:''|[^'\r\n])*";
 
@@ -546,6 +554,11 @@ namespace JasonQuery.Core.Database.DdlPreview
             if (!string.Equals(selectedColumn, formColumn, StringComparison.Ordinal))
             {
                 return "F7U3C2B_COLUMN_IDENTITY_CHANGED";
+            }
+
+            if (provider == DataSourceType.SqlServer && !DdlIdentifierQuotingPolicy.IsUnambiguousSqlServerRawName(formColumn))
+            {
+                return "F7U3C2B_COLUMN_IDENTITY_UNQUALIFIED";
             }
 
             if (string.IsNullOrWhiteSpace(displayedSql) || string.IsNullOrWhiteSpace(rebuiltSql))

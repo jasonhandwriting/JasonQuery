@@ -17,6 +17,9 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            //Recomputed markers after Apply may include additional local edits. Never discard them on a notification.
+            _tableAppliedEditsAwaitingCompletion = false;
+
             SetDataGridOwnerDraw(false);
 
             try
@@ -45,10 +48,103 @@ namespace JasonQuery.UI.Forms
             }
             finally
             {
+                var hasPendingChanges = HasPendingTableEditChanges();
+
+                if (_dtTableData != null && GetVisibleDataGridRowCount() == _dtTableData.Rows.Count)
+                {
+                    _tableLocalEditsObserved = hasPendingChanges;
+                }
+
+                if (hasPendingChanges)
+                {
+                    _tableLocalEditsObserved = true;
+                }
+
                 SetDataGridOwnerDraw(true);
+
                 c1GridData.Invalidate();
                 c1GridData.Refresh();
             }
+        }
+
+        //Visible cell markers are presentation state, not proof that every local edit is visible.
+        private bool HasHiddenPendingTableEditChanges()
+        {
+            if (_dtTableData == null || !_dtTableData.Columns.Contains(_identifyColumnName)
+                || string.IsNullOrEmpty(_dtTableData.DefaultView.RowFilter)
+                || _dtTableData.DefaultView.Count == _dtTableData.Rows.Count)
+            {
+                return false;
+            }
+
+            return HasHiddenPendingRows(_dtTableData, BuildOriginalRowMap(), _identifyColumnName, IsCellValueChanged, (row, columnName) => GetDirectBinaryChange(row, columnName) != null);
+        }
+
+        private static bool HasHiddenPendingRows(DataTable table, Dictionary<string, DataRow> originalRows,
+            string operationColumn, Func<string, object, object, bool> isCellChanged, Func<DataRow, string, bool> isDirectBinary)
+        {
+            if (table == null || !table.Columns.Contains(operationColumn) || string.IsNullOrEmpty(table.DefaultView.RowFilter))
+            {
+                return false;
+            }
+
+            var visibleRows = new HashSet<DataRow>();
+
+            foreach (DataRowView rowView in table.DefaultView)
+            {
+                visibleRows.Add(rowView.Row);
+            }
+
+            foreach (DataRow row in table.Rows)
+            {
+                if (visibleRows.Contains(row))
+                {
+                    continue;
+                }
+
+                if (row.RowState == DataRowState.Deleted || row.RowState == DataRowState.Detached)
+                {
+                    return true;
+                }
+
+                //NEW, CLONE and DEL are JasonQuery operation markers, independent of ADO.NET RowState.
+                //An unexpected operation or unresolved original row must also block a partial batch.
+                if (!string.IsNullOrEmpty(row.GetSafeString(operationColumn)))
+                {
+                    return true;
+                }
+
+                var rowId = row.GetSafeString(0);
+
+                if (string.IsNullOrEmpty(rowId) || !originalRows.TryGetValue(rowId, out var originalRow)
+                    || originalRow.RowState == DataRowState.Deleted || originalRow.RowState == DataRowState.Detached)
+                {
+                    return true;
+                }
+
+                for (var col = 1; col < table.Columns.Count; col++)
+                {
+                    var columnName = table.Columns[col].ColumnName;
+
+                    if (string.Equals(columnName, operationColumn, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    //Binary writes already executed through CellEditorForm are not staged DML.
+                    if (isDirectBinary(row, columnName))
+                    {
+                        continue;
+                    }
+
+                    if (!originalRow.Table.Columns.Contains(columnName) || isCellChanged(columnName, originalRow[columnName], row[columnName]))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private void CollectVisibleRowEditStateMarkers(Dictionary<string, DataRow> originalRowMap)
@@ -74,12 +170,14 @@ namespace JasonQuery.UI.Forms
                 if (_operationModeNewClone.Contains(operationMode))
                 {
                     AddRowCellMarkers(_newRows, displayRowIndex);
+
                     continue;
                 }
 
                 if (string.Equals(operationMode, "DEL", StringComparison.OrdinalIgnoreCase))
                 {
                     AddRowCellMarkers(_deletedRows, displayRowIndex);
+
                     continue;
                 }
 

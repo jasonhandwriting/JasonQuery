@@ -4,11 +4,11 @@ using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Diagnostics.SqlServer;
 using JasonQuery.Core.Database.Execution;
-using JasonQuery.Core.Sql.Lexing;
 using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Database.Transactions.LockingQueries;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
+using JasonQuery.Core.Sql.Lexing;
 using JasonQuery.Core.Text;
 using JasonQuery.Database.Internal.Repositories;
 using JasonQuery.UI.Forms;
@@ -40,7 +40,7 @@ namespace JasonQuery.Database.Providers.Readers
         private string _sqlType = string.Empty;
         private string _sqlStatementType = string.Empty;
 
-        //F7-U2-C3B: per-open-connection token only. This is NOT database/target authorization.
+        //F7-U2-C3B / LR-S-V02: connection/managed-transaction receipt only. This is NOT database/target authorization.
         //Live scope and exact target checks are the C3-C caller's responsibility.
         private Guid _f7DdlConnectionId = Guid.Empty;
 
@@ -52,9 +52,16 @@ namespace JasonQuery.Database.Providers.Readers
             }
         }
 
+        //Explicit Commit/Rollback is still available when a write receipt was revoked.
+        internal bool HasOpenManagedBrowserTransaction => _transaction != null && GetState() == ConnectionState.Open;
 
         public string ConnectTo(string connectionString)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var errorMessage = string.Empty;
 
             _f7DdlConnectionId = Guid.Empty;
@@ -80,8 +87,40 @@ namespace JasonQuery.Database.Providers.Readers
             return GetState() == ConnectionState.Open ? string.Empty : errorMessage;
         }
 
+        internal DatabaseTransactionExecutionResult ExecuteVerifiedTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return new DatabaseTransactionExecutionResult(DatabaseTransactionExecutionOutcome.Unverified, TransactionRecoveryState.BlockedMessage);
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+            var command = _command;
+
+            return DatabaseTransactionActionCoordinator.ExecuteManagedTransaction(actionKind, connection, transaction, () =>
+            {
+                if (ReferenceEquals(_transaction, transaction))
+                {
+                    //Detach the reader first, even if the provider rejects command cleanup.
+                    _transaction = null;
+
+                    if (ReferenceEquals(_conn, connection) && command != null && ReferenceEquals(_command, command)
+                        && ReferenceEquals(command.Transaction, transaction))
+                    {
+                        command.Transaction = null;
+                    }
+                }
+            });
+        }
+
         public string Commit()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -110,6 +149,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string Rollback()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -310,8 +354,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorMessage = string.Empty;
             var errorMessage2 = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -328,11 +370,17 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[5], out pageLength);
                 }
 
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, sql, AppConfigHelper.IsNotCommitYet, false);
+
+                EnsureConnectionOpen();
+
                 using (var script = new SqlScript(sql))
                 {
                     sql = Regex.Replace(script.Statements[0].Text, @"(?<!\r)\n", "\r\n");
                     positionOffset = script.Statements[0].Offset; //去掉註解後，真正要執行的 SQL 指令
                 }
+
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, sql, AppConfigHelper.IsNotCommitYet, false);
 
                 _command.CommandType = CommandType.Text;
                 _command.CommandText = sql;
@@ -517,6 +565,12 @@ namespace JasonQuery.Database.Providers.Readers
             var rowsCount = 0;
             var dtData = new DataTable();
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return dtData;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -583,6 +637,12 @@ namespace JasonQuery.Database.Providers.Readers
         {
             errorMessage = string.Empty;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             var affectedRows = 0;
@@ -646,8 +706,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorMessage = string.Empty;
             var errorMessage2 = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -662,11 +720,17 @@ namespace JasonQuery.Database.Providers.Readers
                     sql = parts[3].TrimEnd(' ', ';', '\r', '\n');
                 }
 
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, sql, AppConfigHelper.IsNotCommitYet, false);
+
+                EnsureConnectionOpen();
+
                 using (var script = new SqlScript(sql))
                 {
                     sql = Regex.Replace(script.Statements[0].Text, @"(?<!\r)\n", "\r\n");
                     positionOffset = script.Statements[0].Offset; //去掉註解後，真正要執行的 SQL 指令
                 }
+
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, sql, AppConfigHelper.IsNotCommitYet, false);
 
                 _command.CommandType = CommandType.Text;
                 _command.CommandText = sql;
@@ -889,8 +953,6 @@ namespace JasonQuery.Database.Providers.Readers
             var hasPendingTransactionAfterExecute = false;
             var isTransactionClosedBySqlCommand = false;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -905,13 +967,19 @@ namespace JasonQuery.Database.Providers.Readers
                     sql = parts[3].TrimEnd(' ', ';', '\r', '\n');
                 }
 
-                using (var script = new SqlScript(sql))
+                EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, sql, AppConfigHelper.IsNotCommitYet, true);
+
+                var standaloneUseSql = EditorDatabaseSwitchPolicy.GetStandaloneUseSql(DataSourceType.SqlServer, sql);
+
+                EnsureConnectionOpen();
+
+                using (var script = new SqlScript(standaloneUseSql == null ? sql : string.Empty))
                 {
                     //F2-C2-F2: Devart may keep "ALTER ...; COMMIT;" in one Statement.
                     //Split only a trailing standalone managed transaction command.
                     var executionStatements = new List<(string Text, string StatementType, int Offset)>();
 
-                    for (var statementIndex = 0; statementIndex < script.Statements.Count; statementIndex++)
+                    for (var statementIndex = 0; standaloneUseSql == null && statementIndex < script.Statements.Count; statementIndex++)
                     {
                         var scriptStatement = script.Statements[statementIndex];
                         var parts = SqlServerEditorTransactionSplitter.Split(scriptStatement.Text);
@@ -930,6 +998,23 @@ namespace JasonQuery.Database.Providers.Readers
                             (
                                 (parts[1], transactionStatementType, scriptStatement.Offset + parts[0].Length)
                             );
+                        }
+                    }
+
+                    if (standaloneUseSql != null)
+                    {
+                        executionStatements.Add((standaloneUseSql, "UNKNOWN", 0));
+                    }
+
+                    //A splitter must not introduce a USE into an otherwise ordinary script.
+                    if (standaloneUseSql == null)
+                    {
+                        foreach (var statement in executionStatements)
+                        {
+                            if (EditorDatabaseSwitchPolicy.Evaluate(DataSourceType.SqlServer, statement.Text, false) != EditorDatabaseSwitchDecision.OrdinarySql)
+                            {
+                                throw new InvalidOperationException(EditorDatabaseSwitchPolicy.MixedBatchMessage);
+                            }
                         }
                     }
 
@@ -1043,6 +1128,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                         string transactionAction;
 
+                        if (standaloneUseSql != null)
+                        {
+                            EditorDatabaseSwitchPolicy.EnsureAllowed(DataSourceType.SqlServer, standaloneUseSql, AppConfigHelper.IsNotCommitYet, true);
+                        }
+
                         affectedRows = ExecuteEditorManagedNonQueryStatement(scriptText, statementType, out transactionAction);
                         queryTime = MyGlobal.DateDiff(dtStartTime, DateTime.Now);
                         result = GetResultString(statementType, TextHelper.GetFirstWord(scriptText.ToUpper()), affectedRows, out _sqlStatementType, scriptText);
@@ -1051,7 +1141,12 @@ namespace JasonQuery.Database.Providers.Readers
 
                         if (executedResult == "Use script - Database changed!")
                         {
-                            var databaseName = TextHelper.GetFirstWord(scriptText.Substring(4).Trim());
+                            var databaseName = _conn.Database;
+
+                            if (string.IsNullOrWhiteSpace(databaseName))
+                            {
+                                throw new InvalidOperationException("The database identity could not be confirmed after USE.");
+                            }
 
                             executedResult = $"Database ({databaseName}) changed!";
                             DatabaseSqlExecutor.DatabaseName = databaseName;
@@ -1177,6 +1272,347 @@ namespace JasonQuery.Database.Providers.Readers
             }
         }
 
+        //LR-S-V02/V05: Browser-only operations on an already qualified connection.
+        //The caller owns target/SQL qualification and transaction state notification.
+        //No operation below may open a connection, begin a transaction, or retry SQL.
+        private const string BrowserConnectionChanged = "LRSV02_CONNECTION_CHANGED";
+        private const string BrowserTransactionUnverified = "LRSV02_TRANSACTION_UNVERIFIED";
+        private const string BrowserPreparationFailed = "LRSV02_PREPARATION_FAILED: ";
+        private const string BrowserOutcomeUnknown = "LRSV02_EXECUTION_OUTCOME_UNKNOWN: ";
+
+        private bool TryCaptureVerifiedBrowserConnection(Guid expectedConnectionId, out SqlConnection connection, out SqlTransaction transaction, out string errorMessage)
+        {
+            connection = _conn;
+            transaction = _transaction;
+
+            return IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage);
+        }
+
+        private bool IsVerifiedBrowserConnectionCurrent(Guid expectedConnectionId, SqlConnection connection, SqlTransaction transaction, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
+
+            try
+            {
+                if (expectedConnectionId == Guid.Empty || CurrentOpenConnectionId != expectedConnectionId
+                    || !ReferenceEquals(_conn, connection) || !ReferenceEquals(_transaction, transaction))
+                {
+                    errorMessage = BrowserConnectionChanged;
+                    return false;
+                }
+
+                if (connection == null || transaction == null || connection.State != ConnectionState.Open
+                    || !ReferenceEquals(transaction.Connection, connection))
+                {
+                    errorMessage = BrowserTransactionUnverified;
+                    return false;
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = BrowserPreparationFailed + ex.Message;
+                return false;
+            }
+        }
+
+        //A failed dispatch may have reached the server. Revoke only the captured receipt;
+        //do not invalidate a replacement connection, retry, or decide the user's transaction.
+        private void InvalidateVerifiedBrowserReceipt(Guid expectedConnectionId, SqlConnection connection, SqlTransaction transaction)
+        {
+            if (_f7DdlConnectionId == expectedConnectionId && ReferenceEquals(_conn, connection) && ReferenceEquals(_transaction, transaction))
+            {
+                _f7DdlConnectionId = Guid.Empty;
+            }
+        }
+
+        private SqlCommand CreateVerifiedBrowserCommand(string sql, SqlConnection connection, SqlTransaction transaction)
+        {
+            return new SqlCommand
+            {
+                CommandType = CommandType.Text,
+                CommandText = sql,
+                CommandTimeout = QueryTimeout,
+                Connection = connection,
+                Transaction = transaction
+            };
+        }
+
+        //These are internal, caller-generated statements, not a general-purpose SQL parser or authorization boundary.
+        private static bool TryGetSingleBrowserStatement(string sql, bool query, bool binary, out string statementText, out string errorMessage)
+        {
+            statementText = string.Empty;
+            errorMessage = string.Empty;
+
+            if (string.IsNullOrWhiteSpace(sql))
+            {
+                errorMessage = "LRSV02_SQL_EMPTY";
+                return false;
+            }
+
+            using (var script = new SqlScript(sql))
+            {
+                if (script.Statements.Count != 1)
+                {
+                    errorMessage = "LRSV02_SQL_NOT_SINGLE_STATEMENT";
+                    return false;
+                }
+
+                var statement = script.Statements[0];
+                var type = statement.StatementType.ToString();
+                var isUpdate = string.Equals(type, "UPDATE", StringComparison.OrdinalIgnoreCase);
+
+                var allowed = query ? string.Equals(type, "SELECT", StringComparison.OrdinalIgnoreCase)
+                    : binary ? isUpdate : isUpdate || string.Equals(type, "INSERT", StringComparison.OrdinalIgnoreCase) || string.Equals(type, "DELETE", StringComparison.OrdinalIgnoreCase);
+
+                if (!allowed || string.IsNullOrWhiteSpace(statement.Text))
+                {
+                    errorMessage = "LRSV02_SQL_OPERATION_MISMATCH";
+                    return false;
+                }
+
+                statementText = statement.Text;
+                return true;
+            }
+        }
+
+        internal DataTable QueryBrowserTargetOnVerifiedConnection(string sql, Guid expectedConnectionId, out string errorMessage)
+        {
+            if (!TryCaptureVerifiedBrowserConnection(expectedConnectionId, out var connection, out var transaction, out errorMessage))
+            {
+                return null;
+            }
+
+            try
+            {
+                if (!TryGetSingleBrowserStatement(sql, true, false, out var statementText, out errorMessage))
+                {
+                    return null;
+                }
+
+                using (var command = CreateVerifiedBrowserCommand(statementText, connection, transaction))
+                {
+                    if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage))
+                    {
+                        return null;
+                    }
+
+                    var data = new DataTable();
+
+                    using (var dataReader = command.ExecuteReader(CommandBehavior.Default))
+                    {
+                        data.Load(dataReader);
+                    }
+
+                    if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage))
+                    {
+                        data.Dispose();
+                        return null;
+                    }
+
+                    return data;
+                }
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "LRSV02_TARGET_QUERY_FAILED: " + ex.Message;
+                return null;
+            }
+        }
+
+        internal bool TryVerifyBrowserDatabaseWritable(Guid expectedConnectionId, out string errorMessage)
+        {
+            //Use the same verified connection and transaction; do not acquire a new receipt.
+            const string sql = "SELECT CONVERT(nvarchar(60), DATABASEPROPERTYEX(DB_NAME(), 'Updateability')) AS Updateability";
+
+            using (var data = QueryBrowserTargetOnVerifiedConnection(sql, expectedConnectionId, out errorMessage))
+            {
+                if (string.IsNullOrEmpty(errorMessage) && data != null && data.Rows.Count == 1 && data.Columns.Count == 1)
+                {
+                    var updateability = Convert.ToString(data.Rows[0][0]);
+
+                    if (string.Equals(updateability, "READ_WRITE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    if (string.Equals(updateability, "READ_ONLY", StringComparison.OrdinalIgnoreCase))
+                    {
+                        errorMessage = LocalizationHelper.GetLanguageString("The current database is read-only. No data changes were sent.", "form", nameof(SchemaBrowserForm), "msg", "DatabaseReadOnlyWriteDenied", "Text");
+                        return false;
+                    }
+                }
+
+                Debug.WriteLine("SQL Server Browser Updateability verification failed: " + errorMessage);
+                errorMessage = LocalizationHelper.GetLanguageString("Could not verify whether the current database is writable. No data changes were sent.", "form", nameof(SchemaBrowserForm), "msg", "DatabaseWriteabilityUnverified", "Text");
+
+                return false;
+            }
+        }
+
+        internal int ExecuteBrowserDmlOnVerifiedConnection(string sql, Guid expectedConnectionId, out string errorMessage)
+        {
+            if (!TryCaptureVerifiedBrowserConnection(expectedConnectionId, out var connection, out var transaction, out errorMessage))
+            {
+                return 0;
+            }
+
+            return ExecuteCapturedBrowserDml(sql, false, expectedConnectionId, connection, transaction, out errorMessage);
+        }
+
+        internal int UploadBrowserFileOnVerifiedConnection(string sql, string fieldName, string fileName, Guid expectedConnectionId, out string errorMessage)
+        {
+            //Reject a stale receipt before even accessing the local file.
+            if (!TryCaptureVerifiedBrowserConnection(expectedConnectionId, out var connection, out var transaction, out errorMessage))
+            {
+                return 0;
+            }
+
+            try
+            {
+                const string marker = "{HEX}";
+                var position = (sql ?? string.Empty).IndexOf(marker, StringComparison.Ordinal);
+
+                if (string.IsNullOrWhiteSpace(fieldName) || string.IsNullOrWhiteSpace(fileName) || position < 0
+                    || sql.IndexOf(marker, position + marker.Length, StringComparison.Ordinal) >= 0)
+                {
+                    errorMessage = "LRSV02_BINARY_REQUEST_INVALID";
+                    return 0;
+                }
+
+                //Keep the existing SQL Server hex-literal format. Do not execute a second time.
+                var bytes = File.ReadAllBytes(fileName);
+                var hex = new StringBuilder(checked(bytes.Length * 2));
+
+                foreach (var value in bytes)
+                {
+                    hex.AppendFormat("{0:x2}", value);
+                }
+
+                var statement = sql.Replace(marker, hex.ToString());
+
+                return ExecuteCapturedBrowserDml(statement, true, expectedConnectionId, connection, transaction, out errorMessage);
+            }
+            catch (Exception ex)
+            {
+                errorMessage = BrowserPreparationFailed + ex.Message;
+                return 0;
+            }
+        }
+
+        private int ExecuteCapturedBrowserDml(string sql, bool binary, Guid expectedConnectionId, SqlConnection connection, SqlTransaction transaction, out string errorMessage)
+        {
+            errorMessage = string.Empty;
+            var dispatched = false;
+
+            try
+            {
+                if (!TryGetSingleBrowserStatement(sql, false, binary, out var statementText, out errorMessage))
+                {
+                    return 0;
+                }
+
+                using (var command = CreateVerifiedBrowserCommand(statementText, connection, transaction))
+                {
+                    if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage))
+                    {
+                        return 0;
+                    }
+
+                    dispatched = true;
+
+                    var affectedRows = command.ExecuteNonQuery();
+
+                    if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out var verificationError))
+                    {
+                        InvalidateVerifiedBrowserReceipt(expectedConnectionId, connection, transaction);
+                        errorMessage = BrowserOutcomeUnknown + verificationError;
+                    }
+
+                    return affectedRows;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (dispatched)
+                {
+                    InvalidateVerifiedBrowserReceipt(expectedConnectionId, connection, transaction);
+                }
+
+                errorMessage = (dispatched ? BrowserOutcomeUnknown : BrowserPreparationFailed) + ex.Message;
+                return 0;
+            }
+        }
+
+        internal string SaveBrowserPointOnVerifiedConnection(string savePoint, Guid expectedConnectionId)
+        {
+            return ExecuteVerifiedBrowserSavepoint(savePoint, expectedConnectionId, false);
+        }
+
+        internal string RollbackBrowserPointOnVerifiedConnection(string savePoint, Guid expectedConnectionId)
+        {
+            return ExecuteVerifiedBrowserSavepoint(savePoint, expectedConnectionId, true);
+        }
+
+        private string ExecuteVerifiedBrowserSavepoint(string savePoint, Guid expectedConnectionId, bool restore)
+        {
+            if (!TryCaptureVerifiedBrowserConnection(expectedConnectionId, out var connection, out var transaction, out var errorMessage))
+            {
+                return errorMessage;
+            }
+
+            //The only supported savepoints are named; never fall back to full transaction rollback.
+            if (string.IsNullOrWhiteSpace(savePoint))
+            {
+                return "LRSV02_SAVEPOINT_NAME_EMPTY";
+            }
+
+            var dispatched = false;
+
+            try
+            {
+                if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage))
+                {
+                    return errorMessage;
+                }
+
+                dispatched = true;
+
+                if (restore)
+                {
+                    transaction.Rollback(savePoint);
+                }
+                if (!restore)
+                {
+                    transaction.Save(savePoint);
+                }
+
+                if (!IsVerifiedBrowserConnectionCurrent(expectedConnectionId, connection, transaction, out errorMessage))
+                {
+                    InvalidateVerifiedBrowserReceipt(expectedConnectionId, connection, transaction);
+                    return BrowserOutcomeUnknown + errorMessage;
+                }
+
+                return string.Empty;
+            }
+            catch (Exception ex)
+            {
+                if (dispatched)
+                {
+                    InvalidateVerifiedBrowserReceipt(expectedConnectionId, connection, transaction);
+                }
+
+                return (dispatched ? BrowserOutcomeUnknown : BrowserPreparationFailed) + ex.Message;
+            }
+        }
+
         //F7-U2-C3B: DDL-only. Deliberately does NOT call EnsureConnectionOpen or retry.
         //C3-C must verify live database, table identity, transaction and exact builder SQL on this same physical connection immediately before dispatch.
         public int ExecuteSingleNonQueryOnVerifiedConnection(string sql, Guid expectedConnectionId, out string errorMessage, out bool hasPendingTransactionAfterExecute, out bool isTransactionClosedBySqlCommand)
@@ -1211,6 +1647,12 @@ namespace JasonQuery.Database.Providers.Readers
             errorMessage = string.Empty;
             hasPendingTransactionAfterExecute = false;
             isTransactionClosedBySqlCommand = false;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
 
             //Fail closed without opening a connection or altering the caller's transaction.
             if (expectedConnectionId == Guid.Empty || CurrentOpenConnectionId != expectedConnectionId)
@@ -1350,6 +1792,12 @@ namespace JasonQuery.Database.Providers.Readers
 
             var affectedRows = 0;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -1405,12 +1853,22 @@ namespace JasonQuery.Database.Providers.Readers
         {
             transactionAction = string.Empty;
 
-            if (_conn == null || _conn.State != ConnectionState.Open)
+            if (TransactionRecoveryState.Current.IsRequired)
             {
-                throw new InvalidOperationException("The current database connection is not open.");
+                throw new InvalidOperationException(TransactionRecoveryState.BlockedMessage);
             }
 
             var action = EditorTransactionCommandPolicy.Classify(statementSql);
+
+            if (_conn == null || _conn.State != ConnectionState.Open)
+            {
+                if (action != EditorTransactionAction.None)
+                {
+                    TransactionRecoveryState.Current.Observe(DatabaseTransactionExecutionOutcome.TransactionUnavailable);
+                }
+
+                throw new InvalidOperationException("The current database connection is not open.");
+            }
 
             if (action == EditorTransactionAction.None && (string.Equals(statementType, "COMMIT", StringComparison.OrdinalIgnoreCase) || string.Equals(statementType, "ROLLBACK", StringComparison.OrdinalIgnoreCase)))
             {
@@ -1422,26 +1880,47 @@ namespace JasonQuery.Database.Providers.Readers
             {
                 var transaction = _transaction;
 
-                if (transaction == null)
+                if (transaction == null || !ReferenceEquals(transaction.Connection, _conn))
                 {
+                    TransactionRecoveryState.Current.Observe(DatabaseTransactionExecutionOutcome.TransactionUnavailable);
                     throw new InvalidOperationException("No active managed transaction to commit or roll back.");
                 }
 
-                if (action == EditorTransactionAction.Commit)
+                EditorTransactionCommandPolicy.ExecuteWithRecovery(statementSql, TransactionRecoveryState.Current, () =>
                 {
-                    transaction.Commit();
-                    transactionAction = "COMMIT";
-                }
+                    if (action == EditorTransactionAction.Commit)
+                    {
+                        transaction.Commit();
+                    }
+                    else
+                    {
+                        transaction.Rollback();
+                    }
 
-                if (action == EditorTransactionAction.Rollback)
-                {
-                    transaction.Rollback();
-                    transactionAction = "ROLLBACK";
-                }
+                    return 0;
+                });
 
+                transactionAction = action == EditorTransactionAction.Commit ? "COMMIT" : "ROLLBACK";
                 _transaction = null;
-                _command.Transaction = null;
-                transaction.Dispose();
+
+                //The provider returned normally; cleanup cannot change the confirmed action.
+                try
+                {
+                    _command.Transaction = null;
+                }
+                catch (Exception ex)
+                {
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("EditorTransactionDetachFailed", ex.ToString());
+                }
+
+                try
+                {
+                    transaction.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("EditorTransactionDisposeFailed", ex.ToString());
+                }
 
                 return 0;
             }
@@ -1449,6 +1928,7 @@ namespace JasonQuery.Database.Providers.Readers
             if (_transaction == null)
             {
                 _transaction = _conn.BeginTransaction(IsolationLevel.ReadCommitted);
+                _f7DdlConnectionId = Guid.NewGuid(); //A new transaction must not inherit an old Browser/DDL receipt.
             }
 
             _command.Connection = _conn;
@@ -2181,6 +2661,11 @@ namespace JasonQuery.Database.Providers.Readers
                 return;
             }
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage += "\r\n\r\n" + DatabaseTransactionActionHelper.GetRecoveryRequiredMessage();
+            }
+
             SqlExecuteErrorPayloadBuilder.Publish
             (
                 new SqlExecuteErrorPayload
@@ -2268,6 +2753,7 @@ namespace JasonQuery.Database.Providers.Readers
                 if (_transaction == null)
                 {
                     _transaction = _conn.BeginTransaction(IsolationLevel.ReadCommitted);
+                    _f7DdlConnectionId = Guid.NewGuid(); //A new transaction must not inherit an old Browser/DDL receipt.
                 }
 
                 return true;

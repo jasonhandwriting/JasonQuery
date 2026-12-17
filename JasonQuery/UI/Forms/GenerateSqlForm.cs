@@ -7,6 +7,7 @@ using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Data.Schema;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.CreateScript.PostgreSql;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.Core.Database.Metadata;
@@ -41,11 +42,17 @@ namespace JasonQuery.UI.Forms
         private string columnInfoSql = string.Empty;
         private DataTable _dtTable;
         private DataTable _dtView;
-        private bool _isKeypressComboBox = false;
         private bool _isKeyPressTab = false; //記住是否按下 Tab 鍵 (KeyUp 可以偵測 Tab，但 Tab 鍵已被提前觸發了，故不在 KeyUp 攔截)
         private bool _isKeyPressESC = false; //記住是否按下 ESC 鍵
         private bool _isKeyPressDelete = false; //記住是否按下 Delete 鍵
         private ColumnInfoCollector columnInfoCollector;
+        private string _loadedQualifiedObjectName = string.Empty;
+        private string _loadedObjectType = string.Empty;
+        private bool _refreshingGeneratorMetadata;
+        private bool _loadingGeneratorForm;
+        private bool _generatorFormReady;
+        private readonly (long Revision, string User, string Database, string Server, int Port, string Sid, string ConnectAs, string ConnectionName) _openedConnectionScope;
+        private bool _generatorConnectionScopeInvalidated;
 
         //SQL Server: the currently selected UI object must match successfully loaded metadata.
         private bool _sqlServerMetadataReady;
@@ -66,18 +73,28 @@ namespace JasonQuery.UI.Forms
             InitializeComponent();
 
             _currentSourceType = DatabaseSqlExecutor.CurrentDataSource;
+            _openedConnectionScope = DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope();
+
+            rdoTable.CheckedChanged += GeneratorObjectType_CheckedChanged;
+            rdoView.CheckedChanged += GeneratorObjectType_CheckedChanged;
         }
 
         private void Form_Load(object sender, EventArgs e)
         {
+            _loadingGeneratorForm = true;
+
             try
             {
+                EnsureGeneratorConnectionScopeCurrent();
+
                 //20260726 統一圖示風格
                 btnSelectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
                 btnUnselectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Unselect All 16x16.ico");
 
                 LocalizationHelper.ApplyLanguageInfo(this, false, false);
                 ApplyLocalizationSetting();
+
+                rdoUpperKeywords.Checked = true;
 
                 Text += $" - {DatabaseSqlExecutor.DataSourceDisplayName}";
                 btnUnselectAll.Location = new Point(btnSelectAll.Left + btnSelectAll.Width + 15, btnUnselectAll.Top);
@@ -106,8 +123,12 @@ namespace JasonQuery.UI.Forms
                 txtDatabase.Text = string.IsNullOrEmpty(DatabaseSqlExecutor.DatabaseName) ? string.Empty : DatabaseSqlExecutor.DatabaseName;
                 txtDatabase.Enabled = false;
 
+                var requestedObjectType = SchemaType;
+                var requestedObjectName = SchemaName;
                 var enabled = false;
                 var dtSchema = new DataTable();
+
+                EnsureGeneratorConnectionScopeCurrent();
 
                 switch (_currentSourceType)
                 {
@@ -123,8 +144,19 @@ namespace JasonQuery.UI.Forms
                             c1GridView.Location = new Point(cboView.Left, c1GridView.Top);
                             btnSelectObject.Location = new Point(btnSelectObject.Left - 306, btnSelectObject.Top);
 
-                            DatabaseSqlExecutor.GetTableInfo_Oracle(SchemaNode, out _dtTable);
-                            DatabaseSqlExecutor.GetViewInfo_Oracle(SchemaNode, out _dtView);
+                            var oracleReader = MyGlobal.OracleReader ?? throw new InvalidOperationException("OracleReader has not been initialized.");
+
+                            oracleReader.EnsureConnectionOpen();
+
+                            //Standalone/legacy entry lists objects owned by the verified session user.
+                            //A supplied owner must remain exact; never normalize it to uppercase.
+                            if (string.IsNullOrEmpty(SchemaNode))
+                            {
+                                SchemaNode = oracleReader.VerifiedSessionUser;
+                            }
+
+                            DatabaseSqlExecutor.GetQualifiedTableInfo_Oracle(SchemaNode, out _dtTable);
+                            DatabaseSqlExecutor.GetQualifiedViewInfo_Oracle(SchemaNode, out _dtView);
 
                             break;
                         }
@@ -137,7 +169,12 @@ namespace JasonQuery.UI.Forms
                             cboSchema.Visible = true;
                             cboSchema.Text = SchemaNode;
 
-                            if (!string.IsNullOrEmpty(AccessibleDescriptionString))
+                            if (!string.IsNullOrEmpty(SchemaNode) && !string.Equals(SchemaNode, cboSchema.Text, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException("PostgreSQL Generate SQL could not select the requested schema.");
+                            }
+
+                            if (!string.IsNullOrEmpty(cboSchema.Text))
                             {
                                 DatabaseSqlExecutor.GetTableInfo_PostgreSql(out _dtTable, cboSchema.Text);
                                 DatabaseSqlExecutor.GetViewInfo_PostgreSql(out _dtView, cboSchema.Text);
@@ -159,6 +196,11 @@ namespace JasonQuery.UI.Forms
                                 SchemaNode = txtDatabase.Text;
                             }
 
+                            if (!string.Equals(SchemaNode, txtDatabase.Text, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException("SQL Server Generate SQL database does not match the current database.");
+                            }
+
                             DatabaseSqlExecutor.GetSchemaInfo_SqlServer(out dtSchema);
                             UIHelper.SetC1ComboBoxItemsFromDataTable(cboSchema, dtSchema);
 
@@ -171,7 +213,7 @@ namespace JasonQuery.UI.Forms
                             }
 
                             var availableSchemas = dtSchema.AsEnumerable().Select(row => row.GetSafeString(0)).Where(name => !string.IsNullOrWhiteSpace(name)).ToArray();
-                            var requestedSchema = SchemaDbo?.Trim();
+                            var requestedSchema = SchemaDbo;
                             string selectedSchema;
 
                             if (!string.IsNullOrWhiteSpace(requestedSchema))
@@ -196,6 +238,11 @@ namespace JasonQuery.UI.Forms
 
                             cboSchema.Text = selectedSchema;
 
+                            if (!string.Equals(selectedSchema, cboSchema.Text, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException("SQL Server Generate SQL could not select the requested schema.");
+                            }
+
                             if (!string.IsNullOrEmpty(SchemaNode) && !string.IsNullOrWhiteSpace(cboSchema.Text))
                             {
                                 DatabaseSqlExecutor.GetTableInfo_SqlServer(SchemaNode, cboSchema.Text, out _dtTable);
@@ -208,6 +255,7 @@ namespace JasonQuery.UI.Forms
                         {
                             enabled = true;
                             SchemaNode = string.IsNullOrEmpty(SchemaNode) ? txtDatabase.Text : SchemaNode;
+                            txtDatabase.Text = SchemaNode;
 
                             DatabaseSqlExecutor.GetTableInfo_MySql(SchemaNode, out _dtTable);
                             DatabaseSqlExecutor.GetViewInfo_MySql(SchemaNode, out _dtView);
@@ -215,6 +263,8 @@ namespace JasonQuery.UI.Forms
                             break;
                         }
                 }
+
+                EnsureGeneratorConnectionScopeCurrent();
 
                 UIHelper.SetC1ComboBoxItemsFromDataTable(cboTable, _dtTable);
                 UIHelper.SetC1ComboBoxItemsFromDataTable(cboView, _dtView);
@@ -229,18 +279,21 @@ namespace JasonQuery.UI.Forms
                             chkEncloseGraveAccent.Visible = false;
                             chkEncloseBrackets.Visible = true;
                             chkEncloseBrackets.Enabled = false;
+
                             break;
                         }
                     case DataSourceType.SqlServer:
                         {
                             chkEncloseGraveAccent.Visible = false;
                             chkEncloseBrackets.Visible = true;
+
                             break;
                         }
                     case DataSourceType.MySql:
                         {
                             chkEncloseGraveAccent.Visible = true;
                             chkEncloseBrackets.Visible = false;
+
                             break;
                         }
                 }
@@ -249,38 +302,57 @@ namespace JasonQuery.UI.Forms
 
                 if (string.IsNullOrEmpty(AccessibleDescriptionString))
                 {
+                    _generatorFormReady = true;
                     btnPreview.Enabled = false;
-                    btnPasteToQueryEditor.Enabled = false;
+
+                    UpdateEditorText(string.Empty);
+
                     return;
                 }
                 else
                 {
-                    if (SchemaObjectTypeHelper.Is(SchemaType, SchemaObjectNames.Views))
+                    if (SchemaObjectTypeHelper.Is(requestedObjectType, SchemaObjectNames.Views))
                     {
                         rdoView.Checked = true;
-                        cboView.Text = SchemaName;
+                        cboView.Text = requestedObjectName;
                     }
                     else
                     {
                         rdoTable.Checked = true;
-                        cboTable.Text = SchemaName;
+                        cboTable.Text = requestedObjectName;
                     }
                 }
+
+                var selectedObjectName = rdoTable.Checked ? cboTable.Text : cboView.Text;
+
+                if (!string.Equals(requestedObjectName, selectedObjectName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Generate SQL could not select the requested raw object name.");
+                }
+
+                _generatorFormReady = true;
+                _loadingGeneratorForm = false;
 
                 RefreshSchemaInfo();
             }
             catch (Exception ex)
             {
+                InvalidateGeneratorMetadata();
+
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+            }
+            finally
+            {
+                _loadingGeneratorForm = false;
             }
         }
 
         private void Form_ResizeEnd(object sender, EventArgs e)
         {
-            JasonQueryRepository.UpdateSetting("GlobalConfig", "GenerateSQLFormWidth", Size.Width.ToString());
-            JasonQueryRepository.UpdateSetting("GlobalConfig", "GenerateSQLFormHeight", Size.Height.ToString());
+            JasonQueryRepository.UpdateSetting("GlobalConfig", "GenerateSqlFormWidth", Size.Width.ToString());
+            JasonQueryRepository.UpdateSetting("GlobalConfig", "GenerateSqlFormHeight", Size.Height.ToString());
         }
 
         private void Form_MouseClick(object sender, MouseEventArgs e)
@@ -306,6 +378,7 @@ namespace JasonQuery.UI.Forms
             c1Grid.DataSource = CreateColumnTable(dtColumnName, "1"); //不能直接指定 dtColumnName，會造成 CheckBox 唯讀！
 
             GridHelper.ReplaceColumnCaptionByLanguageInfo(c1Grid, Name, true);
+
             SetCheckBox(" ");
 
             if (SchemaObjectTypeHelper.Is(SchemaType, SchemaObjectNames.Views))
@@ -382,10 +455,12 @@ namespace JasonQuery.UI.Forms
             }
 
             GridHelper.SetGridVisualStyle(c1Grid);
+
             GridFontAndBackColor();
             GridZoom();
 
             GridHelper.SetGridVisualStyle(c1Grid, 10);
+
             ApplyEditorSetting();
         }
 
@@ -478,7 +553,101 @@ namespace JasonQuery.UI.Forms
             ObjectId = string.Empty;
             btnPreview.Enabled = false;
             c1Grid.DataSource = CreateColumnTable(null, "1");
+
             UpdateEditorText(string.Empty);
+        }
+
+        private string BuildCurrentQualifiedObjectName()
+        {
+            return DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(_currentSourceType, SchemaNode, IsSqlServer ? SchemaDbo : string.Empty, SchemaName);
+        }
+
+        private bool IsGeneratorConnectionScopeCurrent()
+        {
+            if (_generatorConnectionScopeInvalidated)
+            {
+                return false;
+            }
+
+            if (DatabaseSqlExecutor.CurrentDataSource != _currentSourceType
+                || !_openedConnectionScope.Equals(DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope()))
+            {
+                //Once the dialog observes a scope change, require a fresh dialog.
+                _generatorConnectionScopeInvalidated = true;
+
+                return false;
+            }
+
+            return true;
+        }
+
+        private void EnsureGeneratorConnectionScopeCurrent()
+        {
+            if (!IsGeneratorConnectionScopeCurrent())
+            {
+                throw new InvalidOperationException("Generate SQL connection scope changed. Close and reopen this form.");
+            }
+        }
+
+        private void GeneratorObjectType_CheckedChanged(object sender, EventArgs e)
+        {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+        }
+
+        private void InvalidateGeneratorMetadataIfSelectionChanged()
+        {
+            if (!_generatorFormReady || _loadingGeneratorForm || _refreshingGeneratorMetadata)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(_loadedQualifiedObjectName) && !CanPreviewCurrentGeneratorObject())
+            {
+                InvalidateGeneratorMetadata();
+            }
+        }
+
+        private void InvalidateGeneratorMetadata()
+        {
+            columnInfoSql = string.Empty;
+            _loadedQualifiedObjectName = string.Empty;
+            _loadedObjectType = string.Empty;
+
+            if (IsSqlServer)
+            {
+                InvalidateSqlServerGeneratedSql();
+
+                return;
+            }
+
+            columnInfoCollector = null;
+            dtColumnName = null;
+            PrimaryKey = string.Empty;
+            btnPreview.Enabled = false;
+            c1Grid.DataSource = CreateColumnTable(null, "1");
+
+            UpdateEditorText(string.Empty);
+        }
+
+        private bool CanPreviewCurrentGeneratorObject()
+        {
+            var selectedType = rdoTable.Checked ? SchemaObjectNames.Tables : (rdoView.Checked ? SchemaObjectNames.Views : string.Empty);
+            var selectedName = rdoTable.Checked ? cboTable.Text : (rdoView.Checked ? cboView.Text : string.Empty);
+            var selectedScope = IsOracle ? SchemaNode : (IsPostgreSql ? cboSchema.Text : txtDatabase.Text);
+            var selectedSchema = IsSqlServer ? cboSchema.Text : string.Empty;
+            var selectedQualifiedName = DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(_currentSourceType, selectedScope, selectedSchema, selectedName);
+
+            return _generatorFormReady && !_refreshingGeneratorMetadata
+                   && IsGeneratorConnectionScopeCurrent()
+                   && DatabaseSqlExecutor.CurrentDataSource == _currentSourceType
+                   && (!IsSqlServer || string.Equals(SchemaNode, DatabaseSqlExecutor.DatabaseName, StringComparison.Ordinal))
+                   && dtColumnName != null && dtColumnName.Rows.Count > 0
+                   && columnInfoCollector != null
+                   && !string.IsNullOrEmpty(selectedQualifiedName)
+                   && string.Equals(_loadedQualifiedObjectName, selectedQualifiedName, StringComparison.Ordinal)
+                   && string.Equals(_loadedQualifiedObjectName, BuildCurrentQualifiedObjectName(), StringComparison.Ordinal)
+                   && string.Equals(_loadedObjectType, selectedType, StringComparison.Ordinal)
+                   && string.Equals(_loadedObjectType, SchemaType, StringComparison.Ordinal);
         }
 
         private bool CanPreviewCurrentSqlServerObject()
@@ -508,6 +677,8 @@ namespace JasonQuery.UI.Forms
 
         private void btnPreview_Click(object sender, EventArgs e)
         {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
             UpdateEditorText(string.Empty);
 
             if (rdoTable.Checked && string.IsNullOrWhiteSpace(cboTable.Text))
@@ -520,7 +691,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            if (!CanPreviewCurrentSqlServerObject())
+            if (!CanPreviewCurrentSqlServerObject() || !CanPreviewCurrentGeneratorObject())
             {
                 return;
             }
@@ -532,24 +703,30 @@ namespace JasonQuery.UI.Forms
                     case DataSourceType.Oracle:
                         {
                             GenerateSql_Oracle();
+
                             break;
                         }
                     case DataSourceType.PostgreSql:
                         {
                             GenerateSql_PostgreSql();
+
                             break;
                         }
                     case DataSourceType.SqlServer:
                         {
                             GenerateSql_SqlServer();
+
                             break;
                         }
                     case DataSourceType.MySql:
                         {
                             GenerateSql_MySql();
+
                             break;
                         }
                 }
+
+                InvalidateGeneratorMetadataIfSelectionChanged();
             }
             catch (Exception ex)
             {
@@ -567,23 +744,19 @@ namespace JasonQuery.UI.Forms
 
             if (txtAliasName.Enabled && !string.IsNullOrEmpty(txtAliasName.Text))
             {
-                if (rdoUpperAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToUpper();
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToLower();
-                }
-                else
-                {
-                    aliasName = txtAliasName.Text;
-                }
+                aliasName = txtAliasName.Text;
             }
 
             try
             {
                 var text = string.Empty;
+                var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                if (string.IsNullOrEmpty(qualifiedObjectName))
+                {
+                    return;
+                }
+
                 var isKeywordsToLower = rdoLowerKeywords.Checked;
                 var pk2 = string.IsNullOrWhiteSpace(PrimaryKey) ? string.Empty : $"\r\n--Primary Key{PrimaryKey}`";
                 var alterTable = TextHelper.TransferWordCase("ALTER TABLE ", isKeywordsToLower);
@@ -603,32 +776,32 @@ namespace JasonQuery.UI.Forms
                 {
                     case "rdoAlter":
                         {
-                            var temp01 = $"--add a column\r\n{alterTable}{SchemaName}\r\n  {add}New_Column_Name {varchar2}(50);\r\n\r\n";
-                            var temp02 = $"--add multiple columns\r\n{alterTable}{SchemaName}\r\n  {add}(New_Column_Name1 {intString},\r\n       New_Column_Name2 {varchar2}(100));\r\n\r\n";
-                            var temp03 = $"--modify a column\r\n{alterTable}{SchemaName}\r\n  {modify}Old_Column_Name {intString};\r\n\r\n";
-                            var temp04 = $"--modify multiple columns\r\n{alterTable}{SchemaName}\r\n  {modify}(Old_Column_Name1 {varchar2}(100) {nullString},\r\n          Old_Column_Name2 {varchar2}(75));";
+                            var temp01 = $"--add a column\r\n{alterTable}{qualifiedObjectName}\r\n  {add}New_Column_Name {varchar2}(50);\r\n\r\n";
+                            var temp02 = $"--add multiple columns\r\n{alterTable}{qualifiedObjectName}\r\n  {add}(New_Column_Name1 {intString},\r\n       New_Column_Name2 {varchar2}(100));\r\n\r\n";
+                            var temp03 = $"--modify a column\r\n{alterTable}{qualifiedObjectName}\r\n  {modify}Old_Column_Name {intString};\r\n\r\n";
+                            var temp04 = $"--modify multiple columns\r\n{alterTable}{qualifiedObjectName}\r\n  {modify}(Old_Column_Name1 {varchar2}(100) {nullString},\r\n          Old_Column_Name2 {varchar2}(75));";
 
                             text = $"{temp01}{temp02}{temp03}{temp04}";
                             break;
                         }
                     case "rdoCreate":
                         {
-                            text = DatabaseSqlExecutor.GetCreateScript_Oracle(SchemaType, SchemaName.ToUpper());
+                            text = DatabaseSqlExecutor.GetCreateScript_Oracle(SchemaType, SchemaName, owner: SchemaNode);
                             break;
                         }
                     case "rdoDrop":
                         {
-                            text = $"--drop a column\r\n{alterTable}{SchemaName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n--drop a table\r\n{dropTable}{SchemaName};";
+                            text = $"--drop a column\r\n{alterTable}{qualifiedObjectName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n--drop a table\r\n{dropTable}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoRename":
                         {
-                            text = $"--rename a column\r\n{alterTable}{SchemaName}\r\n  {renameColumn}Old_Column_Name {toString}New_Column_Name;\r\n\r\n--rename a table\r\n{alterTable}{SchemaName}\r\n  {renameTo}New_Table_Name;";
+                            text = $"--rename a column\r\n{alterTable}{qualifiedObjectName}\r\n  {renameColumn}Old_Column_Name {toString}New_Column_Name;\r\n\r\n--rename a table\r\n{alterTable}{qualifiedObjectName}\r\n  {renameTo}New_Table_Name;";
                             break;
                         }
                     case "rdoTruncate":
                         {
-                            text = $"{truncateTable}{SchemaName};";
+                            text = $"{truncateTable}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoSelectStar":
@@ -667,6 +840,13 @@ namespace JasonQuery.UI.Forms
                                 if (!columnInfoCollector.TryGet(columnName, out var columnInfo))
                                 {
                                     continue;
+                                }
+
+                                var quotedColumnName = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(_currentSourceType, columnName);
+
+                                if (string.IsNullOrEmpty(quotedColumnName))
+                                {
+                                    throw new InvalidOperationException("Generate SQL column identity is invalid.");
                                 }
 
                                 var isNullable = columnInfo.IsNullable;
@@ -756,14 +936,14 @@ namespace JasonQuery.UI.Forms
 
                                 temp = grpFunction.AccessibleDescription == "rdoInsert" && chkDisplayAsParameter.Checked ? $":{columnName}" : temp;
 
-                                var aliasNamePoint = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
+                                var aliasNamePoint = !rdoSelect.Checked || string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
 
                                 if (j < Convert.ToInt16(cboNumbers.Text == "All" ? "9999" : cboNumbers.Text) - 1)
                                 {
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", ";
 
                                     j++;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName}, ";
+                                    selectedColumnName += $"{aliasNamePoint}{quotedColumnName}, ";
                                     columnValue += $"{temp}{comma}";
                                 }
                                 else
@@ -772,7 +952,7 @@ namespace JasonQuery.UI.Forms
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", \r\n        ";
 
                                     j = 0;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName},  \r\n       {insert}";
+                                    selectedColumnName += $"{aliasNamePoint}{quotedColumnName},  \r\n       {insert}";
                                     columnValue += $"{temp}{comma}";
                                 }
 
@@ -781,16 +961,16 @@ namespace JasonQuery.UI.Forms
 
                                 if (rdoDelete.Checked && string.Equals(dataType, "CLOB", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    columnInformation = $"{columnInformation}{temp1}DBMS_LOB.SUBSTR({columnName}, 4000, 1) = {temp}{temp2}{schema}\r\n";
+                                    columnInformation = $"{columnInformation}{temp1}DBMS_LOB.SUBSTR({quotedColumnName}, 4000, 1) = {temp}{temp2}{schema}\r\n";
                                 }
                                 else
                                 {
-                                    columnInformation = $"{columnInformation}{temp1}{columnName} = {temp}{temp2}{schema}\r\n";
+                                    columnInformation = $"{columnInformation}{temp1}{quotedColumnName} = {temp}{temp2}{schema}\r\n";
                                 }
 
                                 if (string.Equals(dataType, "CLOB", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    hasClobColumnString += $"\r\n   --AND DBMS_LOB.SUBSTR({columnName}, 4000, 1 ) = '';";
+                                    hasClobColumnString += $"\r\n   --AND DBMS_LOB.SUBSTR({quotedColumnName}, 4000, 1 ) = '';";
                                 }
                             }
 
@@ -811,7 +991,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, TextHelper.TransferWordCase("AND", isKeywordsToLower)).Replace(MyGlobal.Separator, string.Empty);
                                 var temp05 = $"{temp03}{pkContent}";
 
-                                text = $"{temp01}{SchemaName}\r\n {whereContent}{temp05}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n {whereContent}{temp05}";
                             }
                             else if (rdoSelect.Checked)
                             {
@@ -823,7 +1003,7 @@ namespace JasonQuery.UI.Forms
                                 var temp07 = chkLimitInfo.Checked ? temp06 : string.Empty;
                                 var temp08 = hasClobColumn ? hasClobColumnString : string.Empty;
 
-                                text = $"{temp01}{temp02}\r\n  {temp03}{SchemaName}{temp04}\r\n {whereContent}1 = 1{temp07};{temp08}{pkContent}";
+                                text = $"{temp01}{temp02}\r\n  {temp03}{qualifiedObjectName}{temp04}\r\n {whereContent}1 = 1{temp07};{temp08}{pkContent}";
                             }
                             else if (rdoInsert.Checked)
                             {
@@ -832,12 +1012,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = TextHelper.TransferWordCase("VALUES (", isKeywordsToLower);
 
                                 columnValue = columnValue.TrimEnd('\r', '\n', ',', ' ');
-                                text = $"{temp01}{SchemaName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
-
-                                if (!string.IsNullOrEmpty(aliasName))
-                                {
-                                    text = text.Replace($"{aliasName}.", string.Empty);
-                                }
+                                text = $"{temp01}{qualifiedObjectName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
                             }
                             else if (rdoUpdate.Checked)
                             {
@@ -845,30 +1020,21 @@ namespace JasonQuery.UI.Forms
                                 var temp02 = TextHelper.TransferWordCase("SET ", isKeywordsToLower);
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, "   ").Replace(MyGlobal.Separator, ",");
 
-                                text = $"{temp01}{SchemaName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
                             }
                             else if (rdoSelectStar.Checked)
                             {
                                 var temp01 = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
-                                var temp02 = TextHelper.TransferWordCase($"SELECT {temp01}* FROM ", isKeywordsToLower);
+                                var temp02 = $"{TextHelper.TransferWordCase("SELECT ", isKeywordsToLower)}{temp01}{TextHelper.TransferWordCase("* FROM ", isKeywordsToLower)}";
                                 var temp03 = string.IsNullOrEmpty(aliasName) ? string.Empty : $" {aliasName}";
                                 var temp04 = TextHelper.TransferWordCase("\r\n   AND ROWNUM <= 10", isKeywordsToLower);
                                 var temp05 = chkLimitInfo.Checked ? temp04 : string.Empty;
 
-                                text = $"{temp02}{SchemaName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
+                                text = $"{temp02}{qualifiedObjectName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
                             }
 
                             break;
                         }
-                }
-
-                if (rdoUpperAll.Checked)
-                {
-                    text = text.ToUpper().Replace(" \r\n", "\r\n");
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    text = text.ToLower().Replace(" \r\n", "\r\n");
                 }
 
                 UpdateEditorText(text);
@@ -887,23 +1053,19 @@ namespace JasonQuery.UI.Forms
 
             if (txtAliasName.Enabled && !string.IsNullOrEmpty(txtAliasName.Text))
             {
-                if (rdoUpperAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToUpper();
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToLower();
-                }
-                else
-                {
-                    aliasName = txtAliasName.Text;
-                }
+                aliasName = txtAliasName.Text;
             }
 
             try
             {
                 var text = string.Empty;
+                var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                if (string.IsNullOrEmpty(qualifiedObjectName))
+                {
+                    return;
+                }
+
                 var isKeywordsToLower = rdoLowerKeywords.Checked;
                 var pk2 = string.IsNullOrWhiteSpace(PrimaryKey) ? string.Empty : $"\r\n--Primary Key{PrimaryKey}`";
                 var alterTable = TextHelper.TransferWordCase("ALTER TABLE ", isKeywordsToLower);
@@ -923,10 +1085,10 @@ namespace JasonQuery.UI.Forms
                 {
                     case "rdoAlter":
                         {
-                            var temp01 = $"--add a column\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {add}New_Column_Name {varchar2}(50);\r\n\r\n";
-                            var temp02 = $"--add multiple columns\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {add}(New_Column_Name1 {intString},\r\n       New_Column_Name2 {varchar2}(100));\r\n\r\n";
-                            var temp03 = $"--modify a column\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {modify}Old_Column_Name {intString};\r\n\r\n";
-                            var temp04 = $"--modify multiple columns\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {modify}(Old_Column_Name1 {varchar2}(100) {nullString},\r\n          Old_Column_Name2 {varchar2}(75));";
+                            var temp01 = $"--add a column\r\n{alterTable}{qualifiedObjectName}\r\n  {add}New_Column_Name {varchar2}(50);\r\n\r\n";
+                            var temp02 = $"--add multiple columns\r\n{alterTable}{qualifiedObjectName}\r\n  {add}(New_Column_Name1 {intString},\r\n       New_Column_Name2 {varchar2}(100));\r\n\r\n";
+                            var temp03 = $"--modify a column\r\n{alterTable}{qualifiedObjectName}\r\n  {modify}Old_Column_Name {intString};\r\n\r\n";
+                            var temp04 = $"--modify multiple columns\r\n{alterTable}{qualifiedObjectName}\r\n  {modify}(Old_Column_Name1 {varchar2}(100) {nullString},\r\n          Old_Column_Name2 {varchar2}(75));";
 
                             text = $"{temp01}{temp02}{temp03}{temp04}";
                             break;
@@ -945,17 +1107,17 @@ namespace JasonQuery.UI.Forms
                         }
                     case "rdoDrop":
                         {
-                            text = $"--drop a column\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n--drop a table\r\n{dropTable}{SchemaNode}.{SchemaName};";
+                            text = $"--drop a column\r\n{alterTable}{qualifiedObjectName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n--drop a table\r\n{dropTable}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoRename":
                         {
-                            text = $"--rename a column\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {renameColumn}Old_Column_Name {toString}New_Column_Name;\r\n\r\n--rename a table\r\n{alterTable}{SchemaNode}.{SchemaName}\r\n  {renameTo}New_Table_Name;";
+                            text = $"--rename a column\r\n{alterTable}{qualifiedObjectName}\r\n  {renameColumn}Old_Column_Name {toString}New_Column_Name;\r\n\r\n--rename a table\r\n{alterTable}{qualifiedObjectName}\r\n  {renameTo}New_Table_Name;";
                             break;
                         }
                     case "rdoTruncate":
                         {
-                            text = $"{truncateTable}{SchemaNode}.{SchemaName};";
+                            text = $"{truncateTable}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoSelectStar":
@@ -992,6 +1154,13 @@ namespace JasonQuery.UI.Forms
                                 if (!columnInfoCollector.TryGet(columnName, out var columnInfo))
                                 {
                                     continue;
+                                }
+
+                                var quotedColumnName = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(_currentSourceType, columnName);
+
+                                if (string.IsNullOrEmpty(quotedColumnName))
+                                {
+                                    throw new InvalidOperationException("Generate SQL column identity is invalid.");
                                 }
 
                                 var isNullable = columnInfo.IsNullable;
@@ -1049,14 +1218,14 @@ namespace JasonQuery.UI.Forms
 
                                 temp = grpFunction.AccessibleDescription == "rdoInsert" && chkDisplayAsParameter.Checked ? $":{columnName}" : temp;
 
-                                var aliasNamePoint = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
+                                var aliasNamePoint = !rdoSelect.Checked || string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
 
                                 if (j < Convert.ToInt16(cboNumbers.Text == "All" ? "9999" : cboNumbers.Text) - 1)
                                 {
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", ";
 
                                     j++;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName}, ";
+                                    selectedColumnName += $"{aliasNamePoint}{quotedColumnName}, ";
                                     columnValue += $"{temp}{comma}";
                                 }
                                 else
@@ -1065,14 +1234,14 @@ namespace JasonQuery.UI.Forms
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", \r\n        ";
 
                                     j = 0;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName}, \r\n       {insert}";
+                                    selectedColumnName += $"{aliasNamePoint}{quotedColumnName}, \r\n       {insert}";
                                     columnValue += $"{temp}{comma}";
                                 }
 
                                 var temp1 = i == 0 ? string.Empty : $"   {MyGlobal.Separator3} ";
                                 var temp2 = i == c1Grid.RowCount - 1 ? string.Empty : MyGlobal.Separator;
 
-                                columnInformation = $"{columnInformation}{temp1}{columnName} = {temp}{temp2}{schema}\r\n";
+                                columnInformation = $"{columnInformation}{temp1}{quotedColumnName} = {temp}{temp2}{schema}\r\n";
                             }
 
                             if (!string.IsNullOrWhiteSpace(pk2))
@@ -1093,7 +1262,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, temp02).Replace(MyGlobal.Separator, string.Empty);
                                 var temp05 = $"{temp03};{pkContent}";
 
-                                text = $"{temp01}{SchemaNode}.{SchemaName}\r\n {whereContent}{temp05}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n {whereContent}{temp05}";
                             }
                             else if (rdoSelect.Checked)
                             {
@@ -1104,7 +1273,7 @@ namespace JasonQuery.UI.Forms
                                 var temp05 = TextHelper.TransferWordCase(" LIMIT 10", isKeywordsToLower);
                                 var temp06 = chkLimitInfo.Checked ? temp05 : string.Empty;
 
-                                text = $"{temp01}{temp02}\r\n  {temp03}{SchemaNode}.{SchemaName}{temp04}\r\n {whereContent}1 = 1{temp06};{pkContent}";
+                                text = $"{temp01}{temp02}\r\n  {temp03}{qualifiedObjectName}{temp04}\r\n {whereContent}1 = 1{temp06};{pkContent}";
                             }
                             else if (rdoInsert.Checked)
                             {
@@ -1113,12 +1282,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = TextHelper.TransferWordCase("VALUES (", isKeywordsToLower);
 
                                 columnValue = columnValue.TrimEnd('\r', '\n', ',', ' ');
-                                text = $"{temp01}{SchemaNode}.{SchemaName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
-
-                                if (!string.IsNullOrEmpty(aliasName))
-                                {
-                                    text = text.Replace($"{aliasName}.", string.Empty);
-                                }
+                                text = $"{temp01}{qualifiedObjectName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
                             }
                             else if (rdoUpdate.Checked)
                             {
@@ -1126,30 +1290,21 @@ namespace JasonQuery.UI.Forms
                                 var temp02 = TextHelper.TransferWordCase("SET ", isKeywordsToLower);
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, "   ").Replace(MyGlobal.Separator, ",");
 
-                                text = $"{temp01}{SchemaNode}.{SchemaName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
                             }
                             else if (rdoSelectStar.Checked)
                             {
                                 var temp01 = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
-                                var temp02 = TextHelper.TransferWordCase($"SELECT {temp01}* FROM ", isKeywordsToLower);
+                                var temp02 = $"{TextHelper.TransferWordCase("SELECT ", isKeywordsToLower)}{temp01}{TextHelper.TransferWordCase("* FROM ", isKeywordsToLower)}";
                                 var temp03 = string.IsNullOrEmpty(aliasName) ? string.Empty : $" {aliasName}";
                                 var temp04 = TextHelper.TransferWordCase(" LIMIT 10", isKeywordsToLower);
                                 var temp05 = chkLimitInfo.Checked ? temp04 : string.Empty;
 
-                                text = $"{temp02}{SchemaNode}.{SchemaName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
+                                text = $"{temp02}{qualifiedObjectName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
                             }
 
                             break;
                         }
-                }
-
-                if (rdoUpperAll.Checked)
-                {
-                    text = text.ToUpper().Replace(" \r\n", "\r\n");
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    text = text.ToLower().Replace(" \r\n", "\r\n");
                 }
 
                 UpdateEditorText(text);
@@ -1168,23 +1323,19 @@ namespace JasonQuery.UI.Forms
 
             if (txtAliasName.Enabled && !string.IsNullOrEmpty(txtAliasName.Text))
             {
-                if (rdoUpperAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToUpper();
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToLower();
-                }
-                else
-                {
-                    aliasName = txtAliasName.Text;
-                }
+                aliasName = txtAliasName.Text;
             }
 
             try
             {
                 var text = string.Empty;
+                var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                if (string.IsNullOrEmpty(qualifiedObjectName))
+                {
+                    return;
+                }
+
                 var isKeywordsToLower = rdoLowerKeywords.Checked;
                 var pk2 = string.IsNullOrWhiteSpace(PrimaryKey) ? string.Empty : $"\r\n--Primary Key{PrimaryKey}`";
                 var alterTable = TextHelper.TransferWordCase("ALTER TABLE ", isKeywordsToLower);
@@ -1203,8 +1354,8 @@ namespace JasonQuery.UI.Forms
                 {
                     case "rdoAlter":
                         {
-                            var temp01 = $"--add a column\r\n{alterTable}{quotedSchemaDbo}.{quotedSchemaName}\r\n {add}New_Column_Name {varchar2}(50);\r\n\r\n";
-                            var temp02 = $"--modify a column\r\n{alterTable}{quotedSchemaDbo}.{quotedSchemaName}\r\n  {alterColumn}Old_Column_Name {varchar2}(100) {nullString}";
+                            var temp01 = $"--add a column\r\n{alterTable}{qualifiedObjectName}\r\n {add}New_Column_Name {varchar2}(50);\r\n\r\n";
+                            var temp02 = $"--modify a column\r\n{alterTable}{qualifiedObjectName}\r\n  {alterColumn}Old_Column_Name {varchar2}(100) {nullString}";
 
                             text = $"{temp01}{temp02}";
                             break;
@@ -1216,8 +1367,8 @@ namespace JasonQuery.UI.Forms
                         }
                     case "rdoDrop":
                         {
-                            var temp01 = $"--drop a column\r\n{alterTable}{quotedSchemaDbo}.{quotedSchemaName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n";
-                            var temp02 = $"--drop a table\r\n{dropTable}{quotedSchemaDbo}.{quotedSchemaName};";
+                            var temp01 = $"--drop a column\r\n{alterTable}{qualifiedObjectName}\r\n  {dropColumn}Old_Column_Name;\r\n\r\n";
+                            var temp02 = $"--drop a table\r\n{dropTable}{qualifiedObjectName};";
 
                             text = $"{temp01}{temp02}";
                             break;
@@ -1235,7 +1386,7 @@ namespace JasonQuery.UI.Forms
                         }
                     case "rdoTruncate":
                         {
-                            text = $"{truncateTable}{quotedSchemaDbo}.{quotedSchemaName};";
+                            text = $"{truncateTable}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoSelectStar":
@@ -1372,16 +1523,15 @@ namespace JasonQuery.UI.Forms
 
                                 temp = grpFunction.AccessibleDescription == "rdoInsert" && chkDisplayAsParameter.Checked ? $"{temp01}{columnName}" : temp;
 
-                                var aliasNamePoint = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
-                                var encloseBracketsStart = chkEncloseBrackets.Checked ? "[" : string.Empty;
-                                var encloseBracketsEnd = chkEncloseBrackets.Checked ? "]" : string.Empty;
+                                var aliasNamePoint = !rdoSelect.Checked || string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
+                                var outputColumnName = chkEncloseBrackets.Checked ? DdlIdentifierQuotingPolicy.QuoteRawIdentifier(_currentSourceType, columnName) : columnName;
 
                                 if (j < Convert.ToInt16(cboNumbers.Text == "All" ? "9999" : cboNumbers.Text) - 1)
                                 {
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", ";
 
                                     j++;
-                                    selectedColumnName += $"{aliasNamePoint}{encloseBracketsStart}{columnName}{encloseBracketsEnd}, ";
+                                    selectedColumnName += $"{aliasNamePoint}{outputColumnName}, ";
                                     columnValue += $"{temp}{comma}";
                                 }
                                 else
@@ -1390,14 +1540,14 @@ namespace JasonQuery.UI.Forms
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", \r\n        ";
 
                                     j = 0;
-                                    selectedColumnName += $"{aliasNamePoint}{encloseBracketsStart}{columnName}{encloseBracketsEnd}, \r\n       {insert}";
+                                    selectedColumnName += $"{aliasNamePoint}{outputColumnName}, \r\n       {insert}";
                                     columnValue += $"{temp}{comma}";
                                 }
 
                                 var temp0 = i == 0 ? string.Empty : $"   {MyGlobal.Separator3} ";
                                 var temp1 = i == c1Grid.RowCount - 1 ? string.Empty : MyGlobal.Separator;
 
-                                columnInformation = $"{columnInformation}{temp0}{encloseBracketsStart}{columnName}{encloseBracketsEnd} = {temp}{temp1}{schema}\r\n";
+                                columnInformation = $"{columnInformation}{temp0}{outputColumnName} = {temp}{temp1}{schema}\r\n";
                             }
 
                             if (!string.IsNullOrWhiteSpace(pk2))
@@ -1418,7 +1568,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, temp02).Replace(MyGlobal.Separator, string.Empty);
                                 var temp04 = $"{temp03}{pkContent}";
 
-                                text = $"{temp01}{quotedSchemaDbo}.{quotedSchemaName}\r\n {sWhereContent}{temp04}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n {sWhereContent}{temp04}";
                             }
                             else if (rdoSelect.Checked)
                             {
@@ -1429,7 +1579,7 @@ namespace JasonQuery.UI.Forms
                                 var temp05 = TextHelper.TransferWordCase("FROM ", isKeywordsToLower);
                                 var temp06 = string.IsNullOrEmpty(aliasName) ? string.Empty : $" {aliasName}";
 
-                                text = $"{temp01}{temp03}{temp04}\r\n  {temp05}{quotedSchemaDbo}.{quotedSchemaName}{temp06}\r\n {sWhereContent}1 = 1;{pkContent}";
+                                text = $"{temp01}{temp03}{temp04}\r\n  {temp05}{qualifiedObjectName}{temp06}\r\n {sWhereContent}1 = 1;{pkContent}";
                             }
                             else if (rdoInsert.Checked)
                             {
@@ -1438,12 +1588,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = TextHelper.TransferWordCase("VALUES (", isKeywordsToLower);
 
                                 columnValue = columnValue.TrimEnd('\r', '\n', ',', ' ');
-                                text = $"{temp01}{quotedSchemaDbo}.{quotedSchemaName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
-
-                                if (!string.IsNullOrEmpty(aliasName))
-                                {
-                                    text = text.Replace($"{aliasName}.", string.Empty);
-                                }
+                                text = $"{temp01}{qualifiedObjectName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
                             }
                             else if (rdoUpdate.Checked)
                             {
@@ -1451,30 +1596,21 @@ namespace JasonQuery.UI.Forms
                                 var temp02 = TextHelper.TransferWordCase("SET ", isKeywordsToLower);
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, "   ").Replace(MyGlobal.Separator, ",");
 
-                                text = $"{temp01}{quotedSchemaDbo}.{quotedSchemaName}\r\n   {temp02}{temp03}\r\n {sWhereContent}conditions;{pkContent}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n   {temp02}{temp03}\r\n {sWhereContent}conditions;{pkContent}";
                             }
                             else if (rdoSelectStar.Checked)
                             {
                                 var temp01 = TextHelper.TransferWordCase("SELECT ", isKeywordsToLower);
                                 var temp02 = chkLimitInfo.Checked ? TextHelper.TransferWordCase("TOP (100) ", isKeywordsToLower) : string.Empty;
                                 var temp03 = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
-                                var temp04 = TextHelper.TransferWordCase($"{temp03}* FROM ", isKeywordsToLower);
+                                var temp04 = $"{temp03}{TextHelper.TransferWordCase("* FROM ", isKeywordsToLower)}";
                                 var temp05 = string.IsNullOrEmpty(aliasName) ? string.Empty : $" {aliasName}";
 
-                                text = $"{temp01}{temp02}{temp04}{quotedSchemaDbo}.{quotedSchemaName}{temp05}\r\n {sWhereContent}1 = 1;{pkContent}";
+                                text = $"{temp01}{temp02}{temp04}{qualifiedObjectName}{temp05}\r\n {sWhereContent}1 = 1;{pkContent}";
                             }
 
                             break;
                         }
-                }
-
-                if (rdoUpperAll.Checked)
-                {
-                    text = text.ToUpper().Replace(" \r\n", "\r\n");
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    text = text.ToLower().Replace(" \r\n", "\r\n");
                 }
 
                 UpdateEditorText(text);
@@ -1493,23 +1629,19 @@ namespace JasonQuery.UI.Forms
 
             if (txtAliasName.Enabled && !string.IsNullOrEmpty(txtAliasName.Text))
             {
-                if (rdoUpperAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToUpper();
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    aliasName = txtAliasName.Text.ToLower();
-                }
-                else
-                {
-                    aliasName = txtAliasName.Text;
-                }
+                aliasName = txtAliasName.Text;
             }
 
             try
             {
                 var text = string.Empty;
+                var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                if (string.IsNullOrEmpty(qualifiedObjectName))
+                {
+                    return;
+                }
+
                 var isKeywordsToLower = rdoLowerKeywords.Checked;
                 var pk2 = string.IsNullOrWhiteSpace(PrimaryKey) ? string.Empty : $"\r\n--Primary Key{PrimaryKey}`"; var alterTable = TextHelper.TransferWordCase("ALTER TABLE ", isKeywordsToLower);
                 var dropTable = TextHelper.TransferWordCase("DROP TABLE ", isKeywordsToLower);
@@ -1527,8 +1659,8 @@ namespace JasonQuery.UI.Forms
                 {
                     case "rdoAlter":
                         {
-                            var temp01 = $"--add a column\r\n{alterTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName}\r\n  {addColumn}`New_Column_Name` {varchar}2(50) {nullString};\r\n\r\n";
-                            var temp02 = $"--modify a column\r\n{alterTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName}\r\n  {changeColumn}`Old_Column_Name` `Old_Column_Name` {intString};";
+                            var temp01 = $"--add a column\r\n{alterTable}{qualifiedObjectName}\r\n  {addColumn}`New_Column_Name` {varchar}2(50) {nullString};\r\n\r\n";
+                            var temp02 = $"--modify a column\r\n{alterTable}{qualifiedObjectName}\r\n  {changeColumn}`Old_Column_Name` `Old_Column_Name` {intString};";
 
                             text = $"{temp01}{temp02}";
                             break;
@@ -1540,23 +1672,23 @@ namespace JasonQuery.UI.Forms
                         }
                     case "rdoDrop":
                         {
-                            var temp01 = $"--drop a column\r\n{alterTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName}\r\n  {dropColumn}`Old_Column_Name`;\r\n\r\n";
-                            var temp02 = $"--drop a table\r\n{dropTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName};";
+                            var temp01 = $"--drop a column\r\n{alterTable}{qualifiedObjectName}\r\n  {dropColumn}`Old_Column_Name`;\r\n\r\n";
+                            var temp02 = $"--drop a table\r\n{dropTable}{qualifiedObjectName};";
 
                             text = $"{temp01}{temp02}";
                             break;
                         }
                     case "rdoRename":
                         {
-                            var temp01 = $"--rename a column\r\n{alterTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName}\r\n  {changeColumn}`Old_Column_Name` `New_Column_Name` {varchar}(50);\r\n\r\n";
-                            var temp02 = $"--rename a table\r\n{alterTable}{DatabaseSqlExecutor.DatabaseName}.{SchemaName}\r\n  {renameTo}`New_Table_Name`;";
+                            var temp01 = $"--rename a column\r\n{alterTable}{qualifiedObjectName}\r\n  {changeColumn}`Old_Column_Name` `New_Column_Name` {varchar}(50);\r\n\r\n";
+                            var temp02 = $"--rename a table\r\n{alterTable}{qualifiedObjectName}\r\n  {renameTo}`New_Table_Name`;";
 
                             text = $"{temp01}{temp02}";
                             break;
                         }
                     case "rdoTruncate":
                         {
-                            text = $"{truncate}{DatabaseSqlExecutor.DatabaseName}.{SchemaName};";
+                            text = $"{truncate}{qualifiedObjectName};";
                             break;
                         }
                     case "rdoSelectStar":
@@ -1650,14 +1782,15 @@ namespace JasonQuery.UI.Forms
 
                                 temp = grpFunction.AccessibleDescription == "rdoInsert" && chkDisplayAsParameter.Checked ? $":{columnName}" : temp;
 
-                                var aliasNamePoint = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
+                                var aliasNamePoint = !rdoSelect.Checked || string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
+                                var outputColumnName = chkEncloseGraveAccent.Checked ? DdlIdentifierQuotingPolicy.QuoteRawIdentifier(_currentSourceType, columnName) : columnName;
 
                                 if (j < Convert.ToInt16(cboNumbers.Text == "All" ? "9999" : cboNumbers.Text) - 1)
                                 {
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", ";
 
                                     j++;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName}, ";
+                                    selectedColumnName += $"{aliasNamePoint}{outputColumnName}, ";
                                     columnValue += $"{temp}{comma}";
                                 }
                                 else
@@ -1666,14 +1799,14 @@ namespace JasonQuery.UI.Forms
                                     var comma = i == c1Grid.RowCount - 1 ? "," : ", \r\n        ";
 
                                     j = 0;
-                                    selectedColumnName += $"{aliasNamePoint}{columnName}, \r\n       {insert}";
+                                    selectedColumnName += $"{aliasNamePoint}{outputColumnName}, \r\n       {insert}";
                                     columnValue += $"{temp}{comma}";
                                 }
 
                                 var temp1 = i == 0 ? string.Empty : $"   {MyGlobal.Separator3} ";
                                 var temp2 = i == c1Grid.RowCount - 1 ? string.Empty : MyGlobal.Separator;
 
-                                columnInformation = $"{columnInformation}{temp1}{columnName} = {temp}{temp2}{schema}\r\n";
+                                columnInformation = $"{columnInformation}{temp1}{outputColumnName} = {temp}{temp2}{schema}\r\n";
                             }
 
                             if (!string.IsNullOrWhiteSpace(pk2))
@@ -1694,7 +1827,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, temp02).Replace(MyGlobal.Separator, string.Empty);
                                 var temp04 = $"{temp03}{pkContent}";
 
-                                text = $"{temp01}{SchemaName}\r\n {whereContent}{temp04}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n {whereContent}{temp04}";
                             }
                             else if (rdoSelect.Checked)
                             {
@@ -1705,7 +1838,7 @@ namespace JasonQuery.UI.Forms
                                 var temp05 = TextHelper.TransferWordCase(" LIMIT 10", isKeywordsToLower);
                                 var temp06 = chkLimitInfo.Checked ? temp05 : string.Empty;
 
-                                text = $"{temp01}{temp02}\r\n  {temp03}{SchemaName}{temp04}\r\n {whereContent}1 = 1{temp06};{pkContent}";
+                                text = $"{temp01}{temp02}\r\n  {temp03}{qualifiedObjectName}{temp04}\r\n {whereContent}1 = 1{temp06};{pkContent}";
                             }
                             else if (rdoInsert.Checked)
                             {
@@ -1714,12 +1847,7 @@ namespace JasonQuery.UI.Forms
                                 var temp03 = TextHelper.TransferWordCase("VALUES (", isKeywordsToLower);
 
                                 columnValue = columnValue.TrimEnd('\r', '\n', ',', ' ');
-                                text = $"{temp01}{SchemaName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
-
-                                if (!string.IsNullOrEmpty(aliasName))
-                                {
-                                    text = text.Replace($"{aliasName}.", string.Empty);
-                                }
+                                text = $"{temp01}{qualifiedObjectName}\r\n       ({temp02})\r\n{temp03}{columnValue});{pkContent}";
                             }
                             else if (rdoUpdate.Checked)
                             {
@@ -1727,30 +1855,21 @@ namespace JasonQuery.UI.Forms
                                 var temp02 = TextHelper.TransferWordCase("SET ", isKeywordsToLower);
                                 var temp03 = columnInformation.Replace(MyGlobal.Separator3, "   ").Replace(MyGlobal.Separator, ",");
 
-                                text = $"{temp01}{SchemaName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
+                                text = $"{temp01}{qualifiedObjectName}\r\n   {temp02}{temp03}\r\n {whereContent}conditions;{pkContent}";
                             }
                             else if (rdoSelectStar.Checked)
                             {
                                 var temp01 = string.IsNullOrEmpty(aliasName) ? string.Empty : $"{aliasName}.";
-                                var temp02 = TextHelper.TransferWordCase($"SELECT {temp01}* FROM ", isKeywordsToLower);
+                                var temp02 = $"{TextHelper.TransferWordCase("SELECT ", isKeywordsToLower)}{temp01}{TextHelper.TransferWordCase("* FROM ", isKeywordsToLower)}";
                                 var temp03 = string.IsNullOrEmpty(aliasName) ? string.Empty : $" {aliasName}";
                                 var temp04 = TextHelper.TransferWordCase(" LIMIT 10", isKeywordsToLower);
                                 var temp05 = chkLimitInfo.Checked ? temp04 : string.Empty;
 
-                                text = $"{temp02}{SchemaName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
+                                text = $"{temp02}{qualifiedObjectName}{temp03}\r\n {whereContent}1 = 1{temp05};{pkContent}";
                             }
 
                             break;
                         }
-                }
-
-                if (rdoUpperAll.Checked)
-                {
-                    text = text.ToUpper().Replace(" \r\n", "\r\n");
-                }
-                else if (rdoLowerAll.Checked)
-                {
-                    text = text.ToLower().Replace(" \r\n", "\r\n");
                 }
 
                 UpdateEditorText(text);
@@ -1827,6 +1946,7 @@ namespace JasonQuery.UI.Forms
                         bLimitValue = true;
                         bAliasNameValue = true;
                         bBracketsValue = IsSqlServer || IsMySql;
+
                         break;
                     }
                 case "rdoInsert":
@@ -1835,6 +1955,7 @@ namespace JasonQuery.UI.Forms
                         bPKValue = !string.IsNullOrEmpty(PrimaryKey);
                         bDisplayAsParameterValue = true;
                         bBracketsValue = IsSqlServer || IsMySql;
+
                         break;
                     }
                 case "rdoDelete":
@@ -1843,6 +1964,7 @@ namespace JasonQuery.UI.Forms
                         bColumnTypeInfoValue = true;
                         bPKValue = !string.IsNullOrEmpty(PrimaryKey);
                         bBracketsValue = IsSqlServer || IsMySql;
+
                         break;
                     }
                 case "rdoSelectStar":
@@ -1850,14 +1972,11 @@ namespace JasonQuery.UI.Forms
                         bPKValue = !string.IsNullOrEmpty(PrimaryKey);
                         bLimitValue = true;
                         bAliasNameValue = true;
+
                         break;
                     }
                 case "rdoCreate":
                     {
-                        rdoUpperAll.CheckedChanged -= ChangeCase_CheckedChanged;
-                        rdoUpperAll.Checked = true;
-                        rdoUpperAll.CheckedChanged += ChangeCase_CheckedChanged;
-
                         bKeywordsValue = false;
                         rdoDoNothing.Visible = true;
 
@@ -1871,9 +1990,9 @@ namespace JasonQuery.UI.Forms
 
             if (rdo.Name != "rdoCreate" && rdoDoNothing.Checked)
             {
-                rdoUpperAll.CheckedChanged -= ChangeCase_CheckedChanged;
-                rdoUpperAll.Checked = true;
-                rdoUpperAll.CheckedChanged += ChangeCase_CheckedChanged;
+                rdoUpperKeywords.CheckedChanged -= ChangeCase_CheckedChanged;
+                rdoUpperKeywords.Checked = true;
+                rdoUpperKeywords.CheckedChanged += ChangeCase_CheckedChanged;
             }
 
             lblNumbers.Enabled = bNumbersValue;
@@ -1933,9 +2052,11 @@ namespace JasonQuery.UI.Forms
 
         private void btnCopyToClipboard_Click(object sender, EventArgs e)
         {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
             btnPreview.PerformClick();
 
-            if (!CanPreviewCurrentSqlServerObject() || string.IsNullOrWhiteSpace(editor.Text))
+            if (!CanPreviewCurrentSqlServerObject() || !CanPreviewCurrentGeneratorObject() || string.IsNullOrWhiteSpace(editor.Text))
             {
                 return;
             }
@@ -1946,9 +2067,11 @@ namespace JasonQuery.UI.Forms
 
         private void btnPasteToQueryEditor_Click(object sender, EventArgs e)
         {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
             btnPreview.PerformClick();
 
-            if (!CanPreviewCurrentSqlServerObject() || string.IsNullOrWhiteSpace(editor.Text))
+            if (!CanPreviewCurrentSqlServerObject() || !CanPreviewCurrentGeneratorObject() || string.IsNullOrWhiteSpace(editor.Text))
             {
                 return;
             }
@@ -2062,10 +2185,15 @@ namespace JasonQuery.UI.Forms
 
         private void cboSchema_SelectedIndexChanged(object sender, EventArgs e)
         {
-            //Also runs during Form_Load; do not erase externally supplied SchemaName/SchemaDbo.
-            InvalidateSqlServerGeneratedSql();
+            if (_loadingGeneratorForm || _refreshingGeneratorMetadata || !_generatorFormReady)
+            {
+                return;
+            }
 
-            if (string.IsNullOrEmpty(cboSchema.Text))
+            //A change to the selected schema invalidates the previously loaded object.
+            InvalidateGeneratorMetadata();
+
+            if (!IsGeneratorConnectionScopeCurrent() || string.IsNullOrEmpty(cboSchema.Text))
             {
                 return;
             }
@@ -2084,42 +2212,13 @@ namespace JasonQuery.UI.Forms
                 DatabaseSqlExecutor.GetViewInfo_SqlServer(txtDatabase.Text, cboSchema.Text, out _dtView);
             }
 
+            if (!IsGeneratorConnectionScopeCurrent())
+            {
+                return;
+            }
+
             UIHelper.SetC1ComboBoxItemsFromDataTable(cboTable, _dtTable);
             UIHelper.SetC1ComboBoxItemsFromDataTable(cboView, _dtView);
-        }
-
-        private void cboTable_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            if (_isKeypressComboBox)
-            {
-                return; //鍵盤輸入，忽略！
-            }
-
-            _isKeyPressTab = true;
-
-            if (!string.IsNullOrEmpty(cboTable.Text))
-            {
-                SchemaType = SchemaObjectNames.Tables;
-                rdoTable.Checked = true;
-                RefreshSchemaInfo();
-            }
-        }
-
-        private void cboView_SelectedIndexChanged(object sender, EventArgs e)
-        {
-            if (_isKeypressComboBox)
-            {
-                return; //鍵盤輸入，忽略！
-            }
-
-            _isKeyPressTab = true;
-
-            if (!string.IsNullOrEmpty(cboView.Text))
-            {
-                SchemaType = SchemaObjectNames.Views;
-                rdoView.Checked = true;
-                RefreshSchemaInfo();
-            }
         }
 
         private void btnSelectObject_Click(object sender, EventArgs e)
@@ -2127,18 +2226,35 @@ namespace JasonQuery.UI.Forms
             RefreshSchemaInfo();
         }
 
+        private void ShowGeneratorMetadataProbeError(string qualifiedObjectName, string errorMessage)
+        {
+            InvalidateGeneratorMetadata();
+
+            var template = LocalizationHelper.GetLanguageString("Could not load the following table or view:\r\n{0}\r\n\r\n{1}\r\n\r\nCheck the object name and access permissions, or resolve the reported error and try again.", "form", GetType().Name, "msg", "MetadataProbeFailed", "Text");
+            var message = string.Format(template, qualifiedObjectName, errorMessage);
+
+            MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+        }
+
         private void RefreshSchemaInfo()
         {
-            InvalidateSqlServerGeneratedSql();
+            if (!_generatorFormReady || _loadingGeneratorForm || _refreshingGeneratorMetadata)
+            {
+                return;
+            }
+
+            _refreshingGeneratorMetadata = true;
 
             var dtColumnInfo = new DataTable();
             var dtSchema = new DataTable();
             var pkInfo = string.Empty;
-
-            columnInfoCollector = null;
+            var probeObjectName = string.Empty;
 
             try
             {
+                InvalidateGeneratorMetadata();
+                EnsureGeneratorConnectionScopeCurrent();
+
                 PrimaryKey = string.Empty;
                 SchemaType = rdoTable.Checked ? SchemaObjectNames.Tables : (rdoView.Checked ? SchemaObjectNames.Views : string.Empty);
                 SchemaName = rdoTable.Checked ? cboTable.Text : (rdoView.Checked ? cboView.Text : string.Empty);
@@ -2148,34 +2264,73 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                //Probe the current object before catalog lookup so unavailable objects report the reader error.
                 switch (_currentSourceType)
                 {
                     case DataSourceType.Oracle:
                         {
-                            DatabaseSqlExecutor.GetColumnInfoAndPKInfo_Oracle(SchemaType, SchemaName, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
+                            var qualifiedObjectName = BuildCurrentQualifiedObjectName();
 
-                            var sql = $"SELECT * FROM {SchemaName} WHERE 1 = 2";
+                            if (string.IsNullOrEmpty(qualifiedObjectName))
+                            {
+                                throw new InvalidOperationException("Generate SQL object identity is incomplete.");
+                            }
 
-                            MyGlobal.OracleReader.ExecuteQueryPaged100Rows(sql, 0, 0, out _, out dtSchema);
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            probeObjectName = qualifiedObjectName;
+
+                            var sql = $"SELECT * FROM {qualifiedObjectName} WHERE 1 = 2";
+
+                            MyGlobal.OracleReader.ExecuteQueryPaged100Rows(sql, 0, 0, out var errorMessage, out dtSchema);
+
+                            if (!string.IsNullOrWhiteSpace(errorMessage))
+                            {
+                                ShowGeneratorMetadataProbeError(qualifiedObjectName, errorMessage);
+                                return;
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            DatabaseSqlExecutor.GetQualifiedColumnInfoAndPKInfo_Oracle(SchemaNode, SchemaType, SchemaName, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
 
                             PrimaryKey = pkInfo;
                             dtColumnName = dtColumnInfo == null ? null : dtColumnInfo.Copy();
+
                             break;
                         }
                     case DataSourceType.PostgreSql:
                         {
                             SchemaNode = cboSchema.Text;
-                            DatabaseSqlExecutor.GetColumnInfoAndPKInfo_PostgreSql(SchemaNode, SchemaType, SchemaName, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
 
-                            //20261024 PostgreSQL 識別字保留大小寫，並跳脫名稱中的雙引號
-                            var quotedSchemaNode = "\"" + SchemaNode.Replace("\"", "\"\"") + "\"";
-                            var quotedSchemaName = "\"" + SchemaName.Replace("\"", "\"\"") + "\"";
-                            var sql = $"SELECT * FROM {quotedSchemaNode}.{quotedSchemaName} WHERE 1 = 2";
+                            var qualifiedObjectName = BuildCurrentQualifiedObjectName();
 
-                            MyGlobal.PostgreSqlReader.ExecuteQueryPaged100Rows(sql, 0, 0, out _, out _, out _, out _, out dtSchema);
+                            if (string.IsNullOrEmpty(qualifiedObjectName))
+                            {
+                                throw new InvalidOperationException("Generate SQL object identity is incomplete.");
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            probeObjectName = qualifiedObjectName;
+
+                            var sql = $"SELECT * FROM {qualifiedObjectName} WHERE 1 = 2";
+
+                            MyGlobal.PostgreSqlReader.ExecuteBrowserQueryPaged100Rows(sql, 0, 0, out var errorMessage, out dtSchema);
+
+                            if (!string.IsNullOrWhiteSpace(errorMessage))
+                            {
+                                ShowGeneratorMetadataProbeError(qualifiedObjectName, errorMessage);
+                                return;
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            DatabaseSqlExecutor.GetGeneratorColumnInfoAndPKInfo_PostgreSql(SchemaNode, SchemaType, SchemaName, dtSchema, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
 
                             PrimaryKey = pkInfo;
                             dtColumnName = dtColumnInfo == null ? null : dtColumnInfo.Copy();
+
                             break;
                         }
                     case DataSourceType.SqlServer:
@@ -2184,49 +2339,102 @@ namespace JasonQuery.UI.Forms
                             SchemaDbo = cboSchema.Text;
                             ObjectId = string.Empty;
 
+                            if (!string.Equals(SchemaNode, DatabaseSqlExecutor.DatabaseName, StringComparison.Ordinal))
+                            {
+                                throw new InvalidOperationException("SQL Server Generate SQL database does not match the current database.");
+                            }
+
+                            var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                            if (string.IsNullOrEmpty(qualifiedObjectName))
+                            {
+                                throw new InvalidOperationException("Generate SQL object identity is incomplete.");
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            probeObjectName = qualifiedObjectName;
+
+                            var sql = $"SELECT * FROM {qualifiedObjectName} WHERE 1 = 2";
+
+                            MyGlobal.SqlServerReader.ExecuteQueryPaged100Rows(sql, 0, 0, out var errorMessage, out dtSchema);
+
+                            if (!string.IsNullOrWhiteSpace(errorMessage))
+                            {
+                                ShowGeneratorMetadataProbeError(qualifiedObjectName, errorMessage);
+                                return;
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
                             DatabaseSqlExecutor.GetColumnInfoAndPKInfo_SqlServer(SchemaNode, SchemaType, SchemaName, SchemaDbo, ObjectId, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
-
-                            var quotedSchemaDbo = "[" + SchemaDbo.Replace("]", "]]") + "]";
-                            var quotedSchemaName = "[" + SchemaName.Replace("]", "]]") + "]";
-                            var sql = $"SELECT * FROM {quotedSchemaDbo}.{quotedSchemaName} WHERE 1 = 2";
-
-                            MyGlobal.SqlServerReader.ExecuteQueryPaged100Rows(sql, 0, 0, out _, out dtSchema);
 
                             PrimaryKey = pkInfo;
                             dtColumnName = dtColumnInfo == null ? null : dtColumnInfo.Copy();
+
                             break;
                         }
                     case DataSourceType.MySql:
                         {
                             SchemaNode = txtDatabase.Text;
 
+                            var qualifiedObjectName = BuildCurrentQualifiedObjectName();
+
+                            if (string.IsNullOrEmpty(qualifiedObjectName))
+                            {
+                                throw new InvalidOperationException("Generate SQL object identity is incomplete.");
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
+                            probeObjectName = qualifiedObjectName;
+
+                            var sql = $"SELECT * FROM {qualifiedObjectName} WHERE 1 = 2";
+
+                            MyGlobal.MySqlReader.ExecuteQueryPaged100Rows(sql, 0, 0, out var errorMessage, out dtSchema);
+
+                            if (!string.IsNullOrWhiteSpace(errorMessage))
+                            {
+                                ShowGeneratorMetadataProbeError(qualifiedObjectName, errorMessage);
+                                return;
+                            }
+
+                            EnsureGeneratorConnectionScopeCurrent();
+
                             DatabaseSqlExecutor.GetColumnInfoAndPKInfo_MySql(SchemaNode, SchemaType, SchemaName, ref dtColumnInfo, ref pkInfo, ref columnInfoSql);
-
-                            var sql = $"SELECT * FROM {SchemaName} WHERE 1 = 2";
-
-                            MyGlobal.MySqlReader.ExecuteQueryPaged100Rows(sql, 0, 0, out _, out dtSchema);
 
                             PrimaryKey = pkInfo;
                             dtColumnName = dtColumnInfo == null ? null : dtColumnInfo.Copy();
+
                             break;
                         }
                 }
 
+                EnsureGeneratorConnectionScopeCurrent();
+
+                //Do not initialize the preview from partial metadata or a failed probe.
+                if (dtColumnName == null || dtColumnName.Rows.Count == 0 || dtSchema == null || dtSchema.Rows.Count == 0)
+                {
+                    throw new InvalidOperationException("Object metadata was not loaded; SQL preview is disabled.");
+                }
+
+                columnInfoCollector = SchemaColumnInfoBuilder.Build(DatabaseSqlExecutor.CurrentDataSource, dtSchema);
+
+                if (columnInfoCollector == null)
+                {
+                    throw new InvalidOperationException("Column metadata is unavailable; SQL preview is disabled.");
+                }
+
+                if (!string.Equals(probeObjectName, BuildCurrentQualifiedObjectName(), StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Generate SQL object identity changed during metadata loading.");
+                }
+
+                _loadedQualifiedObjectName = probeObjectName;
+                _loadedObjectType = SchemaType;
+
                 if (IsSqlServer)
                 {
-                    //A completed column query is not enough; the probe must also expose usable metadata.
-                    if (dtColumnName == null || dtColumnName.Rows.Count == 0 || dtSchema == null || dtSchema.Rows.Count == 0)
-                    {
-                        throw new InvalidOperationException("SQL Server object metadata was not loaded; SQL preview is disabled.");
-                    }
-
-                    columnInfoCollector = SchemaColumnInfoBuilder.Build(DatabaseSqlExecutor.CurrentDataSource, dtSchema);
-
-                    if (columnInfoCollector == null)
-                    {
-                        throw new InvalidOperationException("SQL Server column metadata is unavailable; SQL preview is disabled.");
-                    }
-
                     _loadedSqlServerDatabase = txtDatabase.Text;
                     _loadedSqlServerSchema = cboSchema.Text;
                     _loadedSqlServerObjectType = SchemaType;
@@ -2234,11 +2442,16 @@ namespace JasonQuery.UI.Forms
                     _sqlServerMetadataReady = true;
                 }
 
+                //Initial may trigger UI events; keep refresh guarded until binding is complete.
+                Initial();
+
+                EnsureGeneratorConnectionScopeCurrent();
+
                 btnPreview.Enabled = true;
             }
             catch (Exception ex)
             {
-                InvalidateSqlServerGeneratedSql();
+                InvalidateGeneratorMetadata();
 
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
@@ -2246,12 +2459,14 @@ namespace JasonQuery.UI.Forms
             }
             finally
             {
-                if (!IsSqlServer && columnInfoCollector == null && dtSchema != null && dtSchema.Rows.Count > 0)
-                {
-                    columnInfoCollector = SchemaColumnInfoBuilder.Build(DatabaseSqlExecutor.CurrentDataSource, dtSchema);
-                }
+                _refreshingGeneratorMetadata = false;
+            }
 
-                Initial();
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
+            if (CanPreviewCurrentSqlServerObject() && CanPreviewCurrentGeneratorObject())
+            {
+                btnPreview.PerformClick();
             }
         }
 
@@ -2285,8 +2500,6 @@ namespace JasonQuery.UI.Forms
 
         private void cboTable_BeforeDropDownOpen(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            _isKeypressComboBox = false;
-
             if (IsPostgreSql && string.IsNullOrEmpty(cboSchema.Text))
             {
                 e.Cancel = true;
@@ -2305,12 +2518,26 @@ namespace JasonQuery.UI.Forms
 
         private void cboTable_DropDownClosed(object sender, C1.Win.C1Input.DropDownClosedEventArgs e)
         {
-            if (_isKeyPressTab)
+            _isKeyPressTab = false;
+            c1GridTable.Visible = false;
+
+            //Only a confirmed drop-down selection may initiate metadata loading.
+            if (!e.Selected || !_generatorFormReady || _loadingGeneratorForm || _refreshingGeneratorMetadata)
             {
-                _isKeyPressTab = false;
-                c1GridTable.Visible = false;
                 return;
             }
+
+            var selectedName = cboTable.SelectedItem as string;
+
+            if (string.IsNullOrWhiteSpace(selectedName) || !string.Equals(cboTable.Text, selectedName, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            SchemaType = SchemaObjectNames.Tables;
+            rdoTable.Checked = true;
+
+            RefreshSchemaInfo();
         }
 
         private void cboTable_DropDownOpened(object sender, EventArgs e)
@@ -2348,6 +2575,43 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        private static string BuildGeneratorAutoCompleteFilter(string condition)
+        {
+            if (string.IsNullOrEmpty(condition))
+            {
+                return "[SchemaName] LIKE '*'";
+            }
+
+            var escaped = new System.Text.StringBuilder();
+
+            foreach (var character in condition)
+            {
+                switch (character)
+                {
+                    case '\'':
+                        {
+                            escaped.Append("''");
+                            break;
+                        }
+                    case '*':
+                    case '%':
+                    case '[':
+                    case ']':
+                        {
+                            escaped.Append('[').Append(character).Append(']');
+                            break;
+                        }
+                    default:
+                        {
+                            escaped.Append(character);
+                            break;
+                        }
+                }
+            }
+
+            return $"[SchemaName] LIKE '*{escaped}*'";
+        }
+
         private int c1GridTable_Filter(string condition0)
         {
             if (_dtTable == null)
@@ -2359,7 +2623,7 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                var condition = $"[SchemaName] LIKE '*{condition0}*'";
+                var condition = BuildGeneratorAutoCompleteFilter(condition0);
 
                 dataView.RowFilter = condition;
 
@@ -2378,7 +2642,7 @@ namespace JasonQuery.UI.Forms
 
                 //20250317 ChatGPT 優化的建議寫法
                 var j = -1000;
-                var filterKeyword = TextHelper.GetStringBetween(condition, "'", "'").Replace("*", string.Empty);
+                var filterKeyword = condition0 ?? string.Empty;
 
                 if (!string.IsNullOrEmpty(filterKeyword))
                 {
@@ -2430,6 +2694,7 @@ namespace JasonQuery.UI.Forms
                     {
                         c1GridTable.Focus();
                         e.SuppressKeyPress = false;
+
                         break;
                     }
                 case Keys.Delete:
@@ -2438,11 +2703,6 @@ namespace JasonQuery.UI.Forms
                         break;
                     }
             }
-        }
-
-        private void cboTable_KeyPress(object sender, KeyPressEventArgs e)
-        {
-            _isKeypressComboBox = true;
         }
 
         private void cboTable_KeyUp(object sender, KeyEventArgs e)
@@ -2464,6 +2724,7 @@ namespace JasonQuery.UI.Forms
                     if (rowCount > 0)
                     {
                         ResizeAutoCompleteGrid(c1GridTable, rowCount, 0);
+
                         c1GridTable.Visible = true;
                     }
                     else
@@ -2490,6 +2751,8 @@ namespace JasonQuery.UI.Forms
 
         private void cboTable_TextChanged(object sender, EventArgs e)
         {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
             if (cboTable.Items.Count == 0)
             {
                 return;
@@ -2511,6 +2774,7 @@ namespace JasonQuery.UI.Forms
                 if (rowCount > 0)
                 {
                     ResizeAutoCompleteGrid(c1GridTable, rowCount, 0);
+
                     c1GridTable.Visible = true;
                 }
                 else
@@ -2541,7 +2805,9 @@ namespace JasonQuery.UI.Forms
             try
             {
                 _isKeyPressTab = true;
+
                 c1GridTable_PasteColumnName();
+
                 _isKeyPressTab = true;
             }
             catch (Exception ex)
@@ -2565,6 +2831,7 @@ namespace JasonQuery.UI.Forms
             if (!string.IsNullOrEmpty(cboTable.Text))
             {
                 SchemaType = SchemaObjectNames.Tables;
+
                 RefreshSchemaInfo();
             }
         }
@@ -2574,7 +2841,9 @@ namespace JasonQuery.UI.Forms
             try
             {
                 _isKeyPressTab = true;
+
                 c1GridTable_PasteColumnName();
+
                 _isKeyPressTab = false;
             }
             catch (Exception ex)
@@ -2587,8 +2856,6 @@ namespace JasonQuery.UI.Forms
 
         private void cboView_BeforeDropDownOpen(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            _isKeypressComboBox = false;
-
             if (IsPostgreSql && string.IsNullOrEmpty(cboSchema.Text))
             {
                 e.Cancel = true;
@@ -2607,12 +2874,26 @@ namespace JasonQuery.UI.Forms
 
         private void cboView_DropDownClosed(object sender, C1.Win.C1Input.DropDownClosedEventArgs e)
         {
-            if (_isKeyPressTab)
+            _isKeyPressTab = false;
+            c1GridView.Visible = false;
+
+            //Only a confirmed drop-down selection may initiate metadata loading.
+            if (!e.Selected || !_generatorFormReady || _loadingGeneratorForm || _refreshingGeneratorMetadata)
             {
-                _isKeyPressTab = false;
-                c1GridView.Visible = false;
                 return;
             }
+
+            var selectedName = cboView.SelectedItem as string;
+
+            if (string.IsNullOrWhiteSpace(selectedName) || !string.Equals(cboView.Text, selectedName, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            SchemaType = SchemaObjectNames.Views;
+            rdoView.Checked = true;
+
+            RefreshSchemaInfo();
         }
 
         private void cboView_DropDownOpened(object sender, EventArgs e)
@@ -2635,6 +2916,7 @@ namespace JasonQuery.UI.Forms
                 if (rowCount > 0)
                 {
                     ResizeAutoCompleteGrid(c1GridView, rowCount, 0);
+
                     c1GridView.Visible = true;
                 }
                 else
@@ -2661,7 +2943,7 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                var condition = $"[SchemaName] LIKE '*{condition0}*'";
+                var condition = BuildGeneratorAutoCompleteFilter(condition0);
 
                 dataView.RowFilter = condition;
 
@@ -2680,7 +2962,7 @@ namespace JasonQuery.UI.Forms
 
                 //20250317 ChatGPT 優化的建議寫法
                 var j = -1000;
-                var filterKeyword = TextHelper.GetStringBetween(condition, "'", "'").Replace("*", string.Empty);
+                var filterKeyword = condition0 ?? string.Empty;
 
                 if (!string.IsNullOrEmpty(filterKeyword))
                 {
@@ -2732,6 +3014,7 @@ namespace JasonQuery.UI.Forms
                     {
                         c1GridView.Focus();
                         e.SuppressKeyPress = false;
+
                         break;
                     }
                 case Keys.Delete:
@@ -2740,11 +3023,6 @@ namespace JasonQuery.UI.Forms
                         break;
                     }
             }
-        }
-
-        private void cboView_KeyPress(object sender, KeyPressEventArgs e)
-        {
-            _isKeypressComboBox = true;
         }
 
         private void cboView_KeyUp(object sender, KeyEventArgs e)
@@ -2792,6 +3070,8 @@ namespace JasonQuery.UI.Forms
 
         private void cboView_TextChanged(object sender, EventArgs e)
         {
+            InvalidateGeneratorMetadataIfSelectionChanged();
+
             if (cboView.Items.Count == 0)
             {
                 return;
@@ -2813,6 +3093,7 @@ namespace JasonQuery.UI.Forms
                 if (rowCount > 0)
                 {
                     ResizeAutoCompleteGrid(c1GridView, rowCount, 0);
+
                     c1GridView.Visible = true;
                 }
                 else
@@ -2843,7 +3124,9 @@ namespace JasonQuery.UI.Forms
             try
             {
                 _isKeyPressTab = true;
+
                 c1GridView_PasteColumnName();
+
                 _isKeyPressTab = true;
             }
             catch (Exception ex)
@@ -2867,6 +3150,7 @@ namespace JasonQuery.UI.Forms
             if (!string.IsNullOrWhiteSpace(cboView.Text))
             {
                 SchemaType = SchemaObjectNames.Views;
+
                 RefreshSchemaInfo();
             }
         }
@@ -2876,7 +3160,9 @@ namespace JasonQuery.UI.Forms
             try
             {
                 _isKeyPressTab = true;
+
                 c1GridView_PasteColumnName();
+
                 _isKeyPressTab = false;
             }
             catch (Exception ex)

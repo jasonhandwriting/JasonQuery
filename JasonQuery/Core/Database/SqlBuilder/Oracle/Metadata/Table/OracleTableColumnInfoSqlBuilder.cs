@@ -40,6 +40,77 @@ namespace JasonQuery.Core.Database.SqlBuilder.Oracle.Metadata.Table
             return sbSql.ToString();
         }
 
+        //Owner-qualified catalog queries consume exact raw metadata values, not SQL-delimited names.
+        public static string BuildQualifiedColumnInfo(string owner, string rawName)
+        {
+            var safeOwner = EscapeCatalogLiteral(owner);
+            var safeName = EscapeCatalogLiteral(rawName);
+
+            if (string.IsNullOrEmpty(safeOwner) || string.IsNullOrEmpty(safeName))
+            {
+                return string.Empty;
+            }
+
+            var sbSql = new StringBuilder();
+
+            SqlTraceHelper.AppendHeader(sbSql, "---Get Column Information");
+
+            sbSql.AppendLine("SELECT '1' AS \" \", Column_Name, Column_ID, Data_Type AS TypeName,");
+            sbSql.AppendLine("       Data_Type AS DataTypeName, Data_Type AS DataType, Data_Length AS ColumnSize,");
+            sbSql.AppendLine("       Data_Scale AS NumericScale, Data_Precision AS NumericPrecision");
+            sbSql.AppendLine("  FROM All_Tab_Columns");
+            sbSql.AppendLine($" WHERE NLSSORT(Owner, 'NLS_SORT=BINARY') = NLSSORT('{safeOwner}', 'NLS_SORT=BINARY')");
+            sbSql.AppendLine($"   AND NLSSORT(Table_Name, 'NLS_SORT=BINARY') = NLSSORT('{safeName}', 'NLS_SORT=BINARY')");
+            sbSql.Append(" ORDER BY Column_ID");
+
+            return sbSql.ToString();
+        }
+
+        public static string BuildQualifiedPrimaryKeyInfo(string owner, string rawName)
+        {
+            var safeOwner = EscapeCatalogLiteral(owner);
+            var safeName = EscapeCatalogLiteral(rawName);
+
+            if (string.IsNullOrEmpty(safeOwner) || string.IsNullOrEmpty(safeName))
+            {
+                return string.Empty;
+            }
+
+            var sbSql = new StringBuilder();
+
+            SqlTraceHelper.AppendHeader(sbSql, "---Get Column and Primary Key Information");
+
+            sbSql.AppendLine("SELECT cols.Column_Name");
+            sbSql.AppendLine("  FROM All_Constraints cons, All_Cons_Columns cols");
+            sbSql.AppendLine($" WHERE NLSSORT(cols.Owner, 'NLS_SORT=BINARY') = NLSSORT('{safeOwner}', 'NLS_SORT=BINARY')");
+            sbSql.AppendLine($"   AND NLSSORT(cols.Table_Name, 'NLS_SORT=BINARY') = NLSSORT('{safeName}', 'NLS_SORT=BINARY')");
+            sbSql.AppendLine("   AND cons.Constraint_Type = 'P'");
+            sbSql.AppendLine("   AND NLSSORT(cons.Owner, 'NLS_SORT=BINARY') = NLSSORT(cols.Owner, 'NLS_SORT=BINARY')");
+            sbSql.AppendLine("   AND NLSSORT(cons.Constraint_Name, 'NLS_SORT=BINARY') = NLSSORT(cols.Constraint_Name, 'NLS_SORT=BINARY')");
+            sbSql.AppendLine("   AND NLSSORT(cons.Table_Name, 'NLS_SORT=BINARY') = NLSSORT(cols.Table_Name, 'NLS_SORT=BINARY')");
+            sbSql.Append(" ORDER BY cols.Position");
+
+            return sbSql.ToString();
+        }
+
+        private static string EscapeCatalogLiteral(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return string.Empty;
+            }
+
+            foreach (var character in value)
+            {
+                if (char.IsControl(character))
+                {
+                    return string.Empty;
+                }
+            }
+
+            return value.Replace("'", "''");
+        }
+
         public static string BuildColumnInfoIncludeDefaultValue(string dbUserUppercase, string schemaName)
         {
             var sbSql = new StringBuilder();

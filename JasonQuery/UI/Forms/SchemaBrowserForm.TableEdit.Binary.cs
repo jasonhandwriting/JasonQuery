@@ -4,7 +4,10 @@ using JasonLibrary.Core.Schema.Enums;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DmlPreview;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.QueryEngine.Types;
+using JasonQuery.Database.Providers.Readers;
 using JasonQuery.UI.Models;
 using System;
 using System.Collections.Generic;
@@ -85,6 +88,11 @@ namespace JasonQuery.UI.Forms
 
         private CellEditorBinaryUpdateResult ExecuteCellEditorBinaryUpdate(CellEditorBinaryUpdateRequest request)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return CellEditorBinaryUpdateResult.Failed(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage());
+            }
+
             if (request == null || string.IsNullOrWhiteSpace(request.FileName) || !File.Exists(request.FileName))
             {
                 return CellEditorBinaryUpdateResult.Failed("The selected file does not exist.");
@@ -107,7 +115,7 @@ namespace JasonQuery.UI.Forms
                 return CellEditorBinaryUpdateResult.Failed("The target column is not a large binary column.");
             }
 
-            var currentRow = GetDataRowFromGridDisplayRow(c1GridData, _editingRowIndex);
+            var currentRow = _currentSourceType == DataSourceType.PostgreSql ? ResolvePostgreSqlGridRow(_editingRowIndex) : GetDataRowFromGridDisplayRow(c1GridData, _editingRowIndex);
 
             if (!IsUsableTableDataRow(currentRow))
             {
@@ -126,6 +134,18 @@ namespace JasonQuery.UI.Forms
                 return CellEditorBinaryUpdateResult.Failed($"The file size exceeds the column length limit.\r\n{request.FileLength:N0} > {columnInfo.ColumnSize:N0}");
             }
 
+            var isSqlServer = _currentSourceType == DataSourceType.SqlServer;
+
+            if (_tableApplyRequiresReload || _isRefreshingTableData)
+            {
+                return CellEditorBinaryUpdateResult.Failed(isSqlServer ? SqlServerBrowserTargetUnavailable : "Refresh the current table before writing binary data.");
+            }
+
+            var sqlServerReader = isSqlServer ? MyGlobal.SqlServerReader : null;
+            var sqlServerConnectionId = _sqlServerLoadedTargetConnectionId;
+            var sqlServerSelection = _currentSchemaBrowserSelection;
+            var sqlServerTargetName = _sqlServerLoadedTargetName;
+
             var sqlInfo = BuildCellEditorBinaryUpdateSql(currentRow, columnInfo);
 
             if (string.IsNullOrWhiteSpace(sqlInfo.Sql))
@@ -133,10 +153,22 @@ namespace JasonQuery.UI.Forms
                 return CellEditorBinaryUpdateResult.Failed(sqlInfo.ErrorMessage);
             }
 
-            var errorMessage = string.Empty;
-            var affectedRows = ExecuteBinaryFileUpdate(sqlInfo.Sql, sqlInfo.ParameterName, request.FileName, out errorMessage);
+            if (isSqlServer && (sqlServerReader == null || !ReferenceEquals(MyGlobal.SqlServerReader, sqlServerReader)
+                || !ReferenceEquals(_currentSchemaBrowserSelection, sqlServerSelection)
+                || !IsSqlServerBrowserLoadedEditTarget(sqlServerTargetName, sqlServerConnectionId)))
+            {
+                return CellEditorBinaryUpdateResult.Failed(SqlServerBrowserTargetUnavailable);
+            }
 
-            if (affectedRows > 0)
+            if (isSqlServer && !sqlServerReader.TryVerifyBrowserDatabaseWritable(sqlServerConnectionId, out var writableError))
+            {
+                return CellEditorBinaryUpdateResult.Failed(writableError);
+            }
+
+            var errorMessage = string.Empty;
+            var affectedRows = ExecuteBinaryFileUpdate(sqlInfo.Sql, sqlInfo.ParameterName, request.FileName, sqlServerReader, sqlServerConnectionId, out errorMessage);
+
+            if (affectedRows > 0 || (isSqlServer && (string.IsNullOrEmpty(errorMessage) || IsSqlServerBrowserExecutionOutcomeUnknown(errorMessage))))
             {
                 MarkTransactionAsPending();
                 NotifyMainFormTransactionStateChanged();
@@ -147,11 +179,18 @@ namespace JasonQuery.UI.Forms
             var displayText = BuildCellEditorBinaryDisplayText(binaryTypeName, request.FileLength);
             var historyMessage = $":{sqlInfo.ParameterName}\r\n{Path.GetFileName(request.FileName)}\r\n\r\n{sqlInfo.LocatorDescription}";
 
+            if (isSqlServer && !string.IsNullOrEmpty(errorMessage))
+            {
+                historyMessage = $"{errorMessage}\r\n\r\n{historyMessage}";
+            }
+
             UpdateSqlHistory(affectedRows, success ? "Complete" : "Failed", historyMessage, sqlInfo.Sql);
+
+            var displayError = isSqlServer ? FormatSqlServerBrowserErrorForDisplay(errorMessage) : errorMessage;
 
             if (affectedRows > 1)
             {
-                errorMessage = $"{errorMessage}\r\nSafety check failed: the UPDATE affected {affectedRows:N0} rows. Please ROLLBACK the transaction.".Trim();
+                displayError = $"{displayError}\r\nSafety check failed: the UPDATE affected {affectedRows:N0} rows. Please ROLLBACK the transaction.".Trim();
             }
 
             return new CellEditorBinaryUpdateResult
@@ -159,14 +198,14 @@ namespace JasonQuery.UI.Forms
                 Success = success,
                 AffectedRows = affectedRows,
                 Sql = sqlInfo.Sql,
-                ErrorMessage = errorMessage,
+                ErrorMessage = displayError,
                 DisplayText = displayText,
                 BinaryTypeName = binaryTypeName,
                 LocatorDescription = sqlInfo.LocatorDescription
             };
         }
 
-        private int ExecuteBinaryFileUpdate(string sql, string parameterName, string fileName, out string errorMessage)
+        private int ExecuteBinaryFileUpdate(string sql, string parameterName, string fileName, SqlServerReader sqlServerReader, Guid sqlServerConnectionId, out string errorMessage)
         {
             switch (_currentSourceType)
             {
@@ -180,7 +219,14 @@ namespace JasonQuery.UI.Forms
                     }
                 case DataSourceType.SqlServer:
                     {
-                        return MyGlobal.SqlServerReader.UploadFileToBlobField(sql, parameterName, fileName, out errorMessage);
+                        if (sqlServerReader == null || !ReferenceEquals(MyGlobal.SqlServerReader, sqlServerReader)
+                            || !IsSqlServerBrowserConnectionCurrent(sqlServerConnectionId))
+                        {
+                            errorMessage = SqlServerBrowserTargetUnavailable;
+                            return 0;
+                        }
+
+                        return sqlServerReader.UploadBrowserFileOnVerifiedConnection(sql, parameterName, fileName, sqlServerConnectionId, out errorMessage);
                     }
                 case DataSourceType.MySql:
                     {
@@ -208,7 +254,7 @@ namespace JasonQuery.UI.Forms
         private BinaryUpdateSqlInfo BuildCellEditorBinaryUpdateSql(DataRow currentRow, ColumnInfo columnInfo)
         {
             var result = new BinaryUpdateSqlInfo();
-            var parameterName = $"{columnInfo.ColumnName}JQ";
+            var parameterName = _currentSourceType == DataSourceType.PostgreSql ? "JqBinaryValue" : $"{columnInfo.ColumnName}JQ";
             var tableName = BuildBinaryUpdateTableName();
             var columnName = QuoteBinaryUpdateIdentifier(columnInfo.ColumnName);
             var whereInfo = BuildBinaryUpdateWhereCondition(currentRow);
@@ -219,6 +265,14 @@ namespace JasonQuery.UI.Forms
             if (string.IsNullOrWhiteSpace(tableName))
             {
                 result.ErrorMessage = "The target table name is unavailable.";
+                return result;
+            }
+
+            if (_currentSourceType == DataSourceType.PostgreSql
+                && (string.IsNullOrWhiteSpace(columnName) || !TryGetPostgreSqlBrowserColumn(columnInfo.ColumnName, out var scopedInfo)
+                    || !ReferenceEquals(columnInfo, scopedInfo) || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(currentRow?.Table, columnInfo.ColumnName, out _)))
+            {
+                result.ErrorMessage = "The target PostgreSQL column could not be verified.";
                 return result;
             }
 
@@ -245,6 +299,32 @@ namespace JasonQuery.UI.Forms
 
         private BinaryWhereInfo BuildBinaryUpdateWhereCondition(DataRow currentRow)
         {
+            if (_currentSourceType == DataSourceType.PostgreSql)
+            {
+                var keys = GetPostgreSqlBrowserPrimaryKeys(currentRow?.Table);
+
+                if (keys == null)
+                {
+                    return new BinaryWhereInfo { ErrorMessage = "The target PostgreSQL row or metadata is unavailable." };
+                }
+
+                var locator = DmlPreviewWhereConditionBuilder.Build(new DmlPreviewWhereConditionRequest
+                {
+                    DataSourceType = DataSourceType.PostgreSql,
+                    CurrentRow = currentRow,
+                    OriginalTable = _dtOriginalTableData,
+                    RowIdentityColumnName = MyGlobal.Row_Id_PK_JQ,
+                    HasDeclaredPrimaryKey = keys.Count > 0,
+                    PrimaryKeyColumns = keys,
+                    UseUpperCaseKeywords = true,
+                    NullValueIndicators = MyGlobal.AllowedNullValueIndicators
+                });
+
+                return locator.Success
+                       ? new BinaryWhereInfo { WhereCondition = locator.Condition, LocatorDescription = locator.Source.ToString() }
+                       : new BinaryWhereInfo { ErrorMessage = "The original PostgreSQL row could not be verified: " + locator.FailureKind };
+            }
+
             var originalRow = FindOriginalRowForBinaryUpdate(currentRow);
             var primaryKeyColumns = GetBinaryUpdatePrimaryKeyColumns().ToList();
 
@@ -392,13 +472,12 @@ namespace JasonQuery.UI.Forms
                     }
                 case DataSourceType.PostgreSql:
                     {
-                        return string.IsNullOrWhiteSpace(SchemaNode) ? _selectedTableName : $"{SchemaNode}.{_selectedTableName}";
+                        return DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, SchemaNode, _selectedTableName);
                     }
                 case DataSourceType.SqlServer:
                     {
-                        var schemaName = !string.IsNullOrWhiteSpace(SchemaNode) ? SchemaNode : SchemaDbo;
-
-                        return string.IsNullOrWhiteSpace(schemaName) ? QuoteSqlServerBinaryIdentifier(_selectedTableName) : $"{QuoteSqlServerBinaryIdentifier(schemaName)}.{QuoteSqlServerBinaryIdentifier(_selectedTableName)}";
+                        return TryResolveSqlServerBrowserQualifiedName(_currentSchemaBrowserSelection, out var tableName, out _, out var connectionId)
+                               && IsSqlServerBrowserLoadedEditTarget(tableName, connectionId) ? tableName : string.Empty;
                     }
                 case DataSourceType.MySql:
                     {
@@ -415,6 +494,10 @@ namespace JasonQuery.UI.Forms
         {
             switch (_currentSourceType)
             {
+                case DataSourceType.PostgreSql:
+                    {
+                        return DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, identifier);
+                    }
                 case DataSourceType.SqlServer:
                     {
                         return QuoteSqlServerBinaryIdentifier(identifier);
@@ -526,7 +609,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            var dataRow = GetDataRowFromGridDisplayRow(c1GridData, _editingRowIndex);
+            var dataRow = _currentSourceType == DataSourceType.PostgreSql ? ResolvePostgreSqlGridRow(_editingRowIndex) : GetDataRowFromGridDisplayRow(c1GridData, _editingRowIndex);
 
             if (!IsUsableTableDataRow(dataRow) || _editingColumnIndex < 0 || _editingColumnIndex >= c1GridData.Columns.Count)
             {
@@ -729,12 +812,6 @@ namespace JasonQuery.UI.Forms
 
         private void NotifyMainFormTransactionStateChanged()
         {
-            if (DisplayRowIndex == -1)
-            {
-                SetCommitRollbackButtonsEnabled(true);
-                return;
-            }
-
             TransferValueToMainForm("UpdateCommitRollbackButton`");
         }
     }

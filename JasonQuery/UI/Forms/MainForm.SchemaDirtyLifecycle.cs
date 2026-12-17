@@ -1,4 +1,6 @@
-﻿using JasonQuery.Core.Database.Execution;
+﻿using JasonQuery.Core.Config;
+using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Transactions;
 using System;
 
 namespace JasonQuery.UI.Forms
@@ -9,6 +11,9 @@ namespace JasonQuery.UI.Forms
         //Keep the existing F7 form dirty flag; do not redesign the C98 Execute Gate.
         private bool _pendingF7EditorSchemaDirty;
         private string _pendingF7EditorSchemaScope = string.Empty;
+
+        //Only a required post-transaction reload can be deferred during application close.
+        private (string Scope, int ConnectionRevision)? _deferredF7CloseRefresh;
 
         //A pre-DDL, same-scope snapshot may survive a successful ROLLBACK.
         //Never reuse it for a later transaction if Commit/Reload failed.
@@ -144,9 +149,53 @@ namespace JasonQuery.UI.Forms
 
             if (decision.ShouldRefresh || _pendingF7AddColumnMetadataRefresh)
             {
+                if (_isClosingApplication)
+                {
+                    DeferF7MetadataRefreshForApplicationClose(currentScope);
+
+                    return;
+                }
+
                 //If F7 is unavailable or the loader fails, its pending flags stay set.
                 RefreshSharedSchemaExplorerPreviewMetadata();
             }
+        }
+
+        private void DeferF7MetadataRefreshForApplicationClose(string currentScope)
+        {
+            if (string.IsNullOrWhiteSpace(currentScope))
+            {
+                return;
+            }
+
+            _deferredF7CloseRefresh = (currentScope, _sharedLeftPanelHostState.ConnectionRevision);
+        }
+
+        private void CompleteDeferredF7RefreshAfterApplicationClose(bool canClose)
+        {
+            //Consume even when the request cannot be replayed or the existing loader fails.
+            var request = _deferredF7CloseRefresh;
+
+            _deferredF7CloseRefresh = null;
+
+            if (canClose || !request.HasValue || _isClosingApplication || IsDisposed || Disposing ||
+                TransactionRecoveryState.Current.IsRequired || AppConfigHelper.IsNotCommitYet || !_hasLogicalWorkspaceConnection)
+            {
+                return;
+            }
+
+            if (!string.Equals(request.Value.Scope, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal)
+                || request.Value.ConnectionRevision != _sharedLeftPanelHostState.ConnectionRevision)
+            {
+                return;
+            }
+
+            if (!_pendingF7EditorSchemaDirty && !_pendingF7AddColumnMetadataRefresh)
+            {
+                return;
+            }
+
+            RefreshSharedSchemaExplorerPreviewMetadata();
         }
 
         private void ClearF7SchemaDirtyAfterSuccessfulReload()

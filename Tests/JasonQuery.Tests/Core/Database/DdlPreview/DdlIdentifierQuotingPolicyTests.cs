@@ -164,5 +164,51 @@ namespace JasonQuery.Tests.Core.Database.DdlPreview
             Assert.IsFalse(success);
             Assert.AreEqual(string.Empty, quotedIdentifier);
         }
+
+        [TestMethod]
+        [TestCategory("V17F1B1a")]
+        [DataRow(DataSourceType.Oracle, "SYS", "", "_AABBCC_VIEW", "\"SYS\".\"_AABBCC_VIEW\"")]
+        [DataRow(DataSourceType.Oracle, "MiXeD", "", "MixedCaseTable", "\"MiXeD\".\"MixedCaseTable\"")]
+        [DataRow(DataSourceType.PostgreSql, "Sales.Region", "", "MixedCaseTable", "\"Sales.Region\".\"MixedCaseTable\"")]
+        [DataRow(DataSourceType.PostgreSql, "public", "", "\"A\"", "\"public\".\"\"\"A\"\"\"")]
+        [DataRow(DataSourceType.SqlServer, "MyDB", "dbo", "jq_lr_target", "[MyDB].[dbo].[jq_lr_target]")]
+        [DataRow(DataSourceType.SqlServer, "MyDB", "jqtest", "jq_lr_target", "[MyDB].[jqtest].[jq_lr_target]")]
+        [DataRow(DataSourceType.SqlServer, "R&D;Db", "dbo", "dbo.A]B", "[R&D;Db].[dbo].[dbo.A]]B]")]
+        [DataRow(DataSourceType.SqlServer, "MyDB", "dbo", "[A]", "[MyDB].[dbo].[[A]]]")]
+        [DataRow(DataSourceType.MySql, "Db.Scope", "", "Order`Details", "`Db.Scope`.`Order``Details`")]
+        [DataRow(DataSourceType.MySql, "testdb", "", "`A`", "`testdb`.```A```")]
+        public void V17F1B1a01_QualifiedRawObjectNamePreservesEveryPart(DataSourceType source, string scope, string schema, string rawName, string expected)
+        {
+            Assert.AreEqual(expected, BuildQualifiedRawObjectName(source, scope, schema, rawName));
+        }
+
+        [TestMethod]
+        [TestCategory("V17F1B1a")]
+        [DataRow(DataSourceType.None, "db", "", "T")]
+        [DataRow(DataSourceType.Oracle, "", "", "T")]
+        [DataRow(DataSourceType.PostgreSql, " ", "", "T")]
+        [DataRow(DataSourceType.SqlServer, "", "dbo", "T")]
+        [DataRow(DataSourceType.SqlServer, "MyDB", "", "T")]
+        [DataRow(DataSourceType.MySql, "", "", "T")]
+        [DataRow(DataSourceType.Oracle, "HR", "", null)]
+        [DataRow(DataSourceType.Oracle, "HR", "", " ")]
+        [DataRow(DataSourceType.PostgreSql, "public", "", "A\r\nB")]
+        [DataRow(DataSourceType.SqlServer, "MyDB", "db\0o", "T")]
+        [DataRow(DataSourceType.MySql, "db\nname", "", "T")]
+        [DataRow(DataSourceType.Oracle, "HR", "UnexpectedSchema", "T")]
+        public void V17F1B1a02_QualifiedRawObjectNameRejectsMissingOrInvalidParts(DataSourceType source, string scope, string schema, string rawName)
+        {
+            Assert.AreEqual(string.Empty, BuildQualifiedRawObjectName(source, scope, schema, rawName));
+        }
+
+        private static string BuildQualifiedRawObjectName(DataSourceType source, string scope, string schema, string rawName)
+        {
+            var method = typeof(DdlIdentifierQuotingPolicy).GetMethod("BuildQualifiedObjectName", new[] { typeof(DataSourceType), typeof(string), typeof(string), typeof(string) });
+
+            Assert.IsNotNull(method, "V17-F1-B1a: the shared raw qualified object name builder is missing.");
+
+            return (string)method.Invoke(null, new object[] { source, scope, schema, rawName });
+        }
+
     }
 }

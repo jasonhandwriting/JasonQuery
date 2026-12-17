@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Database.Providers.Readers;
 using System;
 using System.Windows.Forms;
@@ -10,6 +11,12 @@ namespace JasonQuery.UI.Forms
     {
         private bool TryPrepareQueryExecutionReader()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:

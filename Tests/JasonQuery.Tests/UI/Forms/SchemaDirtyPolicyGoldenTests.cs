@@ -217,5 +217,45 @@ namespace JasonQuery.Tests.UI.Forms
                 Assert.IsFalse(IsStructuralDdl(sql), "Not schema-changing DDL: " + sql);
             }
         }
+
+        [TestMethod]
+        [DataRow("CREATE INDEX ix_demo ON demo (id)")]
+        [DataRow("CREATE UNIQUE INDEX ix_demo ON demo (id)")]
+        [DataRow("CREATE CLUSTERED INDEX IX_Standalone ON dbo.demo (id)")]
+        [DataRow("CREATE NONCLUSTERED INDEX ix_demo ON dbo.demo (id)")]
+        [DataRow("CREATE UNIQUE CLUSTERED INDEX ix_demo ON dbo.demo (id)")]
+        [DataRow("CREATE UNIQUE NONCLUSTERED INDEX ix_demo ON dbo.demo (id)")]
+        [DataRow("CREATE BITMAP INDEX ix_demo ON demo (id)")]
+        [DataRow("CREATE INDEX CONCURRENTLY ix_demo ON public.demo (id)")]
+        [DataRow("DROP INDEX public.ix_demo")]
+        [DataRow("DROP INDEX ix_demo ON dbo.demo")]
+        [DataRow("DROP INDEX ix_demo ON demo")]
+        [DataRow("  -- index change\r\nCrEaTe /* index kind */ NoNcLuStErEd\r\nInDeX ix_demo ON dbo.demo (id);")]
+        public void V19B01_IndexDdlRequestsRefreshAfterConfirmedTransactionClose(string sql)
+        {
+            Assert.IsTrue(IsStructuralDdl(sql), "V19: expected structural Index DDL: " + sql);
+
+            var afterDdl = Evaluate(false, true, false, false);
+
+            Assert.IsTrue(afterDdl.IsDirty);
+            Assert.IsFalse(afterDdl.ShouldRefresh, "V19: pending transaction must not trigger a reload.");
+
+            Expect(afterDdl.IsDirty, false, true, false, true, true);
+            Expect(afterDdl.IsDirty, false, true, true, false, false);
+        }
+
+        [TestMethod]
+        [DataRow("SELECT 'CREATE INDEX ix_demo ON demo (id)' AS sample")]
+        [DataRow("UPDATE demo SET note = 'DROP INDEX ix_demo'")]
+        [DataRow("-- CREATE CLUSTERED INDEX ix_demo ON dbo.demo (id)\r\nSELECT 1")]
+        [DataRow("/* DROP INDEX ix_demo */ SELECT 1")]
+        [DataRow("SELECT [CREATE INDEX] FROM dbo.demo")]
+        [DataRow("-- DROP INDEX ix_demo")]
+        public void V19B02_IndexKeywordsOutsideExecutableDdlDoNotMarkSchemaDirty(string sql)
+        {
+            Assert.IsFalse(IsStructuralDdl(sql), "V19: non-DDL text must not mark schema dirty: " + sql);
+
+            Expect(false, false, true, false, false, false);
+        }
     }
 }

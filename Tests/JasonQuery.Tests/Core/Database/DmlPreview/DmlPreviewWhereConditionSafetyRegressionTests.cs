@@ -60,11 +60,15 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("t1_charvery", 1, StringColumn("t1_charvery"))
             );
 
-            var sql = DmlPreviewSqlBuilder.BuildUpdate("private.abc_bytea", "t1_charvery = 'A1015'", whereResult.Condition, true);
+            var tableName = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "private", "abc_bytea");
+            var columnName = DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, "t1_charvery");
+            var sql = DmlPreviewSqlBuilder.BuildUpdate(tableName, $"{columnName} = 'A1015'", whereResult.Condition, true);
 
-            Assert.AreEqual("UPDATE private.abc_bytea\r\n"
-                            + "   SET t1_charvery = 'A1015'\r\n"
-                            + " WHERE t1_charvery = 'T1015';", sql);
+            Assert.IsTrue(whereResult.Success);
+
+            Assert.AreEqual("UPDATE \"private\".\"abc_bytea\"\r\n"
+                            + "   SET \"t1_charvery\" = 'A1015'\r\n"
+                            + " WHERE \"t1_charvery\" = 'T1015';", sql);
         }
 
         [TestMethod]
@@ -379,11 +383,14 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("K2", 2, StringColumn("K2"))
             );
 
-            var sql = DmlPreviewSqlBuilder.BuildDelete("public.t", whereResult.Condition, true);
+            var tableName = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, "public", "t");
+            var sql = DmlPreviewSqlBuilder.BuildDelete(tableName, whereResult.Condition, true);
 
-            Assert.AreEqual("DELETE FROM public.t\r\n"
-                            + " WHERE K1 = 1\r\n"
-                            + "   AND K2 IS NULL;", sql);
+            Assert.IsTrue(whereResult.Success);
+
+            Assert.AreEqual("DELETE FROM \"public\".\"t\"\r\n"
+                            + " WHERE \"K1\" = 1\r\n"
+                            + "   AND \"K2\" IS NULL;", sql);
         }
 
         [TestMethod]

@@ -178,7 +178,7 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.QueryEditor
             var dtViewColumnInfo = ExecuteQuery
             (
                 "SQL: Get View Column Information",
-                _viewColumnSqlBuilder.Build(databaseName),
+                _viewColumnSqlBuilder.Build(databaseName, options.excludeIsMsShippedClause),
                 executeQuery
             );
 

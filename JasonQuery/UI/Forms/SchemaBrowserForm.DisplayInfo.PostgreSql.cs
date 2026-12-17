@@ -4,6 +4,8 @@ using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Data.Dictionaries;
 using JasonQuery.Core.Database.CreateScript.PostgreSql;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DmlPreview;
 using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using JasonQuery.Core.Localization;
@@ -77,8 +79,13 @@ namespace JasonQuery.UI.Forms
 
                         sql = BuildTableDataPreviewSql(selection, dataFilter);
 
+                        if (string.IsNullOrEmpty(sql))
+                        {
+                            return true;
+                        }
+
                         var pageLength = IsLazyTab(SchemaBrowserLazyTab.TableData) ? 500 : 0;
-                        var errorMessage = ExecuteQuery100Rows(sql, 0, pageLength, false, true);
+                        var errorMessage = ExecuteQuery100Rows(sql, 0, pageLength, false, false);
 
                         if (!string.IsNullOrEmpty(errorMessage))
                         {
@@ -107,7 +114,17 @@ namespace JasonQuery.UI.Forms
 
                             var dtConstraint = new DataTable();
 
-                            DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtConstraint);
+                            if (!CanReadBrowserTableOnCurrentConnection())
+                            {
+                                return true;
+                            }
+
+                            dtConstraint = MyGlobal.PostgreSqlReader.ExecuteBrowserMetadataQueryToDataTable(sql);
+
+                            if (dtConstraint == null)
+                            {
+                                return true;
+                            }
 
                             var constraintMap = (dtConstraint.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                                 .GroupBy
@@ -129,14 +146,26 @@ namespace JasonQuery.UI.Forms
 
                             var dtColumnInfo = new DataTable();
 
-                            DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtColumnInfo);
+                            if ((_isRefreshingTableData || IsLazyTab(SchemaBrowserLazyTab.TableData)) && !CanReadBrowserTableOnCurrentConnection())
+                            {
+                                return true;
+                            }
+
+                            dtColumnInfo = MyGlobal.PostgreSqlReader.ExecuteBrowserMetadataQueryToDataTable(sql);
 
                             if (dtColumnInfo == null || dtColumnInfo.Rows.Count == 0)
                             {
-                                c1GridStructure.DataSource = null;
-                                c1Grid100RowsTop.DataSource = null;
-                                c1GridData.DataSource = null;
-                                c1GridColumns.DataSource = null;
+                                return true;
+                            }
+
+                            if (dtColumnInfo.AsEnumerable().Any(row => string.Equals(row.GetSafeString("ColumnName"), MyGlobal.Row_Id_PK_JQ, StringComparison.OrdinalIgnoreCase)
+                                                                       || string.Equals(row.GetSafeString("ColumnName"), _identifyColumnName, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                _tableApplyRequiresReload = true;
+                                SetApplyCancelButtonsEnabled(false);
+                                MessageBox.Show("A PostgreSQL column conflicts with a reserved Browser column name. Editing is unavailable for this table.", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                                return true;
                             }
                             else
                             {
@@ -170,7 +199,7 @@ namespace JasonQuery.UI.Forms
                                 c1GridStructure.Splits[0].DisplayColumns[0].FetchStyle = true;
                                 GridHelper.ResizeGridColumnWidth(c1GridColumns);
                                 GridHelper.SetGridHeaderLine(c1GridColumns);
-                                GridHelper.ReplaceColumnCaptionByLanguageInfo(c1GridColumns, GetType().Name, true, "gridheader");
+                                ApplyLocalizedGridColumnCaptions(c1GridColumns, "gridheader");
                                 GridHelper.ResizeGridColumnWidth(c1GridData);
                                 GridHelper.SetGridHeaderLine(c1GridData);
                             }
@@ -196,9 +225,21 @@ namespace JasonQuery.UI.Forms
                         {
                             sbSql.Clear();
                             SqlTraceHelper.AppendHeader(sbSql, "---Get the First 100 Records (Using Devart ExecutePageReader)");
-                            sbSql.Append($"SELECT * FROM {schemaName}");
+
+                            var viewName = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, schemaNode, schemaName);
+
+                            if (string.IsNullOrEmpty(viewName))
+                            {
+                                return true;
+                            }
+
+                            sbSql.Append($"SELECT * FROM {viewName}");
                             sql = sbSql.ToString();
-                            ExecuteQuery100Rows(sql, 0, 100);
+
+                            if (!string.IsNullOrEmpty(ExecuteQuery100Rows(sql, 0, 100, true, true)))
+                            {
+                                return true;
+                            }
                         }
 
                         break;

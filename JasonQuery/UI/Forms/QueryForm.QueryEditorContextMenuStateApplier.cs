@@ -77,6 +77,8 @@ namespace JasonQuery.UI.Forms
                 owner._queryEditorContextMenu.Items[QueryEditorColumn.SchemaBrowserTable].Visible = context.IsTable;
                 owner._queryEditorContextMenu.Items[QueryEditorColumn.SchemaBrowserView].Visible = context.IsView;
 
+                owner._editorBrowserOpeningSnapshot = context.IsTableOrView ? owner.GetEditorSchemaBrowserHost()?.CaptureEditorSchemaBrowserOpeningSnapshot(owner) : null;
+
                 var schemaText = BuildEditorSchemaMenuSuffix(owner, context);
 
                 if (context.IsTableOrView)

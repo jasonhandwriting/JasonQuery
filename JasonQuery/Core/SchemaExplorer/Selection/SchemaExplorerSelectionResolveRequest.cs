@@ -12,6 +12,9 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
 
         public bool IsShowColumnInfo { get; set; }
 
+        //LR-S2c: only shared F7 opts in to the exact parent scope for View groups.
+        public bool RequireExactNonOracleViewScope { get; set; }
+
         //Explicit opt-in. Existing legacy selection remains unchanged until the metadata loader can supply an authoritative per-object OWNER.
         public bool RequireOracleOwnerIdentity { get; set; }
 
