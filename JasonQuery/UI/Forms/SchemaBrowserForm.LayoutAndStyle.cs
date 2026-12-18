@@ -1,7 +1,6 @@
 ﻿using JasonLibrary.Core;
 using JasonLibrary.UI.Controls.Stylers;
-using JasonQuery.Core.Config;
-using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Localization;
 using JasonQuery.UI.Helpers;
 using System;
 using System.Drawing;
@@ -14,60 +13,15 @@ namespace JasonQuery.UI.Forms
         private int _gridZoomBaseRowHeight = -1;
         private int _gridZoomBaseRecordSelectorWidth = -1;
 
-        private void AutoResizeGridColumnWidth(bool bSchemaBrowser = true)
+        private void ArrangeColumnNameHelpButton()
         {
-            _isColumnAutoResizing = true;
-
-            if (c1GridSchemaBrowser.IsDataTableSourceNull())
-            {
-                return;
-            }
-
-            var value = MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || bSchemaBrowser);
-            var width = 0;
-            var i = 3 + (value ? 1 : 0);
-
-            switch (_currentSourceType)
-            {
-                case DataSourceType.Oracle:
-                    {
-                        i--;
-                        width = 50 + (value ? 24 : 0);
-                        break;
-                    }
-                case DataSourceType.PostgreSql:
-                    {
-                        width = 80 + (value ? -10 : -20);
-                        break;
-                    }
-                case DataSourceType.SqlServer:
-                    {
-                        width = 60 + (value ? 15 : -10);
-                        break;
-                    }
-                case DataSourceType.MySql:
-                    {
-                        width = 88;
-                        break;
-                    }
-            }
-
-            c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width = splitContainer1.Panel1.Width - width;
-
-            if (c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width < 60)
-            {
-                c1GridSchemaBrowser.Splits[0].DisplayColumns[i].Width = 60;
-            }
-
-            c1GridSchemaBrowser.Refresh();
-
-            _isColumnAutoResizing = false;
+            lblColumnNamePosition.Text = LocalizationHelper.GetLanguageString("Column Name", "form", GetType().Name, "gridheader", "ColumnName", "Text");
+            lblColumnNamePosition.Font = c1GridColumns.HeadingStyle.Font;
+            btnHelp_ColumnName.Location = new Point(lblColumnNamePosition.Left + lblColumnNamePosition.Width, btnHelp_ColumnName.Top);
         }
 
         private void AutoResizeGridColumnWidthForColumns()
         {
-            _isColumnAutoResizing = true;
-
             if (c1GridColumns.IsDataTableSourceNull())
             {
                 return;
@@ -82,7 +36,6 @@ namespace JasonQuery.UI.Forms
             }
 
             c1GridColumns.Refresh();
-            _isColumnAutoResizing = false;
         }
 
         private void GridFontAndBackColor()
@@ -90,15 +43,10 @@ namespace JasonQuery.UI.Forms
             const int fontSize = 12;
 
             //字型 + 字體大小
-            c1GridSchemaBrowser.Font = new Font(MyLibrary.GridFontName, fontSize, FontStyle.Regular, GraphicsUnit.Point);
             c1GridStructure.Font = new Font(MyLibrary.GridFontName, fontSize, FontStyle.Regular, GraphicsUnit.Point);
             c1Grid100RowsTop.Font = new Font(MyLibrary.GridFontName, fontSize, FontStyle.Regular, GraphicsUnit.Point);
             c1GridData.Font = new Font(MyLibrary.GridFontName, fontSize, FontStyle.Regular, GraphicsUnit.Point);
 
-            c1GridSchemaBrowser.OddRowStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridOddRowForeColor);
-            c1GridSchemaBrowser.OddRowStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridOddRowBackColor);
-            c1GridSchemaBrowser.EvenRowStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridEvenRowForeColor);
-            c1GridSchemaBrowser.EvenRowStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridEvenRowBackColor);
             c1GridStructure.OddRowStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridOddRowForeColor);
             c1GridStructure.OddRowStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridOddRowBackColor);
             c1GridStructure.EvenRowStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridEvenRowForeColor);
@@ -113,8 +61,6 @@ namespace JasonQuery.UI.Forms
             c1GridData.EvenRowStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridEvenRowBackColor);
 
             //Grid's 選取顏色
-            c1GridSchemaBrowser.SelectedStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridSelectedForeColor);
-            c1GridSchemaBrowser.SelectedStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridSelectedBackColor);
             c1GridStructure.SelectedStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridSelectedForeColor);
             c1GridStructure.SelectedStyle.BackColor = ColorTranslator.FromHtml(MyLibrary.GridSelectedBackColor);
             c1Grid100RowsTop.SelectedStyle.ForeColor = ColorTranslator.FromHtml(MyLibrary.GridSelectedForeColor);
@@ -130,37 +76,33 @@ namespace JasonQuery.UI.Forms
 
             if (_gridZoomBaseRowHeight <= 0)
             {
-                _gridZoomBaseRowHeight = c1GridSchemaBrowser.RowHeight;
+                _gridZoomBaseRowHeight = c1GridStructure.RowHeight;
             }
 
             if (_gridZoomBaseRecordSelectorWidth <= 0)
             {
-                _gridZoomBaseRecordSelectorWidth = c1GridSchemaBrowser.RecordSelectorWidth;
+                _gridZoomBaseRecordSelectorWidth = c1GridStructure.RecordSelectorWidth;
             }
 
             var rowHeight = _gridZoomBaseRowHeight;
             var recordSelectorWidth = _gridZoomBaseRecordSelectorWidth;
 
             //adjust row height
-            c1GridSchemaBrowser.RowHeight = (int)(rowHeight * pcnt) + 5;
             c1GridStructure.RowHeight = (int)(rowHeight * pcnt) + 5;
             c1Grid100RowsTop.RowHeight = (int)(rowHeight * pcnt) + 5;
             c1GridData.RowHeight = (int)(rowHeight * pcnt) + 5;
 
             //標題列的高度
-            c1GridSchemaBrowser.Splits[0].ColumnCaptionHeight = (int)(rowHeight * pcnt) + 5;
             c1GridStructure.Splits[0].ColumnCaptionHeight = (int)(rowHeight * pcnt) + 5;
             c1Grid100RowsTop.Splits[0].ColumnCaptionHeight = (int)(rowHeight * pcnt) * 2 + 3;
             c1GridData.Splits[0].ColumnCaptionHeight = (int)(rowHeight * pcnt) * 2 + 3;
 
             //adjust recordselector width
-            c1GridSchemaBrowser.RecordSelectorWidth = (int)(recordSelectorWidth * pcnt);
             c1GridStructure.RecordSelectorWidth = (int)(recordSelectorWidth * pcnt);
             c1Grid100RowsTop.RecordSelectorWidth = (int)(recordSelectorWidth * pcnt);
             c1GridData.RecordSelectorWidth = (int)(recordSelectorWidth * pcnt);
 
             //adjust font sizes.  Normal is the root style so changing its sizes adjust all other styles
-            c1GridSchemaBrowser.Styles["Normal"].Font = new Font(c1GridSchemaBrowser.Styles["Normal"].Font.FontFamily, fontSize * pcnt);
             c1GridStructure.Styles["Normal"].Font = new Font(c1GridStructure.Styles["Normal"].Font.FontFamily, fontSize * pcnt);
             c1Grid100RowsTop.Styles["Normal"].Font = new Font(c1Grid100RowsTop.Styles["Normal"].Font.FontFamily, fontSize * pcnt);
             c1GridData.Styles["Normal"].Font = new Font(c1GridData.Styles["Normal"].Font.FontFamily, fontSize * pcnt);

@@ -63,6 +63,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string ConnectTo(string connectionString)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var errorMessage = string.Empty;
 
             _f7DdlConnectionId = Guid.Empty;
@@ -88,8 +93,40 @@ namespace JasonQuery.Database.Providers.Readers
             return GetState() == ConnectionState.Open ? string.Empty : errorMessage;
         }
 
+        internal DatabaseTransactionExecutionResult ExecuteVerifiedTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return new DatabaseTransactionExecutionResult(DatabaseTransactionExecutionOutcome.Unverified, TransactionRecoveryState.BlockedMessage);
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+            var command = _command;
+
+            return DatabaseTransactionActionCoordinator.ExecuteManagedTransaction(actionKind, connection, transaction, () =>
+            {
+                if (ReferenceEquals(_transaction, transaction))
+                {
+                    //Detach the reader first, even if the provider rejects command cleanup.
+                    _transaction = null;
+
+                    if (ReferenceEquals(_conn, connection) && command != null && ReferenceEquals(_command, command)
+                        && ReferenceEquals(command.Transaction, transaction))
+                    {
+                        command.Transaction = null;
+                    }
+                }
+            });
+        }
+
         public string Commit()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             try
@@ -121,6 +158,11 @@ namespace JasonQuery.Database.Providers.Readers
 
         public string Rollback()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             var result = string.Empty;
 
             EnsureConnectionOpen();
@@ -357,8 +399,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -373,6 +413,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[3], out startRow);
                     int.TryParse(parts[4], out pageLength);
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new Devart.Data.Oracle.OracleScript(sql))
                 {
@@ -520,6 +562,12 @@ namespace JasonQuery.Database.Providers.Readers
             var rowsCount = 0;
             var dtData = new DataTable();
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return dtData;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -595,10 +643,159 @@ namespace JasonQuery.Database.Providers.Readers
             return dtData;
         }
 
+        //Browser-owned reads must not roll back the enclosing user transaction.
+        internal DataTable ExecuteBrowserQueryPaged100Rows(string sql, int startRow, int pageLength, out string errorMessage, out DataTable dtSchema)
+        {
+            errorMessage = string.Empty;
+            dtSchema = null;
+
+            DataTable result = null;
+            DataTable schema = null;
+
+            try
+            {
+                result = ExecuteBrowserReadWithSavepoint("jq_browser_", (connection, transaction) =>
+                {
+                    var data = new DataTable();
+
+                    using (var command = new PgSqlCommand())
+                    {
+                        command.CommandType = CommandType.Text;
+                        command.CommandText = sql;
+                        command.CommandTimeout = QueryTimeout;
+                        command.FetchSize = 1000;
+                        command.Connection = connection;
+                        command.Transaction = transaction;
+
+                        //Keep the existing two-phase KeyInfo / data page design in one savepoint scope.
+                        var schemaContext = new TraceLogContext { Category = "Database", RequestedRows = 0, Message = "Two-phase paged query" };
+
+                        using (TraceLogger.Time("Database", "ExecutePageReader.KeyInfo", schemaContext))
+                        using (var schemaReader = command.ExecutePageReader(CommandBehavior.KeyInfo, 0, 0))
+                        {
+                            schema = schemaReader.GetSchemaTable();
+                            schemaContext.ColumnCount = schema?.Rows.Count;
+                        }
+
+                        if (schema == null)
+                        {
+                            throw new InvalidOperationException("PostgreSQL Browser column metadata is unavailable.");
+                        }
+
+                        if (pageLength > 0)
+                        {
+                            var dataContext = new TraceLogContext { Category = "Database", RequestedRows = pageLength, Message = "Two-phase paged query" };
+
+                            using (TraceLogger.Time("Database", "ExecutePageReader.DataPage", dataContext))
+                            using (var dataReader = command.ExecutePageReader(CommandBehavior.Default, startRow, pageLength))
+                            {
+                                data.Load(dataReader);
+                                dataContext.ReturnedRows = data.Rows.Count;
+                                dataContext.ColumnCount = data.Columns.Count;
+                            }
+                        }
+                    }
+
+                    return data;
+                });
+
+                dtSchema = schema;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = DescribeBrowserReadFailure(ex);
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(JasonQueryRepository.DbMotherPid))
+                {
+                    var status = string.IsNullOrEmpty(errorMessage) ? "Complete" : "Error";
+
+                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), string.Empty, string.Empty, result?.Rows.Count ?? 0, status, errorMessage, sql, "JQ_SYSTEM");
+                }
+            }
+
+            return result;
+        }
+
+        private static string DescribeBrowserReadFailure(Exception ex)
+        {
+            var message = ex.Message;
+            var aggregate = ex as AggregateException;
+
+            if (aggregate != null)
+            {
+                foreach (var error in aggregate.Flatten().InnerExceptions)
+                {
+                    message += "\r\n" + error.Message;
+                }
+            }
+            else if (ex.InnerException != null)
+            {
+                message += "\r\n" + ex.InnerException.GetBaseException().Message;
+            }
+
+            return message;
+        }
+
+        private T ExecuteBrowserReadWithSavepoint<T>(string prefix, Func<PgSqlConnection, PgSqlTransaction, T> read)
+        {
+            //Do not manufacture a replacement transaction while a user transaction is pending.
+            if (AppConfigHelper.IsNotCommitYet && (_conn == null || _conn.State != ConnectionState.Open || _transaction == null))
+            {
+                throw new InvalidOperationException("The pending PostgreSQL transaction is unavailable. No Browser query was executed.");
+            }
+
+            if (!TryEnsureTransactionOpen(out var transactionError))
+            {
+                throw new InvalidOperationException("PostgreSQL Browser query was not executed because its transaction is unavailable: " + transactionError);
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+            var savepointName = prefix + Guid.NewGuid().ToString("N");
+
+            Action verify = () =>
+            {
+                if (connection == null || transaction == null || connection.State != ConnectionState.Open
+                    || !ReferenceEquals(_conn, connection) || !ReferenceEquals(_transaction, transaction)
+                    || !ReferenceEquals(transaction.Connection, connection))
+                {
+                    throw new InvalidOperationException("The PostgreSQL Browser transaction changed. No recovery on a replacement transaction is allowed.");
+                }
+            };
+
+            return PostgreSqlMetadataSavepointExecutor.Execute
+            (
+                () => { verify(); transaction.Save(savepointName); },
+                () => { verify(); return read(connection, transaction); },
+                () => { verify(); transaction.Rollback(savepointName); },
+                () => { verify(); transaction.Release(savepointName); }
+            );
+        }
+
+        internal DataTable ExecuteBrowserMetadataQueryToDataTable(string sql)
+        {
+            //Reuse the existing metadata implementation and its SQL History recording.
+            //In particular, never reopen a missing pending transaction.
+            if (AppConfigHelper.IsNotCommitYet && (_conn == null || _conn.State != ConnectionState.Open || _transaction == null))
+            {
+                throw new InvalidOperationException("The pending PostgreSQL transaction is unavailable. No Browser metadata query was executed.");
+            }
+
+            return ExecuteMetadataQueryToDataTable(sql);
+        }
+
         //sql example: "INSERT INTO Pictures (ID, PicName, Picture) VALUES (1, 'pict1', :Pictures)"
         public int UploadFileToBlobField(string sql, string fieldName, string fileName, out string errorMessage)
         {
             errorMessage = string.Empty;
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
 
             EnsureConnectionOpen();
 
@@ -646,8 +843,6 @@ namespace JasonQuery.Database.Providers.Readers
             var errorHint = string.Empty;
             var errorMessage = string.Empty;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -660,6 +855,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[1], out selectionStart);
                     sql = parts[2].TrimEnd(' ', ';', '\r', '\n');
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new Devart.Data.Oracle.OracleScript(sql))
                 {
@@ -840,8 +1037,6 @@ namespace JasonQuery.Database.Providers.Readers
             var hasPendingTransactionAfterExecute = false;
             var isTransactionClosedBySqlCommand = false;
 
-            EnsureConnectionOpen();
-
             try
             {
                 var temp = Convert.ToString(sqlQuery);
@@ -854,6 +1049,8 @@ namespace JasonQuery.Database.Providers.Readers
                     int.TryParse(parts[1], out selectionStart);
                     sql = parts[2].TrimEnd(' ', ';', '\r', '\n');
                 }
+
+                EnsureConnectionOpen();
 
                 using (var script = new Devart.Data.Oracle.OracleScript(sql))
                 {
@@ -1246,6 +1443,12 @@ namespace JasonQuery.Database.Providers.Readers
             savepointRestored = false;
             ddlDispatched = false;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             if (expectedConnectionId == Guid.Empty || CurrentOpenConnectionId != expectedConnectionId)
             {
                 errorMessage = "F7U2C3B_CONNECTION_CHANGED";
@@ -1412,6 +1615,12 @@ namespace JasonQuery.Database.Providers.Readers
 
             var affectedRows = 0;
 
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return 0;
+            }
+
             EnsureConnectionOpen();
 
             try
@@ -1469,12 +1678,22 @@ namespace JasonQuery.Database.Providers.Readers
         {
             transactionAction = string.Empty;
 
-            if (_conn == null || _conn.State != ConnectionState.Open)
+            if (TransactionRecoveryState.Current.IsRequired)
             {
-                throw new InvalidOperationException("The current database connection is not open.");
+                throw new InvalidOperationException(TransactionRecoveryState.BlockedMessage);
             }
 
             var action = EditorTransactionCommandPolicy.Classify(statementSql);
+
+            if (_conn == null || _conn.State != ConnectionState.Open)
+            {
+                if (action != EditorTransactionAction.None)
+                {
+                    TransactionRecoveryState.Current.Observe(DatabaseTransactionExecutionOutcome.TransactionUnavailable);
+                }
+
+                throw new InvalidOperationException("The current database connection is not open.");
+            }
 
             if (action == EditorTransactionAction.None && (string.Equals(statementType, "COMMIT", StringComparison.OrdinalIgnoreCase) || string.Equals(statementType, "ROLLBACK", StringComparison.OrdinalIgnoreCase)))
             {
@@ -1486,26 +1705,47 @@ namespace JasonQuery.Database.Providers.Readers
             {
                 var transaction = _transaction;
 
-                if (transaction == null)
+                if (transaction == null || !ReferenceEquals(transaction.Connection, _conn))
                 {
+                    TransactionRecoveryState.Current.Observe(DatabaseTransactionExecutionOutcome.TransactionUnavailable);
                     throw new InvalidOperationException("No active managed transaction to commit or roll back.");
                 }
 
-                if (action == EditorTransactionAction.Commit)
+                EditorTransactionCommandPolicy.ExecuteWithRecovery(statementSql, TransactionRecoveryState.Current, () =>
                 {
-                    transaction.Commit();
-                    transactionAction = "COMMIT";
-                }
+                    if (action == EditorTransactionAction.Commit)
+                    {
+                        transaction.Commit();
+                    }
+                    else
+                    {
+                        transaction.Rollback();
+                    }
 
-                if (action == EditorTransactionAction.Rollback)
-                {
-                    transaction.Rollback();
-                    transactionAction = "ROLLBACK";
-                }
+                    return 0;
+                });
 
+                transactionAction = action == EditorTransactionAction.Commit ? "COMMIT" : "ROLLBACK";
                 _transaction = null;
-                _command.Transaction = null;
-                transaction.Dispose();
+
+                //The provider returned normally; cleanup cannot change the confirmed action.
+                try
+                {
+                    _command.Transaction = null;
+                }
+                catch (Exception ex)
+                {
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("EditorTransactionDetachFailed", ex.ToString());
+                }
+
+                try
+                {
+                    transaction.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("EditorTransactionDisposeFailed", ex.ToString());
+                }
 
                 return 0;
             }
@@ -1813,6 +2053,11 @@ namespace JasonQuery.Database.Providers.Readers
         //F7-U3-C3: read the live PostgreSQL identifier limit on the already-verified physical connection/transaction. Never reconnect, commit, roll back, or dispatch DDL.
         internal string ValidateNewIdentifierLengthOnVerifiedConnection(Guid expectedConnectionId, string rawNewName)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return TransactionRecoveryState.BlockedMessage;
+            }
+
             const string unverified = "F7U3C_PG_IDENTIFIER_LIMIT_UNVERIFIED";
 
             var connection = _conn;
@@ -1874,7 +2119,19 @@ namespace JasonQuery.Database.Providers.Readers
                 throw new InvalidOperationException("PostgreSQL metadata query was not executed because its transaction is unavailable: " + transactionError);
             }
 
+            var metadataConnection = _conn;
             var metadataTransaction = _transaction;
+
+            Action verify = () =>
+            {
+                if (metadataConnection == null || metadataTransaction == null || metadataConnection.State != ConnectionState.Open
+                    || !ReferenceEquals(_conn, metadataConnection) || !ReferenceEquals(_transaction, metadataTransaction)
+                    || !ReferenceEquals(metadataTransaction.Connection, metadataConnection))
+                {
+                    throw new InvalidOperationException("The PostgreSQL metadata transaction changed.");
+                }
+            };
+
             var savepointName = "jq_metadata_" + Guid.NewGuid().ToString("N");
             var queryWatch = Stopwatch.StartNew();
 
@@ -1885,14 +2142,15 @@ namespace JasonQuery.Database.Providers.Readers
             {
                 result = PostgreSqlMetadataSavepointExecutor.Execute
                 (
-                    () => metadataTransaction.Save(savepointName),
+                    () => { verify(); metadataTransaction.Save(savepointName); },
                     () =>
                     {
+                        verify();
                         var data = new DataTable();
 
                         using (var metadataCommand = new PgSqlCommand())
                         {
-                            metadataCommand.Connection = _conn;
+                            metadataCommand.Connection = metadataConnection;
                             metadataCommand.Transaction = metadataTransaction;
                             metadataCommand.CommandText = sql;
                             metadataCommand.CommandType = CommandType.Text;
@@ -1907,8 +2165,8 @@ namespace JasonQuery.Database.Providers.Readers
 
                         return data;
                     },
-                    () => metadataTransaction.Rollback(savepointName),
-                    () => metadataTransaction.Release(savepointName)
+                    () => { verify(); metadataTransaction.Rollback(savepointName); },
+                    () => { verify(); metadataTransaction.Release(savepointName); }
                 );
 
                 return result;
@@ -2043,6 +2301,11 @@ namespace JasonQuery.Database.Providers.Readers
             if (errorPosition == -1)
             {
                 return;
+            }
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage += "\r\n\r\n" + DatabaseTransactionActionHelper.GetRecoveryRequiredMessage();
             }
 
             SqlExecuteErrorPayloadBuilder.Publish

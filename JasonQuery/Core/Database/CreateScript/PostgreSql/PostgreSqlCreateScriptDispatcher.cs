@@ -1,5 +1,7 @@
 ﻿using JasonQuery.Core.Data.DataRows;
-using JasonQuery.Core.Database.CreateScript.PostgreSql.Formatting;
+using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
+using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript.Index;
@@ -22,6 +24,12 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             var request = PostgreSqlCreateScriptRequest.Create(schemaNode, schemaType, schemaName, databaseName, dbVersion);
             var scripts = string.Empty;
+
+            if (!SchemaObjectTypeHelper.Is(request.SchemaType, SchemaObjectNames.Packages) &&
+                (string.IsNullOrEmpty(QuoteName(request.SchemaNode)) || string.IsNullOrEmpty(QuoteName(request.ObjectName))))
+            {
+                return string.Empty;
+            }
 
             switch (request.SchemaType)
             {
@@ -62,38 +70,49 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
                     }
             }
 
-            if (!SchemaObjectTypeHelper.Is(request.SchemaType, SchemaObjectNames.Tables) && !string.IsNullOrWhiteSpace(scripts))
-            {
-                scripts = PostgreSqlCreateScriptFormatterDispatcher.Format(request.SchemaNode, request.SchemaType, request.SchemaName, scripts);
-            }
-
+            //Catalog-generated SQL can contain significant whitespace and quoted tokens.
+            //Do not run the legacy text formatter over executable definitions.
             return scripts;
         }
 
         #region Tables
         private static string BuildTableScripts(PostgreSqlCreateScriptRequest request, Func<string, DataTable> executeQuery)
         {
-            var sql = PostgreSqlTableCreateScriptSqlBuilder.BuildTableDefinitionSql(request.SchemaNode, request.ObjectName);
-            var dtTableDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
+            var target = QuoteName(request.SchemaNode) + "." + QuoteName(request.ObjectName);
 
-            if (dtTableDefinitionInfo == null || dtTableDefinitionInfo.Rows.Count <= 0)
+            if (string.IsNullOrEmpty(PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(request.DatabaseName)))
             {
                 return string.Empty;
             }
 
-            var sqlScript = dtTableDefinitionInfo.Rows[0].GetSafeString("Sql");
-            var oid = dtTableDefinitionInfo.Rows[0].GetSafeString("oid");
+            var sql = PostgreSqlTableCreateScriptSqlBuilder.BuildTableDefinitionSql(request.SchemaNode, request.ObjectName);
+            var dtTableDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
+
+            if (dtTableDefinitionInfo == null || dtTableDefinitionInfo.Rows.Count != 1)
+            {
+                return string.Empty;
+            }
+
+            var sqlScript = GetRawText(dtTableDefinitionInfo.Rows[0], "Sql")?.TrimEnd('\r', '\n');
+            var oid = GetRawText(dtTableDefinitionInfo.Rows[0], "oid");
+            var constraintSql = PostgreSqlTableCreateScriptSqlBuilder.BuildTableConstraintSql(oid);
+
+            if (string.IsNullOrEmpty(sqlScript) || !sqlScript.EndsWith("#$@", StringComparison.Ordinal) || string.IsNullOrEmpty(constraintSql))
+            {
+                return string.Empty;
+            }
+
             var sbTableScripts = new StringBuilder();
 
-            sbTableScripts.AppendLine($"-- TABLE: {request.SchemaNode}.{request.ObjectName}");
-            sbTableScripts.AppendLine($"-- DROP TABLE IF EXISTS {request.SchemaNode}.{request.ObjectName};");
+            sbTableScripts.AppendLine($"-- TABLE: {target}");
+            sbTableScripts.AppendLine($"-- DROP TABLE IF EXISTS {target};");
             sbTableScripts.AppendLine();
-            sbTableScripts.AppendLine(sqlScript);
+            sbTableScripts.Append(sqlScript.Substring(0, sqlScript.Length - 3));
 
             #region Constraint
             var dtTableConstraintInfo = ExecuteQueryAndAppendLog
             (
-                PostgreSqlTableCreateScriptSqlBuilder.BuildTableConstraintSql(oid),
+                constraintSql,
                 executeQuery
             );
 
@@ -101,13 +120,18 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             foreach (DataRow dr in dtTableConstraintInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
             {
-                var constraintName = dr.GetSafeString("conname");
-                var info = dr.GetSafeString("info");
+                var constraintName = QuoteName(GetRawText(dr, "conname"));
+                var info = GetRawText(dr, "info");
 
-                tableScripts = tableScripts.Replace("#$@\r\n", $",\r\n    CONSTRAINT {constraintName} {info}#$@\r\n");
+                if (string.IsNullOrEmpty(constraintName) || string.IsNullOrWhiteSpace(info))
+                {
+                    return string.Empty;
+                }
+
+                tableScripts += $",\r\n    CONSTRAINT {constraintName} {info}";
             }
 
-            tableScripts = tableScripts.Replace("#$@", "\r\n);");
+            tableScripts += "\r\n);\r\n";
             #endregion
 
             #region Owner
@@ -120,8 +144,16 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
             if (dtTableOwnerInfo?.Rows.Count > 0)
             {
                 tableScripts += "\r\nALTER TABLE IF EXISTS ";
-                tableScripts += $"{request.SchemaNode}.{request.ObjectName}\r\n";
-                tableScripts += $"    OWNER to {dtTableOwnerInfo.Rows[0].GetSafeString("TableOwner")};";
+                tableScripts += $"{target}\r\n";
+
+                var owner = QuoteName(GetRawText(dtTableOwnerInfo.Rows[0], "TableOwner"));
+
+                if (dtTableOwnerInfo.Rows.Count != 1 || string.IsNullOrEmpty(owner))
+                {
+                    return string.Empty;
+                }
+
+                tableScripts += $"    OWNER to {owner};";
             }
             #endregion
 
@@ -138,7 +170,7 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
                 foreach (DataRow dr in dtTableGrantInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                 {
-                    tableScripts += $"{dr.GetSafeString("Grant_Info")}\r\n";
+                    tableScripts += $"{GetRawText(dr, "Grant_Info")}\r\n";
                 }
             }
             #endregion
@@ -152,12 +184,17 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             foreach (DataRow dr in dtTableNonUniqueIndexInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
             {
-                var indexName = dr.GetSafeString("IndexName");
-                var indexDefinition = dr.GetSafeString("IndexDefinition");
+                var indexName = QuoteName(GetRawText(dr, "IndexName"));
+                var indexDefinition = GetRawText(dr, "IndexDefinition");
+
+                if (string.IsNullOrEmpty(indexName) || string.IsNullOrWhiteSpace(indexDefinition))
+                {
+                    return string.Empty;
+                }
 
                 tableScripts += $"\r\n-- Index: {indexName}\r\n";
-                tableScripts += $"-- DROP INDEX IF EXISTS {request.SchemaNode}.{indexName};\r\n\r\n";
-                tableScripts += $"{indexDefinition}\r\n";
+                tableScripts += $"-- DROP INDEX IF EXISTS {QuoteName(request.SchemaNode)}.{indexName};\r\n\r\n";
+                tableScripts += $"{EnsureIndexStatementTerminator(indexDefinition)}\r\n";
             }
             #endregion
 
@@ -170,11 +207,21 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             if (dtTableCommentInfo?.Rows.Count > 0)
             {
-                var description = dtTableCommentInfo.Rows[0].GetSafeString("obj_description").Replace("'", "''");
+                var description = GetRawText(dtTableCommentInfo.Rows[0], "obj_description");
 
-                tableScripts += "\r\n-- TABLE COMMENT INFORMATION\r\n\r\n";
-                tableScripts += $"COMMENT ON TABLE {request.SchemaNode}.{request.ObjectName}\r\n";
-                tableScripts += $"    IS '{description}';\r\n";
+                if (description != null)
+                {
+                    var literal = PostgreSqlTableColumnInfoSqlBuilder.QuoteStringLiteral(description);
+
+                    if (string.IsNullOrEmpty(literal))
+                    {
+                        return string.Empty;
+                    }
+
+                    tableScripts += "\r\n-- TABLE COMMENT INFORMATION\r\n\r\n";
+                    tableScripts += $"COMMENT ON TABLE {target}\r\n";
+                    tableScripts += $"    IS {literal};\r\n";
+                }
             }
             #endregion
 
@@ -191,11 +238,16 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
                 foreach (DataRow dr in dtColumnCommentInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                 {
-                    var columnName = dr.GetSafeString("Column_Name");
-                    var description = dr.GetSafeString("Description").Replace("'", "''");
+                    var columnName = QuoteName(GetRawText(dr, "Column_Name"));
+                    var literal = PostgreSqlTableColumnInfoSqlBuilder.QuoteStringLiteral(GetRawText(dr, "Description"));
 
-                    tableScripts += $"COMMENT ON COLUMN {request.SchemaNode}.{request.ObjectName}.{columnName}\r\n";
-                    tableScripts += $"    IS '{description}';\r\n\r\n";
+                    if (string.IsNullOrEmpty(columnName) || string.IsNullOrEmpty(literal))
+                    {
+                        return string.Empty;
+                    }
+
+                    tableScripts += $"COMMENT ON COLUMN {target}.{columnName}\r\n";
+                    tableScripts += $"    IS {literal};\r\n\r\n";
                 }
             }
 
@@ -213,19 +265,30 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             foreach (DataRow dr in dtTableTriggerInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
             {
-                var triggerName = dr.GetSafeString("Trigger_Name");
+                var triggerName = QuoteName(GetRawText(dr, "Trigger_Name"));
+
+                if (string.IsNullOrEmpty(triggerName))
+                {
+                    return string.Empty;
+                }
+
                 var actionTiming = dr.GetSafeString("Action_Timing");
                 var eventManipulation = dr.GetSafeString("Event_Manipulation");
                 var actionOrientation = dr.GetSafeString("Action_Orientation");
-                var actionStatement = dr.GetSafeString("Action_Statement");
+                var actionStatement = GetRawText(dr, "Action_Statement");
+
+                if (string.IsNullOrWhiteSpace(actionStatement))
+                {
+                    return string.Empty;
+                }
 
                 sbTriggerScripts.AppendLine();
-                sbTriggerScripts.AppendLine($"-- TRIGGER:{triggerName} ON {request.SchemaNode}.{request.ObjectName}");
-                sbTriggerScripts.AppendLine($"-- DROP TRIGGER {triggerName} ON {request.SchemaNode}.{request.ObjectName}");
+                sbTriggerScripts.AppendLine($"-- TRIGGER:{triggerName} ON {target}");
+                sbTriggerScripts.AppendLine($"-- DROP TRIGGER {triggerName} ON {target}");
                 sbTriggerScripts.AppendLine();
                 sbTriggerScripts.AppendLine($"CREATE TRIGGER {triggerName}");
                 sbTriggerScripts.AppendLine($"  {actionTiming} {eventManipulation}");
-                sbTriggerScripts.AppendLine($"  ON {request.SchemaNode}.{request.ObjectName}");
+                sbTriggerScripts.AppendLine($"  ON {target}");
                 sbTriggerScripts.AppendLine($"  FOR EACH {actionOrientation}");
                 sbTriggerScripts.AppendLine($"  {actionStatement};");
             }
@@ -250,12 +313,17 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
                 executeQuery
             );
 
-            if (dtViewDefinitionInfo?.Rows.Count <= 0)
+            if (dtViewDefinitionInfo == null || dtViewDefinitionInfo.Rows.Count != 1)
             {
                 return string.Empty;
             }
 
             var scripts = GetFirstColumnText(dtViewDefinitionInfo.Rows[0]);
+
+            if (string.IsNullOrWhiteSpace(scripts))
+            {
+                return string.Empty;
+            }
 
             var dtViewOwnerInfo = ExecuteQueryAndAppendLog
             (
@@ -263,12 +331,17 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
                 executeQuery
             );
 
+            if (dtViewOwnerInfo?.Rows.Count > 1)
+            {
+                return string.Empty;
+            }
+
             if (dtViewOwnerInfo?.Rows.Count > 0)
             {
                 scripts += $"\r\n\r\n{GetFirstColumnText(dtViewOwnerInfo.Rows[0])}";
             }
 
-            return $"-- View: {request.SchemaNode}.{request.ObjectName}\r\n-- DROP VIEW {request.SchemaNode}.{request.ObjectName};\r\n\r\n{scripts}";
+            return $"-- View: {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}\r\n-- DROP VIEW {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)};\r\n\r\n{scripts}";
         }
         #endregion
 
@@ -277,7 +350,7 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
         {
             string sql;
 
-            if (string.IsNullOrWhiteSpace(request.RoutineArguments))
+            if (!request.HasRoutineSignature)
             {
                 sql = request.IsVersion11OrAbove
                       ? PostgreSqlRoutineCreateScriptSqlBuilder.BuildFunctionDefinitionSql_Post11(request.SchemaNode, request.ObjectName)
@@ -291,17 +364,15 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
             }
 
             var dtFunctionDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
-            var scripts = SelectRoutineDefinition(dtFunctionDefinitionInfo, request.RoutineNameLong);
+            var scripts = SelectRoutineDefinition(dtFunctionDefinitionInfo, request, out var functionSignature);
 
             if (string.IsNullOrWhiteSpace(scripts))
             {
                 return string.Empty;
             }
 
-            var functionSignature = ExtractRoutineSignature(scripts);
-
-            return $"-- Function: {request.SchemaNode}.{request.ObjectName}{functionSignature}\r\n" +
-                   $"-- DROP FUNCTION {request.SchemaNode}.{request.ObjectName}{functionSignature};\r\n\r\n{scripts}";
+            return $"-- Function: {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{functionSignature}\r\n" +
+                   $"-- DROP FUNCTION {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{functionSignature};\r\n\r\n{scripts}";
         }
         #endregion
 
@@ -315,7 +386,7 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             string sql;
 
-            if (string.IsNullOrWhiteSpace(request.RoutineArguments))
+            if (!request.HasRoutineSignature)
             {
                 sql = PostgreSqlRoutineCreateScriptSqlBuilder.BuildProcedureDefinitionSql_Post11(request.SchemaNode, request.ObjectName);
             }
@@ -325,17 +396,15 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
             }
 
             var dtProcedureDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
-            var scripts = SelectRoutineDefinition(dtProcedureDefinitionInfo, request.RoutineNameLong);
+            var scripts = SelectRoutineDefinition(dtProcedureDefinitionInfo, request, out var procedureSignature);
 
             if (string.IsNullOrWhiteSpace(scripts))
             {
                 return string.Empty;
             }
 
-            var procedureSignature = ExtractRoutineSignature(scripts);
-
-            return $"-- Procedure: {request.SchemaNode}.{request.ObjectName}{procedureSignature}\r\n" +
-                   $"-- DROP PROCEDURE {request.SchemaNode}.{request.ObjectName}{procedureSignature};\r\n\r\n{scripts}";
+            return $"-- Procedure: {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{procedureSignature}\r\n" +
+                   $"-- DROP PROCEDURE {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{procedureSignature};\r\n\r\n{scripts}";
         }
         #endregion
 
@@ -355,15 +424,20 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             var dtTriggerInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
 
-            if (dtTriggerInfo?.Rows.Count <= 0)
+            if (dtTriggerInfo == null || dtTriggerInfo.Rows.Count != 1 || GetRawText(dtTriggerInfo.Rows[0], "IdentityArguments") != string.Empty)
             {
                 return string.Empty;
             }
 
             var scripts = GetFirstColumnText(dtTriggerInfo.Rows[0]);
 
-            return $"-- Function: {request.SchemaNode}.{request.ObjectName}()\r\n" +
-                   $"-- DROP FUNCTION {request.SchemaNode}.{request.ObjectName}();\r\n\r\n{scripts}";
+            if (string.IsNullOrWhiteSpace(scripts))
+            {
+                return string.Empty;
+            }
+
+            return $"-- Function: {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}()\r\n" +
+                   $"-- DROP FUNCTION {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}();\r\n\r\n{scripts}";
         }
         #endregion
 
@@ -376,28 +450,36 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
                 executeQuery
             );
 
-            if (dtIndexInfo?.Rows.Count <= 0)
+            if (dtIndexInfo == null || dtIndexInfo.Rows.Count != 1)
             {
                 return string.Empty;
             }
 
             var dr = dtIndexInfo.Rows[0];
-            var indexName = dr.GetSafeString("IndexName");
-            var indexDefinition = dr.GetSafeString("IndexDefinition");
-            var indexOwner = dr.GetSafeString("IndexOwner");
+            var rawIndexName = GetRawText(dr, "IndexName");
+            var indexName = QuoteName(rawIndexName);
+            var indexDefinition = GetRawText(dr, "IndexDefinition");
+            var indexOwner = QuoteName(GetRawText(dr, "IndexOwner"));
+
+            if (!string.Equals(rawIndexName, request.ObjectName, StringComparison.Ordinal) ||
+                string.IsNullOrEmpty(indexName) || string.IsNullOrWhiteSpace(indexDefinition))
+            {
+                return string.Empty;
+            }
 
             var sbScripts = new StringBuilder();
 
-            sbScripts.AppendLine($"-- Index: {request.SchemaNode}.{indexName}");
-            sbScripts.AppendLine($"-- DROP INDEX IF EXISTS {request.SchemaNode}.{indexName};");
+            sbScripts.AppendLine($"-- Index: {QuoteName(request.SchemaNode)}.{indexName}");
+            sbScripts.AppendLine($"-- DROP INDEX IF EXISTS {QuoteName(request.SchemaNode)}.{indexName};");
             sbScripts.AppendLine();
-            sbScripts.AppendLine(indexDefinition);
+            sbScripts.AppendLine(EnsureIndexStatementTerminator(indexDefinition));
 
             if (!string.IsNullOrWhiteSpace(indexOwner))
             {
                 sbScripts.AppendLine();
-                sbScripts.AppendLine($"ALTER INDEX IF EXISTS {request.SchemaNode}.{indexName}");
-                sbScripts.Append($"    OWNER TO {indexOwner};");
+
+                //An index inherits its table's owner. Do not emit the obsolete ALTER INDEX OWNER command.
+                sbScripts.Append($"-- OWNER (inherited from table): {indexOwner}");
             }
 
             return sbScripts.ToString().TrimEnd('\r', '\n');
@@ -419,9 +501,18 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
         #endregion
 
         #region Helpers
+        //The caller has verified a non-empty catalog-generated Index definition.
+        //Inspect trailing whitespace without removing it from the original fragment.
+        private static string EnsureIndexStatementTerminator(string definition)
+        {
+            var end = definition.TrimEnd().Length;
+
+            return definition[end - 1] == ';' ? definition : definition.Insert(end, ";");
+        }
+
         private static DataTable ExecuteQueryAndAppendLog(string sql, Func<string, DataTable> executeQuery)
         {
-            return executeQuery(sql);
+            return string.IsNullOrWhiteSpace(sql) ? null : executeQuery(sql);
         }
 
         private static string GetFirstColumnText(DataRow dr)
@@ -433,41 +524,46 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
             var columnName = dr.Table.Columns[0].ColumnName;
 
-            return dr.GetSafeString(columnName);
+            return GetRawText(dr, columnName) ?? string.Empty;
         }
 
-        private static string SelectRoutineDefinition(DataTable dtRoutineInfo, string routineNameLong)
+        private static string QuoteName(string name)
         {
-            if (dtRoutineInfo?.Rows.Count <= 0)
+            return string.IsNullOrWhiteSpace(name) ? string.Empty : DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.PostgreSql, name);
+        }
+
+        private static string GetRawText(DataRow row, string name)
+        {
+            return row == null || !row.Table.Columns.Contains(name) || row.IsNull(name) ? null : Convert.ToString(row[name]);
+        }
+
+        private static string SelectRoutineDefinition(DataTable metadata, PostgreSqlCreateScriptRequest request, out string signature)
+        {
+            signature = string.Empty;
+
+            if (metadata == null || !metadata.Columns.Contains("IdentityArguments"))
             {
                 return string.Empty;
             }
 
-            if (dtRoutineInfo.Rows.Count == 1)
+            var matches = metadata.AsEnumerable().Where(row => !request.HasRoutineSignature || string.Equals(GetRawText(row, "IdentityArguments"), request.RoutineArguments, StringComparison.Ordinal)).ToArray();
+
+            if (matches.Length != 1)
             {
-                return GetFirstColumnText(dtRoutineInfo.Rows[0]);
+                return string.Empty;
             }
 
-            foreach (DataRow dr in dtRoutineInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
-            {
-                var tempDefinition = GetFirstColumnText(dr);
-                var matchedPos = tempDefinition.IndexOf(routineNameLong, StringComparison.Ordinal);
+            var arguments = GetRawText(matches[0], "IdentityArguments");
 
-                if (matchedPos >= 0)
-                {
-                    return tempDefinition;
-                }
+            //The DROP template is a single-line comment. Do not let a catalog name or signature break out of it.
+            if (arguments == null || arguments.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            {
+                return string.Empty;
             }
 
-            return GetFirstColumnText(dtRoutineInfo.Rows[0]);
-        }
+            signature = "(" + arguments + ")";
 
-        private static string ExtractRoutineSignature(string scripts)
-        {
-            var start = scripts.IndexOf('(');
-            var end = start >= 0 ? scripts.IndexOf(')', start + 1) : -1;
-
-            return start >= 0 && end > start ? scripts.Substring(start, end - start + 1) : "()";
+            return GetFirstColumnText(matches[0]);
         }
         #endregion
     }

@@ -588,47 +588,6 @@ namespace JasonQuery.UI.Forms
             return escaped.ToString();
         }
 
-        private void C1GridSqlNavigator_Filter(object sender, FilterEventArgs e)
-        {
-            try
-            {
-                ApplyGridFilter
-                (
-                    c1GridSqlNavigator,
-                    e.Condition,
-                    shouldClearGridHighlights: false,
-                    useColumnTag: true
-                );
-            }
-            catch (Exception ex)
-            {
-                ShowExceptionMessage(ex);
-            }
-        }
-
-        //SQL Navigator keeps its existing contract; this change is limited to Query Result grids.
-        private void ApplyGridFilter(C1TrueDBGrid grid, string condition, bool shouldClearGridHighlights, bool useColumnTag)
-        {
-            if (grid?.DataSource == null)
-            {
-                return;
-            }
-
-            var dataView = ((DataTable)grid.DataSource).DefaultView;
-
-            if (dataView.RowFilter == condition)
-            {
-                return;
-            }
-
-            if (shouldClearGridHighlights)
-            {
-                ClearGridHighlightsBeforeFilter();
-            }
-
-            dataView.RowFilter = BuildWildcardFilterCondition(grid, condition, useColumnTag, _splitsIndex);
-        }
-
         private void ClearGridHighlightsBeforeFilter()
         {
             if (TextHelper.GetSafeString(btnHighlightAllGrid.Tag) != "1")

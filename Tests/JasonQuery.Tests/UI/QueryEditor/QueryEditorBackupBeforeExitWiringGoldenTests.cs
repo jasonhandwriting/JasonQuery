@@ -78,8 +78,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var enabled = BlockBody(close, "if (AppConfigHelper.IsBackupFile)");
 
             Assert.IsFalse(Regex.IsMatch(enabled, @"\breturn\s+true\s*;"), "Enabled backup is a setting, not evidence of a successful final backup.");
-            Assert.IsTrue(Regex.IsMatch(enabled, @"\breturn\s+TryPersistDirtyEditorBackupsBeforeClose\s*\(\s*\)\s*;"), "Application exit must depend on the final backup result.");
-            Assert.IsTrue(close.Contains("return CloseTabBeforeCloseApplication();"), "Keep the existing close/save confirmation when backup is disabled.");
+            Assert.IsTrue(Regex.IsMatch(enabled, @"\breturn\s+TryPersistDirtyEditorBackupsBeforeClose\s*\(\s*\)\s*&&\s*!\s*TransactionRecoveryState\.Current\.IsRequired\s*;"), "Application exit must depend on the final backup result and no newly required Recovery.");
+            Assert.IsTrue(Regex.IsMatch(close, @"\breturn\s+CloseTabBeforeCloseApplication\s*\(\s*\)\s*&&\s*!\s*TransactionRecoveryState\.Current\.IsRequired\s*;"), "Keep the existing close/save confirmation when backup is disabled, and refuse exit if Recovery becomes required.");
         }
 
         [TestMethod]

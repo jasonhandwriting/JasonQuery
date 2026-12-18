@@ -76,21 +76,24 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod, TestCategory("F2D")]
-        public void D05_History_NoPasteIntoNonEditor()
+        public void D05_History_OffersExplicitCrossFormPaste()
         {
             var menu = Plan(LeftPanelTargetKind.OtherForm, Selection());
 
             Assert.IsTrue(menu.Length > 0);
-            Assert.IsFalse(menu.Any(x => SharedSchemaExplorerPastePolicy.IsPasteCommand(x)));
+
+            CollectionAssert.Contains(menu, SharedSchemaExplorerMenuCommand.PasteName);
+            CollectionAssert.Contains(menu, SharedSchemaExplorerMenuCommand.PasteSelectAll);
         }
 
         [TestMethod, TestCategory("F2D")]
-        public void D06_History_GenerateSqlWaitsForExplicitEditorReceiver()
+        public void D06_History_OffersGenerateSqlWithoutActiveEditor()
         {
             var menu = Plan(LeftPanelTargetKind.OtherForm, Selection());
 
             Assert.IsTrue(menu.Length > 0);
-            CollectionAssert.DoesNotContain(menu, SharedSchemaExplorerMenuCommand.GenerateSqlStatement);
+
+            CollectionAssert.Contains(menu, SharedSchemaExplorerMenuCommand.GenerateSqlStatement);
         }
 
         [TestMethod, TestCategory("F2D")]
@@ -128,15 +131,17 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod, TestCategory("F2D")]
-        public void D12_ExistingQueryAndBrowserMenuConventionsRemainDistinct()
+        public void D12_QueryAndBrowserTableMenuConventionsMatch()
         {
             var query = Plan(LeftPanelTargetKind.QueryForm, Selection());
             var browser = Plan(LeftPanelTargetKind.SchemaBrowserForm, Selection());
 
             CollectionAssert.Contains(query, SharedSchemaExplorerMenuCommand.ShowDdl);
-            CollectionAssert.DoesNotContain(browser, SharedSchemaExplorerMenuCommand.ShowDdl);
+            CollectionAssert.Contains(browser, SharedSchemaExplorerMenuCommand.ShowDdl);
             CollectionAssert.Contains(query, SharedSchemaExplorerMenuCommand.GenerateSqlStatement);
             CollectionAssert.Contains(browser, SharedSchemaExplorerMenuCommand.GenerateSqlStatement);
+
+            CollectionAssert.AreEqual(query, browser);
         }
     }
 }

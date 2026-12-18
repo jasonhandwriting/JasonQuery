@@ -12,12 +12,12 @@ using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
 using JasonQuery.Core.QueryEngine.Editor.Editing;
+using JasonQuery.Core.SchemaExplorer.Selection;
 using JasonQuery.Core.SystemInfo;
 using JasonQuery.Core.Text;
 using JasonQuery.Database.Internal.Repositories;
 using JasonQuery.UI.Helpers;
 using JasonQuery.UI.Services;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -80,6 +80,7 @@ namespace JasonQuery.UI.Forms
 
         //20250602 簡化資料庫判斷方式
         private DataSourceType _currentSourceType;
+        private bool _hasLogicalWorkspaceConnection;
         private bool IsOracle => _currentSourceType == DataSourceType.Oracle;
         private bool IsPostgreSql => _currentSourceType == DataSourceType.PostgreSql;
         private bool IsSqlServer => _currentSourceType == DataSourceType.SqlServer;
@@ -93,6 +94,8 @@ namespace JasonQuery.UI.Forms
             InitializeSharedLeftPanelHost();
             InitializeSharedTabList();
             InitializeSharedWorkspaceShortcuts();
+
+            Shown += (sender, e) => CompleteSharedSchemaExplorerStartup();
         }
 
         private void InitializePendingTransactionStatus()
@@ -125,6 +128,12 @@ namespace JasonQuery.UI.Forms
 
         private void SetPendingTransactionStatus(bool isPending)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                tmrPendingTransactionIdleCheck.Enabled = false;
+                return;
+            }
+
             var state = PendingTransactionReminderPolicy.SetPending
                         (
                             GetPendingTransactionReminderState(),
@@ -175,8 +184,6 @@ namespace JasonQuery.UI.Forms
             try
             {
                 lblPrompt4NewConnection.ForeColor = Color.FromArgb(192, 0, 0);
-
-                SystemEvents.SessionEnding += SystemEvents_SessionEnding;
 
                 var dbFilePath = Path.Combine(Application.StartupPath, "JasonQuery.db");
                 var wasDatabaseMissingAtStartup = !File.Exists(dbFilePath); //啟動時 JasonQuery.db 是否不存在；僅用於決定第一次主畫面的起始位置
@@ -1234,8 +1241,47 @@ namespace JasonQuery.UI.Forms
             MyGlobal.IsPendingTransactionWarning = GetBool("PendingTransactionIdleWarningEnabled", true);
         }
 
+        private void ApplyConnectionTitle()
+        {
+            var titleTemp = MyLibrary.ShowDatabaseName ? DatabaseSqlExecutor.DbConnectionTitle : DatabaseSqlExecutor.DbConnectionTitle.Replace($"({DatabaseSqlExecutor.DataSourceDisplayName}/MariaDB) ", string.Empty).Replace($"({DatabaseSqlExecutor.DataSourceDisplayName}) ", string.Empty);
+            var localVersion = !MyLibrary.ShowVersion ? string.Empty : $" {AppConfigHelper.LocalVersion}";
+
+            Text = $"{titleTemp} - {Tag}{localVersion}";
+        }
+
+        private void UpdateConnectionTitleAfterDatabaseSwitch()
+        {
+            if (!IsPostgreSql && !IsSqlServer && !IsMySql)
+            {
+                return;
+            }
+
+            var databaseName = DatabaseSqlExecutor.DatabaseName;
+
+            if (string.IsNullOrWhiteSpace(databaseName))
+            {
+                return;
+            }
+
+            var provider = DatabaseSqlExecutor.DataSourceDisplayName;
+            var connectionName = DatabaseSqlExecutor.DbConnectionName;
+            var user = DatabaseSqlExecutor.DbUser;
+            var server = DatabaseSqlExecutor.DbConnectionServer;
+            var endpoint = IsPostgreSql ? $"{server}:{DatabaseSqlExecutor.DbConnectionPort}" : server;
+
+            DatabaseSqlExecutor.DbConnectionTitle = $"({provider}) ({connectionName}) {databaseName} on {user}@{endpoint}";
+
+            ApplyConnectionTitle();
+        }
+
         private bool LoadConnectionForm()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
             string temp;
             var isConnectToDatabase = true;
 
@@ -1251,7 +1297,7 @@ namespace JasonQuery.UI.Forms
 
                 if (form.IsApplicationExitRequested)
                 {
-                    if (!_isFormLoadFinished || BeforeCloseApplication())
+                    if (!_isFormLoadFinished || TryPrepareApplicationClose())
                     {
                         Close();
                     }
@@ -1312,14 +1358,25 @@ namespace JasonQuery.UI.Forms
                 picArrow.Visible = true;
                 lblPrompt4NewConnection.Visible = true;
 
+                _hasLogicalWorkspaceConnection = false;
                 tabControl1.Visible = false;
                 splitContainerMainWorkspace.Visible = false;
+                RefreshSharedLeftPanelHostState();
             }
             else
             {
                 //20250413 提示訊息
                 pnlArrow.Visible = false;
 
+                //A successful connection starts a new logical workspace, even before MainForm is shown.
+                if (_hasLogicalWorkspaceConnection)
+                {
+                    _hasLogicalWorkspaceConnection = false;
+
+                    RefreshSharedLeftPanelHostState();
+                }
+
+                _hasLogicalWorkspaceConnection = true;
                 tabControl1.Visible = true;
                 splitContainerMainWorkspace.Visible = true;
 
@@ -1349,10 +1406,7 @@ namespace JasonQuery.UI.Forms
                     "mnuNewConnection", "mnuOpenConnection"
                 };
 
-                var titleTemp = MyLibrary.ShowDatabaseName ? DatabaseSqlExecutor.DbConnectionTitle : DatabaseSqlExecutor.DbConnectionTitle.Replace($"({DatabaseSqlExecutor.DataSourceDisplayName}/MariaDB) ", string.Empty).Replace($"({DatabaseSqlExecutor.DataSourceDisplayName}) ", string.Empty);
-                var localVersion = !MyLibrary.ShowVersion ? string.Empty : $" {AppConfigHelper.LocalVersion}";
-
-                Text = $"{titleTemp} - {Tag}{localVersion}";
+                ApplyConnectionTitle();
 
                 EnableCloseTabMenu(true);
 
@@ -1507,8 +1561,30 @@ namespace JasonQuery.UI.Forms
                 spDBVersion.Visible = !string.IsNullOrWhiteSpace(DatabaseSqlExecutor.DatabaseVersionDisplayText);
                 lblDBVersion.Text = DatabaseSqlExecutor.DatabaseVersionDisplayText;
 
-                //20201125 MainForm 在此處中斷連線 (少佔用一個連線數，也省去中斷連線時釋放的問題)
-                DisconnectDatabase(true);
+                //Database title belongs to the logical workspace, not each restored editor.
+                var showDatabase = _currentSourceType != DataSourceType.Oracle
+                                   && !string.IsNullOrWhiteSpace(DatabaseSqlExecutor.DatabaseName);
+
+                btnDatabase.Text = showDatabase ? DatabaseSqlExecutor.DatabaseName : string.Empty;
+                btnDatabase.Visible = showDatabase;
+                spDatabase.Visible = showDatabase;
+
+                try
+                {
+                    using (TraceLogger.Time("Initialize Shared Schema Explorer Metadata"))
+                    {
+                        InitializeSharedSchemaExplorerMetadata();
+                    }
+                }
+                finally
+                {
+                    //Release the physical connection after startup metadata work, not before it.
+                    //Never close a session with a pending transaction.
+                    if (!AppConfigHelper.IsNotCommitYet)
+                    {
+                        DisconnectDatabase(true);
+                    }
+                }
 
                 var isSpecifiedSqlFile = false; //是否有開啟選項裡面指定的 SQL 檔案
 
@@ -1629,6 +1705,11 @@ namespace JasonQuery.UI.Forms
                     {
                         break;
                     }
+            }
+
+            if (Visible)
+            {
+                CompleteSharedSchemaExplorerStartup();
             }
 
             Application.UseWaitCursor = false;
@@ -1888,34 +1969,6 @@ namespace JasonQuery.UI.Forms
                 #endregion
 
                 //Generate SQL 預設值
-                #region Generate SQL 預設值
-                switch (_currentSourceType)
-                {
-                    case DataSourceType.PostgreSql:
-                    case DataSourceType.MySql:
-                        {
-                            sbSql.Clear();
-                            sbSql.AppendLine("INSERT INTO SystemConfig");
-                            sbSql.AppendLine("       (DomainUser, MPID, AttributeKey, AttributeName, AttributeValue)");
-                            sbSql.Append($"VALUES ('{MyGlobal.DomainUser}', {JasonQueryRepository.DbMotherPid}, 'GenerateSQLConfig', 'ConvertCase', 'UpperKeywords')");
-
-                            sql = sbSql.ToString();
-                            JasonQueryRepository.ExecNonQuery(sql);
-                            break;
-                        }
-                    default: //Oracle
-                        {
-                            sbSql.Clear();
-                            sbSql.AppendLine("INSERT INTO SystemConfig");
-                            sbSql.AppendLine("       (DomainUser, MPID, AttributeKey, AttributeName, AttributeValue)");
-                            sbSql.Append($"VALUES ('{MyGlobal.DomainUser}', {JasonQueryRepository.DbMotherPid}, 'GenerateSQLConfig', 'ConvertCase', 'UpperAll')");
-
-                            sql = sbSql.ToString();
-                            JasonQueryRepository.ExecNonQuery(sql);
-                            break;
-                        }
-                }
-
                 sbSql.Clear();
                 sbSql.AppendLine("INSERT INTO SystemConfig");
                 sbSql.AppendLine("       (DomainUser, MPID, AttributeKey, AttributeName, AttributeValue)");
@@ -1923,10 +1976,6 @@ namespace JasonQuery.UI.Forms
 
                 sql = sbSql.ToString();
                 JasonQueryRepository.ExecNonQuery(sql);
-
-                //20230915 初始值改為「將架構瀏覽器設為預設頁籤」，避免初次使用的使用者找不到在哪設定！
-                JasonQueryRepository.UpdateSetting("EditorConfig", "DefaultTabSchemaBrowser", "1");
-                #endregion
 
                 //重新再 Select 一次
                 sbSql.Clear();
@@ -2093,11 +2142,6 @@ namespace JasonQuery.UI.Forms
                 //MyLibrary.EntireBlankRowAsEmptyRow = GetBool("EditorConfig", "EntireBlankRowAsEmptyRow4SelectBlock", false);
                 MyLibrary.EntireBlankRowAsEmptyRow = true; //20250211 改為固定值 true (不勾選有 bug，暫時不花時間修復)
                 MyLibrary.HighlightSelection = GetBool("EditorConfig", "HighlightSelection", true);
-                MyGlobal.IsDefaultTabSchemaBrowser = GetBool("EditorConfig", "DefaultTabSchemaBrowser", true);
-
-                //F7-U4C-A2: Preserve database column ordinal order across all four providers.
-                MyGlobal.IsSortByColumnName = false; //20261122 改為固定值 false (以 JasonQuery 的定位，應忠實呈現欄位在資料庫中的定義順序)
-
                 MyGlobal.IsAutoListMembers = GetBool("EditorConfig", "AutoListMembers", true);
                 MyGlobal.ShouldSavePoint = IsPostgreSql && GetBool("EditorConfig", "SavePoint", true);
                 AppConfigHelper.IsAfterPasteFocusOnQueryEditor = GetBool("EditorConfig", "AfterPasteFocusOnQueryEditor", true);
@@ -2257,7 +2301,6 @@ namespace JasonQuery.UI.Forms
             void LoadGenerateSqlConfig()
             {
                 //載入 Generate SQL 預設值
-                MyLibrary.GenerateSqlConvertCase = GetStringValue("GenerateSQLConfig", "ConvertCase");
                 MyLibrary.GenerateSqlNumbers = GetInt("GenerateSQLConfig", "Numbers", 5);
             }
 
@@ -2437,19 +2480,58 @@ namespace JasonQuery.UI.Forms
             MyLibrary.KeywordsOperatorKeywords = operatorKeywords;
         }
 
+        //A Windows close query is not an interactive application exit.
+        //Inspect existing state only; do not process queued notifications or perform DB work.
+        private bool CanAcceptWindowsSessionEnding()
+        {
+            if (!_isFormLoadFinished || _isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress
+                || IsDisposed || Disposing || InvokeRequired || _sharedSchemaPreviewBinding
+                || AppConfigHelper.IsNotCommitYet || TransactionRecoveryState.Current.IsRequired
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp) || !string.IsNullOrEmpty(MyGlobal.GlobalTemp2)
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp3) || !string.IsNullOrEmpty(MyGlobal.InfoFromMDIForm))
+            {
+                return false;
+            }
+
+            foreach (TabPage page in tabControl1.TabPages)
+            {
+                if (page.Control is QueryForm query && (query.IsEditorDirty || !query.CanProcessDatabaseSwitch))
+                {
+                    return false;
+                }
+
+                if (page.Control is SchemaBrowserForm browser && !browser.CanProcessDatabaseSwitch)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.WindowsShutDown && !CanAcceptWindowsSessionEnding())
+            {
+                e.Cancel = true;
+            }
+        }
+
+        private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
         {
             DisposeSharedAutoReplace();
             DisposeSharedSqlNavigator();
             DisposeSharedTabList();
             DisposeSharedLeftPanelHost();
 
-            SystemEvents.SessionEnding -= SystemEvents_SessionEnding;
             MessageBoxManager.Unregister();
-        }
 
-        private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
-        {
+            //Skip nonessential local DB writes after Windows has confirmed session ending.
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                return;
+            }
+
             //記錄位置
             if (Location.X > 0)
             {
@@ -2788,11 +2870,31 @@ namespace JasonQuery.UI.Forms
 
         private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "")
         {
+            CreateNewTabCore(functionName, tabTitle, optional, optional2, optional3, null);
+        }
+
+        private TabPage CreateNewTabCore(string functionName, string tabTitle, string optional, string optional2, string optional3, SchemaExplorerSelectionInfo initialSchemaSelection)
+        {
+            Control controlToAdd = null;
+            TabPage tabPage = null;
+            var previousPage = tabControl1.SelectedTab;
+            var previousSchemaBrowser = _schemaBrowserForm;
+            var previousSchemaBrowserKey = MyGlobal.FormSchemaBrowserKey;
+
             try
             {
-                Control controlToAdd = null;
+                var now = DateTime.Now;
+                var accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
 
-                var accessibleDescription = $"{DateTime.Now:yyyyMMddHHmmssfff}";
+                //Keep the established timestamp identity format; a second Browser may open in the same millisecond.
+                if (functionName == MyGlobal.SchemaBrowserTabName)
+                {
+                    while (tabControl1.TabPages.Cast<TabPage>().Any(page => string.Equals(page.AccessibleDescription, accessibleDescription, StringComparison.Ordinal)))
+                    {
+                        now = now.AddMilliseconds(1);
+                        accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
+                    }
+                }
 
                 //20240301 記錄備份的訊息
                 var accessibleName = $"{MyGlobal.DomainUser.Replace("\\", "@")}{MyGlobal.Separator00A1}{JasonQueryRepository.DbMotherPid}{MyGlobal.Separator00A1}{accessibleDescription}";
@@ -2808,6 +2910,7 @@ namespace JasonQuery.UI.Forms
                             _queryForm = new QueryForm
                             {
                                 MdiParent = this,
+                                DatabaseSwitchHost = this,
                                 SharedAutoReplaceMapProvider = GetSharedAutoReplaceMap,
                                 AccessibleDefaultActionDescription = string.Empty
                             };
@@ -2877,17 +2980,18 @@ namespace JasonQuery.UI.Forms
                         {
                             if (functionName == MyGlobal.SchemaBrowserTabName)
                             {
-                                _schemaBrowserForm = new SchemaBrowserForm
-                                {
-                                    MdiParent = this,
-                                    Tag = tabTitle,
-                                    AccessibleDescription = accessibleDescription,
-                                    AccessibleDefaultActionDescription = optional
-                                };
+                                var browser = new SchemaBrowserForm();
 
+                                controlToAdd = browser;
+                                browser.InitialSchemaBrowserSelection = initialSchemaSelection;
+                                browser.Tag = tabTitle;
+                                browser.AccessibleDescription = accessibleDescription;
+                                browser.AccessibleDefaultActionDescription = optional;
+                                browser.ValueUpdated += ValueUpdated;
+                                browser.MdiParent = this;
+
+                                _schemaBrowserForm = browser;
                                 MyGlobal.FormSchemaBrowserKey = accessibleDescription;
-                                _schemaBrowserForm.ValueUpdated += ValueUpdated;
-                                controlToAdd = _schemaBrowserForm;
                             }
                             else if (functionName == MyGlobal.SqlHistoryTabName)
                             {
@@ -2951,7 +3055,7 @@ namespace JasonQuery.UI.Forms
                         }
                 }
 
-                var tabPage = new TabPage(tabTitle, controlToAdd, null, 0)
+                tabPage = new TabPage(tabTitle, controlToAdd, null, 0)
                 {
                     Selected = true,
                     AccessibleDescription = accessibleDescription,
@@ -2982,6 +3086,19 @@ namespace JasonQuery.UI.Forms
 
                 tabControl1.TabPages.Add(tabPage);
 
+                //Only a successfully initialized targeted Browser may be reported as opened.
+                if (initialSchemaSelection != null && controlToAdd is SchemaBrowserForm targetedBrowser)
+                {
+                    tabPage.Selected = true;
+
+                    if (!targetedBrowser.IsInitialSchemaBrowserSelectionReady)
+                    {
+                        throw new InvalidOperationException("Schema Browser initialization did not establish the requested object.");
+                    }
+
+                    targetedBrowser.InitialSchemaBrowserSelection = null;
+                }
+
                 RefreshSharedSqlNavigator();
 
                 tsMainMenuToolBar.Visible = false;
@@ -2992,12 +3109,44 @@ namespace JasonQuery.UI.Forms
                 {
                     UpdateTabList();
                 }
+
+                return tabPage;
             }
             catch (Exception ex)
             {
+                //Do not dispose or repurpose an existing Browser on a failed targeted open.
+                if (initialSchemaSelection != null && controlToAdd is SchemaBrowserForm failedBrowser)
+                {
+                    try
+                    {
+                        if (tabPage != null && ContainsTabPage(tabPage) && ReferenceEquals(tabPage.Control, failedBrowser))
+                        {
+                            RemoveClosedTabPage(tabPage);
+                        }
+
+                        if (!failedBrowser.IsDisposed)
+                        {
+                            failedBrowser.Dispose();
+                        }
+
+                        if (previousPage != null && ContainsTabPage(previousPage))
+                        {
+                            previousPage.Selected = true;
+                        }
+
+                        UpdateTabList();
+                    }
+                    finally
+                    {
+                        _schemaBrowserForm = previousSchemaBrowser;
+                        MyGlobal.FormSchemaBrowserKey = previousSchemaBrowserKey;
+                    }
+                }
+
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return null;
             }
         }
 
@@ -3612,17 +3761,31 @@ namespace JasonQuery.UI.Forms
 
         private void tmrTimeAndKeyStatus_Tick(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                mnuNewConnection.Enabled = false;
+                mnuOpenConnection.Enabled = false;
+                mnuCloseConnection.Enabled = false;
+                mnuSwitchDatabase.Enabled = false;
+                tmrPendingTransactionIdleCheck.Enabled = false;
+            }
+
             var sTemp = string.Empty;
 
             if (MyGlobal.GlobalTemp3.StartsWith("SQLServerSwitchDatabaseByUsing`", StringComparison.Ordinal)) //透過 USE 指令切換資料庫
             {
-                var sDatabase = MyGlobal.GlobalTemp3.Replace("SQLServerSwitchDatabaseByUsing`", string.Empty);
+                var database = MyGlobal.GlobalTemp3.Substring("SQLServerSwitchDatabaseByUsing`".Length);
 
                 MyGlobal.GlobalTemp3 = string.Empty;
 
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 try
                 {
-                    LoadSqlServerDatabase(sDatabase);
+                    LoadSqlServerDatabase(database);
                 }
                 catch (Exception ex)
                 {
@@ -3640,6 +3803,11 @@ namespace JasonQuery.UI.Forms
 
                 MyGlobal.GlobalTemp3 = string.Empty;
 
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 try
                 {
                     LoadMySqlDatabase(sDatabase);
@@ -3654,67 +3822,11 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            if (MyGlobal.GlobalExecuteCommitRollback.StartsWith("ExecuteCommitRollback`", StringComparison.Ordinal)) //SchemaBrowser 傳過來的訊息
-            {
-                var sb = new StringBuilder();
-
-                MyGlobal.GlobalExecuteCommitRollback = string.Empty;
-
-                for (var i = 0; i < tabControl1.TabPages.Count; i++)
-                {
-                    var tabPage = tabControl1.TabPages[i];
-                    var tabAccessibleDescription = tabPage.AccessibleDescription;
-
-                    if (tabPage.Control is QueryForm)
-                    {
-                        sb.Append(tabAccessibleDescription).Append(";");
-                    }
-
-                    //20231004 Schema Brower 允許多開/編輯，如果是 'Schema Browser' 也要處理
-                    if (tabPage.Control is SchemaBrowserForm)
-                    {
-                        sb.Append(tabAccessibleDescription).Append(";");
-                    }
-                }
-
-                MyGlobal.InfoFromMDIForm = $"ExecuteCommitCommitRollback`{sb}";
-                return;
-            }
-
-            if (MyGlobal.GlobalTemp5.StartsWith("UpdateCommitRollbackButton`", StringComparison.Ordinal)) //20231004 透過獨立開啟的 SchemaBrowser 傳過來的訊息
-            {
-                var sb = new StringBuilder();
-
-                MyGlobal.GlobalTemp5 = string.Empty;
-
-                for (var i = 0; i < tabControl1.TabPages.Count; i++)
-                {
-                    var tabPage = tabControl1.TabPages[i];
-                    var tabAccessibleDescription = tabPage.AccessibleDescription;
-
-                    if (tabPage.Control is QueryForm)
-                    {
-                        sb.Append(tabAccessibleDescription).Append(";");
-                    }
-
-                    //20231004 如果是 'Schema Browser' 也要處理
-                    if (tabPage.Control is SchemaBrowserForm)
-                    {
-                        sb.Append(tabAccessibleDescription).Append(";");
-                    }
-                }
-
-                MyGlobal.InfoFromMDIForm = $"UpdateCommitRollbackButton`{sb}";
-                return;
-            }
-
-            if (MyGlobal.GlobalTemp5.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal)) //20250204 更新 QueryForm 的 Schema Info
+            if (MyGlobal.GlobalTemp5.StartsWith("UpdateSchemaInformation`", StringComparison.Ordinal)) //更新 QueryForm 的 Schema Info
             {
                 var sb2 = new StringBuilder();
-                var sb3 = new StringBuilder();
 
                 MyGlobal.GlobalTemp5 = string.Empty;
-                MyGlobal.GlobalTemp6 = string.Empty;
 
                 for (var i = 0; i < tabControl1.TabPages.Count; i++)
                 {
@@ -3725,22 +3837,9 @@ namespace JasonQuery.UI.Forms
                     {
                         sb2.Append(tabAccessibleDescription).Append(";");
                     }
-
-                    if (tabPage.Control is SchemaBrowserForm)
-                    {
-                        sb3.Append(tabAccessibleDescription).Append(";");
-                    }
                 }
 
-                //先更新 SchemaBrowserForm (透過 MyGlobal.sGlobalTemp4 變數的值，避免無限迴圈
-                if (!string.IsNullOrEmpty(MyGlobal.GlobalTemp4))
-                {
-                    MyGlobal.GlobalTemp4 = string.Empty;
-                    MyGlobal.GlobalTemp6 = sb3.Length == 0 ? string.Empty : $"UpdateSchemaBrowserInformation`{sb3}"; //針對 SchemaBrowserForm
-                }
-
-                //再更新 QueryForm
-                MyGlobal.GlobalTemp5 = $"UpdateSchemaInformation`{sb2}"; //針對 QueryForm
+                MyGlobal.GlobalTemp5 = sb2.Length == 0 ? string.Empty : $"UpdateSchemaInformation`{sb2}";
             }
             else if (MyGlobal.GlobalTemp.StartsWith("PasteFromSchemaBrowser`", StringComparison.Ordinal)) //是否為 Schema Browser 要貼上 SQL
             {
@@ -3837,6 +3936,24 @@ namespace JasonQuery.UI.Forms
                    && reloadedSchema.Columns.Contains("SchemaName");
         }
 
+        private void ResetSchemaBrowsersAfterDatabaseSwitch(string previousDatabase, string currentDatabase)
+        {
+            if (string.Equals(previousDatabase, currentDatabase, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var browsers = tabControl1.TabPages.Cast<TabPage>().Select(page => page.Control).OfType<SchemaBrowserForm>().ToArray();
+
+            foreach (var browser in browsers)
+            {
+                if (!browser.IsDisposed && !browser.Disposing)
+                {
+                    browser.ResetForDatabaseSwitch();
+                }
+            }
+        }
+
         private void BeginSharedSchemaDatabaseSwitch(DataSourceType provider)
         {
             if (provider != _currentSourceType || provider == DataSourceType.None || provider == DataSourceType.Oracle)
@@ -3908,12 +4025,32 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        //Apply already-published metadata directly; do not queue it in GlobalTemp5.
+        private void ApplyPublishedSharedSchemaMetadataToOtherQueryForms(string sourceTabId)
+        {
+            var queries = tabControl1.TabPages.Cast<TabPage>()
+                                              .Where(tab => tab.AccessibleDescription != sourceTabId)
+                                              .Select(tab => tab.Control)
+                                              .OfType<QueryForm>()
+                                              .ToArray();
+
+            foreach (var query in queries)
+            {
+                query.ApplyPublishedSharedSchemaMetadata();
+            }
+        }
+
         private void ValueUpdated(object sender, ValueUpdatedEventArgs e)
         {
             var newValue = e.NewValue;
 
             if (newValue.StartsWith("SQLServerSwitchOKDatabaseByUseCommand`", StringComparison.Ordinal)) //20220818 使用者透過 USE 指令 切換資料庫，清空其他頁籤的訊息、並更新 Editor's SchemaBrowser 資訊
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 var info = newValue.Replace("SQLServerSwitchOKDatabaseByUseCommand`", string.Empty);
 
                 CompleteSharedSchemaDatabaseSwitch(DataSourceType.SqlServer);
@@ -3934,10 +4071,16 @@ namespace JasonQuery.UI.Forms
                 }
 
                 MyGlobal.GlobalTemp4 = $"SQLServerSwitchOKDatabaseFromMainForm{MyGlobal.Separator}{temp}"; //清空其他頁籤的訊息
-                MyGlobal.GlobalTemp5 = $"ReloadSchemaInfo`{temp.Replace("`", ";")}"; //更新 Editor's SchemaBrowser 資訊
+
+                ApplyPublishedSharedSchemaMetadataToOtherQueryForms(info);
             }
             else if (newValue.StartsWith("MySQLSwitchOKDatabaseByUseCommand`", StringComparison.Ordinal)) //20220818 使用者透過 USE 指令 切換資料庫，清空其他頁籤的訊息、並更新 Editor's SchemaBrowser 資訊
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 var info = newValue.Replace("MySQLSwitchOKDatabaseByUseCommand`", string.Empty);
 
                 CompleteSharedSchemaDatabaseSwitch(DataSourceType.MySql);
@@ -3958,7 +4101,8 @@ namespace JasonQuery.UI.Forms
                 }
 
                 MyGlobal.GlobalTemp4 = $"MySQLSwitchOKDatabaseFromMainForm{MyGlobal.Separator}{temp}"; //清空其他頁籤的訊息
-                MyGlobal.GlobalTemp5 = $"ReloadSchemaInfo`{temp.Replace("`", ";")}"; //更新 Editor's SchemaBrowser 資訊
+
+                ApplyPublishedSharedSchemaMetadataToOtherQueryForms(info);
             }
             else if (newValue.StartsWith("P`", StringComparison.OrdinalIgnoreCase)) //查詢完畢，從子表單傳過來的訊息
             {
@@ -4060,6 +4204,11 @@ namespace JasonQuery.UI.Forms
             }
             else if (newValue.StartsWith("UpdateDatabaseInfo`", StringComparison.Ordinal)) //更新 Database 資訊
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 var info = newValue.Substring(19);
 
                 if (string.IsNullOrEmpty(info))
@@ -4067,10 +4216,15 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                var previousDatabase = btnDatabase.Text;
+
                 btnDatabase.Visible = true;
                 btnDatabase.Text = info;
                 spDatabase.Visible = true;
                 DatabaseSqlExecutor.DatabaseName = info;
+
+                ResetSchemaBrowsersAfterDatabaseSwitch(previousDatabase, info);
+                UpdateConnectionTitleAfterDatabaseSwitch();
 
                 //A direct USE reports the target before its metadata load completes.
                 BeginSharedSchemaDatabaseSwitch(_currentSourceType);
@@ -4112,8 +4266,24 @@ namespace JasonQuery.UI.Forms
                 //F2-C2: Reader acknowledged a completed structural DDL script.
                 MarkF7EditorStructuralDdl();
             }
+            else if (string.Equals(newValue, "TransactionRecoveryRequired`", StringComparison.Ordinal))
+            {
+                //Recovery is not transaction completion. Keep Pending and invalidate old Browser write targets only.
+                foreach (TabPage tabPage in tabControl1.TabPages)
+                {
+                    if (tabPage.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing)
+                    {
+                        browser.InvalidateBrowserWriteTargetForTransactionRecovery();
+                    }
+                }
+            }
             else if (newValue.StartsWith("ExecuteCommitRollback`", StringComparison.Ordinal)) //執行 Commit / Rollback 指令：設定按鈕狀態
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 SetPendingTransactionStatus(false);
                 BroadcastCommitRollbackButtonState(false);
 
@@ -4123,18 +4293,39 @@ namespace JasonQuery.UI.Forms
             }
             else if (newValue.StartsWith("UpdateCommitRollbackButton`", StringComparison.Ordinal)) //執行 nonquery 指令：更新按鈕狀態
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 SetPendingTransactionStatus(true);
                 BroadcastCommitRollbackButtonState(true);
             }
             else if (newValue.StartsWith("DisconnectAfterQueryOnly`", StringComparison.Ordinal)) //單純執行 query 指令，且不需要等待 Commit / Rollback：中斷連線
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 if (!AppConfigHelper.IsNotCommitYet)
                 {
-                    DisconnectDatabase();
+                    //A query-only completion must not invalidate a live SQL Server Browser Grid receipt.
+                    var hasBrowserReceipt = _currentSourceType == DataSourceType.SqlServer && tabControl1.TabPages.Cast<TabPage>().Any(page => page.Control is SchemaBrowserForm browser && browser.HasCurrentSqlServerBrowserDataReceipt);
+
+                    if (!hasBrowserReceipt)
+                    {
+                        DisconnectDatabase();
+                    }
                 }
             }
             else if (newValue.StartsWith("DisconnectAfterExecuteError`", StringComparison.Ordinal)) //執行指令有錯誤：中斷連線
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    return;
+                }
+
                 var sbInfo = new StringBuilder();
 
                 for (var i = 0; i < tabControl1.TabPages.Count; i++)
@@ -4375,79 +4566,6 @@ namespace JasonQuery.UI.Forms
                 }
 
                 TryBindSharedSchemaExplorerAfterLegacyReload();
-            }
-            else if (newValue.StartsWith("UpdateSchemaBrowserInformation`", StringComparison.Ordinal)) //20241013
-            {
-                var sbInfo = new StringBuilder();
-                var temp = newValue.Replace("UpdateSchemaBrowserInformation`", string.Empty); //忽略呼叫方
-
-                MyGlobal.GlobalTemp5 = string.Empty;
-
-                for (var i = 0; i < tabControl1.TabPages.Count; i++)
-                {
-                    var tabPage = tabControl1.TabPages[i];
-                    var tabAccessibleDescription = tabPage.AccessibleDescription;
-
-                    //忽略呼叫方
-                    if (tabPage.Control is SchemaBrowserForm && temp != tabAccessibleDescription)
-                    {
-                        sbInfo.Append($"{tabAccessibleDescription};");
-                    }
-                }
-
-                var info = sbInfo.ToString();
-
-                if (!string.IsNullOrWhiteSpace(info))
-                {
-                    MyGlobal.InfoFromMDIForm = $"UpdateSchemaBrowserInformation`{info}";
-                }
-                else
-                {
-                    MyGlobal.InfoFromMDIForm = string.Empty;
-                }
-            }
-            else if (newValue.StartsWith("UpdateSchemaBrowserInformationRefreshClick`", StringComparison.Ordinal)) //20241011 按下 Refresh 更新 SchemaBrowser 資訊
-            {
-                var sbInfo = new StringBuilder();
-                var temp = newValue.Replace("UpdateSchemaBrowserInformationRefreshClick`", string.Empty); //忽略呼叫方
-
-                MyGlobal.GlobalTemp5 = string.Empty;
-
-                for (var i = 0; i < tabControl1.TabPages.Count; i++)
-                {
-                    var tabPage = tabControl1.TabPages[i];
-                    var tabAccessibleDescription = tabPage.AccessibleDescription;
-
-                    //忽略呼叫方
-                    if (tabPage.Control is SchemaBrowserForm && temp != tabAccessibleDescription)
-                    {
-                        sbInfo.Append($"{tabAccessibleDescription};");
-                    }
-                }
-
-                var info = sbInfo.ToString();
-
-                if (!string.IsNullOrWhiteSpace(info))
-                {
-                    MyGlobal.InfoFromMDIForm = $"UpdateSchemaBrowserInformationRefreshClick`{info}";
-                }
-                else
-                {
-                    MyGlobal.InfoFromMDIForm = string.Empty;
-                }
-            }
-            else if (newValue.StartsWith("DoubleClickToSwitchTab`", StringComparison.Ordinal)) //20241208 切換至指定的頁籤
-            {
-                var accessibleDescription = newValue.Replace("DoubleClickToSwitchTab`", string.Empty);
-
-                foreach (TabPage theTab in tabControl1.TabPages)
-                {
-                    if (theTab.AccessibleDescription == accessibleDescription)
-                    {
-                        theTab.Selected = true;
-                        break;
-                    }
-                }
             }
         }
 
@@ -4858,6 +4976,9 @@ namespace JasonQuery.UI.Forms
         {
             using (var form = new GenerateSqlForm())
             {
+                var (formWidth, formHeight) = UIHelper.GetFormWidthHeightSettings(MyGlobal.DomainUser, "GenerateSqlFormWidth", "GenerateSqlFormHeight", defaultWidth: form.ClientSize.Width, defaultHeight: form.ClientSize.Height);
+
+                form.ClientSize = new Size(formWidth - 16, formHeight - 38);
                 form.ShowDialog();
             }
         }
@@ -4912,20 +5033,6 @@ namespace JasonQuery.UI.Forms
             //form.Refresh();
         }
 
-        private void SystemEvents_SessionEnding(object sender, SessionEndingEventArgs e)
-        {
-            //if (e.Reason == SessionEndReasons.SystemShutdown) //重新開機
-            //if (e.Reason == SessionEndReasons.Logoff) //登出或關機
-
-            using (TraceLogger.Time("BeforeCloseApplication - SystemEvents_SessionEnding"))
-            {
-                if (BeforeCloseApplication())
-                {
-                    Close();
-                }
-            }
-        }
-
         protected override void WndProc(ref Message m)
         {
             const int WM_SYSCOMMAND = 0x0112;
@@ -4935,7 +5042,7 @@ namespace JasonQuery.UI.Forms
             {
                 using (TraceLogger.Time("BeforeCloseApplication - WndProc"))
                 {
-                    if (!BeforeCloseApplication())
+                    if (!TryPrepareApplicationClose())
                     {
                         return;
                     }
@@ -4943,6 +5050,28 @@ namespace JasonQuery.UI.Forms
             }
 
             base.WndProc(ref m);
+        }
+
+        //Only the outer close attempt consumes a deferred F7 refresh request.
+        private bool TryPrepareApplicationClose()
+        {
+            if (_isClosingApplication)
+            {
+                return false;
+            }
+
+            //An exception is not an explicit cancellation that authorizes metadata work.
+            var canClose = true;
+
+            try
+            {
+                canClose = BeforeCloseApplication();
+                return canClose;
+            }
+            finally
+            {
+                CompleteDeferredF7RefreshAfterApplicationClose(canClose);
+            }
         }
 
         private bool BeforeCloseApplication()
@@ -4978,7 +5107,22 @@ namespace JasonQuery.UI.Forms
 
                 if (string.IsNullOrEmpty(MyGlobal.GlobalTemp) || MyGlobal.GlobalTemp == "CloseQueryFormAndCheckCommit`") //沒有開啟 Editor，所以不需要 Commit
                 {
-                    MyGlobal.CommitRollbackCheck = 0;
+                    if (TransactionRecoveryState.Current.IsRequired)
+                    {
+                        if (!TransactionRecoveryState.Current.TryConfirmClose(() =>
+                            MessageBox.Show(this, DatabaseTransactionActionHelper.GetRecoveryCloseConsentMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
+                        {
+                            MyGlobal.GlobalTemp = string.Empty;
+                            return false;
+                        }
+
+                        MyGlobal.CommitRollbackCheck = QueryForm.RecoveryCloseApproved;
+                    }
+                    else
+                    {
+                        MyGlobal.CommitRollbackCheck = 0;
+                    }
+
                     MyGlobal.GlobalTemp = string.Empty; //沒有開啟 Editor
                 }
 
@@ -4992,6 +5136,8 @@ namespace JasonQuery.UI.Forms
                     //使用者取消，不用關閉了
                     return false; //這裡要用 return，否則程式還是會被整個關閉
                 }
+
+                var recoveryCloseApproved = MyGlobal.CommitRollbackCheck == QueryForm.RecoveryCloseApproved;
 
                 //20240823 此處設定由 -1 改為 0，方便關閉 Schema Brower 時，判斷是否由 Main Form 關閉的
                 MyGlobal.CommitRollbackCheck = 0; //Mark the application-close phase for SchemaBrowser.
@@ -5045,20 +5191,102 @@ namespace JasonQuery.UI.Forms
                 }
                 #endregion
 
+                //Recovery consent is not permission to bypass local-edit, backup or Save As checks.
+                if (recoveryCloseApproved)
+                {
+                    var canClose = AppConfigHelper.IsBackupFile ? TryPersistDirtyEditorBackupsBeforeClose() : CloseTabBeforeCloseApplication();
+
+                    if (canClose)
+                    {
+                        ReleaseRecoveryConnectionBeforeExit();
+                    }
+
+                    return canClose;
+                }
+
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+
                 //Backup-enabled exit requires successful persistence of every dirty editor.
                 if (AppConfigHelper.IsBackupFile)
                 {
-                    return TryPersistDirtyEditorBackupsBeforeClose();
+                    return TryPersistDirtyEditorBackupsBeforeClose() && !TransactionRecoveryState.Current.IsRequired;
                 }
 
                 //20250903 使用者沒有啟用備份，此處用函數判斷是否需要存檔並繼續「關閉」JasonQuery
-                return CloseTabBeforeCloseApplication();
+                return CloseTabBeforeCloseApplication() && !TransactionRecoveryState.Current.IsRequired;
             }
             finally
             {
                 //A cancelled Save As, declined SchemaBrowser close or exception must not leak the previous decision.
                 MyGlobal.CommitRollbackCheck = -1;
                 _isClosingApplication = false;
+            }
+        }
+
+        private void ReleaseRecoveryConnectionBeforeExit()
+        {
+            //Called only after explicit Recovery consent and successful existing close checks.
+            //Normal provider resource cleanup is not evidence of transaction completion.
+            var disconnected = false;
+            var diagnostic = string.Empty;
+
+            try
+            {
+                switch (_currentSourceType)
+                {
+                    case DataSourceType.Oracle:
+                        {
+                            disconnected = MyGlobal.OracleReader?.Disconnect() ?? false;
+                            break;
+                        }
+                    case DataSourceType.PostgreSql:
+                        {
+                            disconnected = MyGlobal.PostgreSqlReader?.Disconnect() ?? false;
+                            break;
+                        }
+                    case DataSourceType.SqlServer:
+                        {
+                            disconnected = MyGlobal.SqlServerReader?.Disconnect() ?? false;
+                            break;
+                        }
+                    case DataSourceType.MySql:
+                        {
+                            disconnected = MyGlobal.MySqlReader?.Disconnect() ?? false;
+                            break;
+                        }
+                }
+            }
+            catch (Exception ex)
+            {
+                diagnostic = ex.ToString();
+            }
+
+            if (TraceLogger.IsEnabled)
+            {
+                DatabaseTransactionActionHelper.LogRecoveryDiagnostic("RecoveryExitCleanup", $"Provider={_currentSourceType}; Disconnected={disconnected}; Diagnostic={diagnostic}");
+            }
+
+            if (!disconnected)
+            {
+                var warning = DatabaseTransactionActionHelper.GetRecoveryCleanupFailedMessage();
+
+                try
+                {
+                    //Keep an Error history record even when optional Runtime Logs are disabled.
+                    var historyMessage = string.IsNullOrEmpty(diagnostic) ? warning : warning + "\r\n" + diagnostic;
+
+                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), string.Empty, string.Empty, 0, "Error", historyMessage, string.Empty, string.Empty);
+                }
+                catch (Exception ex)
+                {
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("RecoveryExitHistoryFailed", ex.ToString());
+                }
+
+                MessageBox.Show(this, warning, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
@@ -5111,7 +5339,7 @@ namespace JasonQuery.UI.Forms
 
         private void mnuExit_Click(object sender, EventArgs e)
         {
-            if (BeforeCloseApplication())
+            if (TryPrepareApplicationClose())
             {
                 Close();
             }
@@ -5374,6 +5602,12 @@ namespace JasonQuery.UI.Forms
 
         private void tmrPendingTransactionIdleCheck_Tick(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                tmrPendingTransactionIdleCheck.Enabled = false;
+                return;
+            }
+
             var decision = PendingTransactionReminderPolicy.Evaluate
                            (
                                GetPendingTransactionReminderState(),
@@ -5413,7 +5647,7 @@ namespace JasonQuery.UI.Forms
             }
             finally
             {
-                if (AppConfigHelper.IsNotCommitYet)
+                if (!TransactionRecoveryState.Current.IsRequired && AppConfigHelper.IsNotCommitYet)
                 {
                     var state = PendingTransactionReminderPolicy.ScheduleNextWarning
                                 (
@@ -5434,6 +5668,12 @@ namespace JasonQuery.UI.Forms
 
         private void mnuCloseConnection_Click(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             var descriptions = tabControl1.TabPages.Cast<TabPage>().Where(tab => tab.Control is QueryForm).Select(tab => tab.AccessibleDescription);
             var temp = $"AutoDisconnect`{string.Join(";", descriptions)};";
 
@@ -5449,6 +5689,11 @@ namespace JasonQuery.UI.Forms
 
         private void DisconnectDatabase(bool started = false)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return;
+            }
+
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:
@@ -5494,6 +5739,12 @@ namespace JasonQuery.UI.Forms
 
         private void mnuOpenConnection_Click(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             string result;
 
             switch (_currentSourceType)
@@ -5658,6 +5909,104 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        internal bool OwnsDatabaseSwitchEditor(QueryForm query)
+        {
+            if (query == null || !ReferenceEquals(query.DatabaseSwitchHost, this) || IsDisposed || Disposing || InvokeRequired)
+            {
+                return false;
+            }
+
+            return !string.IsNullOrWhiteSpace(query.AccessibleDescription)
+                   && tabControl1.TabPages.Cast<TabPage>().Any(page => ReferenceEquals(page.Control, query)
+                   && string.Equals(page.AccessibleDescription, query.AccessibleDescription, StringComparison.Ordinal));
+        }
+
+        private bool HasPendingBrowserTransactionCompletionNotification()
+        {
+            const string command = "ExecuteCommitRollback`";
+            var message = MyGlobal.InfoFromMDIForm;
+
+            if (string.IsNullOrEmpty(message) || !message.StartsWith(command, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var pages = tabControl1.TabPages.Cast<TabPage>()
+                                            .Where(page => ShouldBroadcastCommitRollbackButtonState(page) && !page.Control.IsDisposed && !page.Control.Disposing)
+                                            .ToArray();
+
+            var live = new HashSet<string>(pages.Select(page => page.AccessibleDescription), StringComparer.Ordinal);
+            var recipients = message.Substring(command.Length).Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+            var remaining = recipients.Where(live.Contains).ToArray();
+
+            //An already-closed recipient must not strand the remaining live recipients.
+            //Do not remove any live recipient or change other notification kinds.
+            if (remaining.Length != recipients.Length || remaining.Length == 0)
+            {
+                MyGlobal.InfoFromMDIForm = remaining.Length == 0 ? string.Empty : command + string.Join(";", remaining) + ";";
+            }
+
+            var browserIds = new HashSet<string>(pages.Where(page => page.Control is SchemaBrowserForm)
+                                                      .Select(page => page.AccessibleDescription), StringComparer.Ordinal);
+
+            return remaining.Any(browserIds.Contains);
+        }
+
+        internal bool CanProcessDatabaseSwitchRequest()
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return false;
+            }
+
+            if (AppConfigHelper.IsNotCommitYet || _isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress
+                || IsDisposed || Disposing || InvokeRequired || _sharedSchemaPreviewBinding
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp)
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp2)
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp3))
+            {
+                return false;
+            }
+
+            if (HasPendingBrowserTransactionCompletionNotification())
+            {
+                return false;
+            }
+
+            var pages = tabControl1.TabPages.Cast<TabPage>().ToArray();
+            var editors = pages.Where(page => page.Control is QueryForm).ToArray();
+
+            return editors.Length > 0
+                   && editors.All(page => page.Control is QueryForm query
+                                          && ReferenceEquals(query.DatabaseSwitchHost, this)
+                                          && query.CanProcessEditorTabClose
+                                          && query.CanProcessDatabaseSwitch
+                                          && !string.IsNullOrWhiteSpace(query.AccessibleDescription)
+                                          && string.Equals(page.AccessibleDescription, query.AccessibleDescription, StringComparison.Ordinal))
+                   && pages.All(page => !(page.Control is SchemaBrowserForm browser) || browser.CanProcessDatabaseSwitch);
+        }
+
+        private bool TryConfirmPendingTransactionBeforeDatabaseSwitch()
+        {
+            if (AppConfigHelper.IsNotCommitYet)
+            {
+                var message = LocalizationHelper.GetLanguageString(EditorDatabaseSwitchPolicy.PendingMessage, "form", "QueryForm", "msg", "DatabaseSwitchPendingTransaction", "Text");
+
+                MessageBox.Show(this, message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            if (!CanProcessDatabaseSwitchRequest())
+            {
+                var notReadyMessage = LocalizationHelper.GetLanguageString("The database cannot be switched at this time.\r\n\r\nPlease make sure the current operations have finished and try again.", "form", "MainForm", "msg", "DatabaseSwitchNotReady", "Text");
+
+                MessageBox.Show(this, notReadyMessage, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
+            return true;
+        }
+
         private void SwitchDatabase_PostgreSql(object sender, EventArgs e)
         {
             if (!(sender is ToolStripMenuItem mnuItem))
@@ -5670,68 +6019,38 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            Application.UseWaitCursor = true;
-            MyGlobal.CommitRollbackCheck = -1;
+            var tag = TextHelper.GetSafeString(mnuItem.Tag);
+            var originalScope = DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope();
 
-            var sbCloseQueryFormAndCheckCommit = new StringBuilder();
+            if (!TryConfirmPendingTransactionBeforeDatabaseSwitch())
+            {
+                return;
+            }
+
+            Application.UseWaitCursor = true;
+
             var sbTabsInfo = new StringBuilder();
 
-            sbCloseQueryFormAndCheckCommit.Append("CloseQueryFormAndCheckCommit`");
             sbTabsInfo.Append("ReloadSchemaInfo`"); //重新載入 Schema Info
 
             try
             {
-                //判斷是否需要 Commit，由使用者決定
                 foreach (TabPage theTab in tabControl1.TabPages)
                 {
-                    var tabAccessibleDescription = theTab.AccessibleDescription;
-
                     if (!(theTab.Control is QueryForm))
                     {
                         continue;
                     }
 
-                    sbCloseQueryFormAndCheckCommit.Append(tabAccessibleDescription).Append(";");
-                    sbTabsInfo.Append(tabAccessibleDescription).Append(";");
+                    sbTabsInfo.Append(theTab.AccessibleDescription).Append(";");
                 }
 
-                MyGlobal.GlobalTemp = sbCloseQueryFormAndCheckCommit.ToString();
-
-                if (string.IsNullOrEmpty(MyGlobal.GlobalTemp) || MyGlobal.GlobalTemp == "CloseQueryFormAndCheckCommit`") //沒有開啟 Editor，所以不需要 Commit
-                {
-                    MyGlobal.CommitRollbackCheck = 0;
-                }
-
-                while (MyGlobal.CommitRollbackCheck == -1 && !string.IsNullOrEmpty(MyGlobal.GlobalTemp))
-                {
-                    Application.DoEvents();
-                }
-
-                if (MyGlobal.CommitRollbackCheck == 2)
-                {
-                    MyGlobal.CommitRollbackCheck = -1; //恢復成初始值
-
-                    //使用者取消，不用關閉了
-                    return; //這裡要用 return，否則程式還是會被整個關閉
-                }
-
-                var tag = TextHelper.GetSafeString(mnuItem.Tag);
-
-                MyGlobal.CommitRollbackCheck = -1; //恢復成初始值，因為後續使用者可能「取消存檔」而「不關閉程式」
-
-                //Only show progress after the transaction Commit/Rollback decision is finished.
+                //Only show progress after the strict database switch gate has passed.
                 using (var form = new MessageForm())
                 {
                     form.Caption = LocalizationHelper.GetLanguageString("Please wait...", "Global", "Global", "msg", "PleaseWait", "Text");
 
-                    if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1)
-                    {
-                        form.Info = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
-                    }
-                    else
-                    {
-                        form.Info = LocalizationHelper.GetLanguageString("Getting schema information...", "Global", "Global", "msg", "GetSchemaInfo", "Text");
-                    }
+                    form.Info = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
 
                     form.IsNeedToMovePosition = true;
                     form.StartPosition = FormStartPosition.CenterScreen;
@@ -5739,21 +6058,48 @@ namespace JasonQuery.UI.Forms
                     form.Show(this);
                     form.Refresh();
 
-                    DatabaseSqlExecutor.DatabaseName = tag;
-
-                    BeginSharedSchemaDatabaseSwitch(DataSourceType.PostgreSql);
-
-                    var database = TextHelper.GetStringBetween2(DatabaseSqlExecutor.DbConnectionString, ";Database=", ";", true);
-
-                    DatabaseSqlExecutor.DbConnectionString = DatabaseSqlExecutor.DbConnectionString.Replace($";Database={database};", $";Database={tag};");
-                    btnDatabase.Text = tag;
-
-                    var connectError = ConnectToDatabase(); //切換資料庫後，重新連線
-
-                    if (!string.IsNullOrEmpty(connectError))
+                    //Recheck after showing the progress form; it can process UI messages.
+                    if (AppConfigHelper.IsNotCommitYet || !CanProcessDatabaseSwitchRequest()
+                        || DatabaseSqlExecutor.CurrentDataSource != DataSourceType.PostgreSql
+                        || !originalScope.Equals(DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope()))
                     {
+                        return;
+                    }
+
+                    var builder = new System.Data.Common.DbConnectionStringBuilder
+                    {
+                        ConnectionString = DatabaseSqlExecutor.DbConnectionString
+                    };
+
+                    builder["Database"] = tag;
+
+                    //Only replace an idle connection. Never publish the requested name before a verified open.
+                    var reader = MyGlobal.PostgreSqlReader;
+
+                    if (reader == null || !reader.Disconnect())
+                    {
+                        throw new InvalidOperationException("PostgreSQL database switch could not close the idle connection.");
+                    }
+
+                    var connectError = reader.ConnectTo(builder.ConnectionString);
+
+                    if (!string.IsNullOrEmpty(connectError) || reader.CurrentOpenConnectionId == Guid.Empty
+                        || !string.Equals(reader.CurrentOpenDatabaseName, tag, StringComparison.Ordinal))
+                    {
+                        reader.Disconnect();
                         throw new InvalidOperationException("PostgreSQL database switch connection failed: " + connectError);
                     }
+
+                    var previousDatabase = btnDatabase.Text;
+
+                    DatabaseSqlExecutor.DbConnectionString = builder.ConnectionString;
+                    DatabaseSqlExecutor.DatabaseName = tag;
+                    btnDatabase.Text = tag;
+
+                    ResetSchemaBrowsersAfterDatabaseSwitch(previousDatabase, tag);
+                    BeginSharedSchemaDatabaseSwitch(DataSourceType.PostgreSql);
+
+                    UpdateConnectionTitleAfterDatabaseSwitch();
 
                     LoadPostgreSqlDatabase(); //切換資料庫後，重新產生功能表資訊
 
@@ -5804,11 +6150,11 @@ namespace JasonQuery.UI.Forms
             {
                 var dbName = _dtDatabase.Rows[i].GetSafeString("name");
 
-                mnuSwitchDatabase.DropDownItems.Add(dbName);
+                mnuSwitchDatabase.DropDownItems.Add(dbName.Replace("&", "&&"));
                 mnuSwitchDatabase.DropDownItems[i].Tag = dbName;
-                mnuSwitchDatabase.DropDownItems[i].Enabled = !string.Equals(dbName, database, StringComparison.CurrentCultureIgnoreCase);
+                mnuSwitchDatabase.DropDownItems[i].Enabled = !string.Equals(dbName, database, StringComparison.Ordinal);
 
-                if (string.Equals(dbName, DatabaseSqlExecutor.DatabaseName, StringComparison.CurrentCultureIgnoreCase)) //使用 USE 指令切換
+                if (string.Equals(dbName, DatabaseSqlExecutor.DatabaseName, StringComparison.Ordinal)) //使用 USE 指令切換
                 {
                     //20220825 指定 icon
                     mnuSwitchDatabase.DropDownItems[i].Image = IconManager.GetImage(MyGlobal.IconLibrary, "SQL Server 0 16x16.ico");
@@ -5826,9 +6172,16 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            var tag = TextHelper.GetSafeString(mnuItem.Tag);
+            var tag = mnuItem.Tag as string;
 
             if (string.IsNullOrEmpty(tag))
+            {
+                return;
+            }
+
+            var originalScope = DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope();
+
+            if (!TryConfirmPendingTransactionBeforeDatabaseSwitch())
             {
                 return;
             }
@@ -5851,8 +6204,6 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                targetPage.Selected = true;
-
                 if (!ContainsTabPage(targetPage) || !ReferenceEquals(targetPage.Control, query)
                     || query.IsDisposed || query.Disposing
                     || !string.Equals(targetPage.AccessibleDescription, query.AccessibleDescription, StringComparison.Ordinal))
@@ -5860,25 +6211,19 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                if (AppConfigHelper.IsNotCommitYet || !CanProcessDatabaseSwitchRequest()
+                    || DatabaseSqlExecutor.CurrentDataSource != DataSourceType.SqlServer
+                    || !originalScope.Equals(DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope()))
+                {
+                    return;
+                }
+
                 var accessibleDescription = query.AccessibleDescription;
 
-                var temp = string.Join("`", tabControl1.TabPages.Cast<TabPage>()
-                                                                .Where
-                                                                (
-                                                                    tab => tab.Control is QueryForm && tab.AccessibleDescription != accessibleDescription
-                                                                )
-                                                                .Select
-                                                                (
-                                                                    tab => tab.AccessibleDescription)
-                                                                ) + "`";
+                MyGlobal.GlobalTemp = $"SQLServerSwitchDatabaseFromMainForm{MyGlobal.Separator}{accessibleDescription};{tag}";
 
-                MyGlobal.GlobalTemp = $"SQLServerSwitchDatabaseFromMainForm{MyGlobal.Separator}{accessibleDescription};{tag};{temp}";
-
-                DatabaseSqlExecutor.DatabaseName = tag;
+                //Keep the current database identity until the Reader confirms USE.
                 BeginSharedSchemaDatabaseSwitch(DataSourceType.SqlServer);
-                btnDatabase.Text = tag;
-
-                LoadSqlServerDatabase(); //切換資料庫後，重新產生功能表資訊
             }
             catch (Exception ex)
             {
@@ -5940,6 +6285,13 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            var originalScope = DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope();
+
+            if (!TryConfirmPendingTransactionBeforeDatabaseSwitch())
+            {
+                return;
+            }
+
             var targetPage = tabControl1.SelectedTab;
 
             if (!(targetPage?.Control is QueryForm))
@@ -5958,11 +6310,16 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                targetPage.Selected = true;
-
                 if (!ContainsTabPage(targetPage) || !ReferenceEquals(targetPage.Control, query)
                     || query.IsDisposed || query.Disposing
                     || !string.Equals(targetPage.AccessibleDescription, query.AccessibleDescription, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                if (AppConfigHelper.IsNotCommitYet || !CanProcessDatabaseSwitchRequest()
+                    || DatabaseSqlExecutor.CurrentDataSource != DataSourceType.MySql
+                    || !originalScope.Equals(DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope()))
                 {
                     return;
                 }
@@ -5981,11 +6338,8 @@ namespace JasonQuery.UI.Forms
 
                 MyGlobal.GlobalTemp = $"MySQLSwitchDatabaseFromMainForm{MyGlobal.Separator}{accessibleDescription};{tag};{temp}";
 
-                DatabaseSqlExecutor.DatabaseName = tag;
+                //Keep the current database identity until the Reader confirms USE.
                 BeginSharedSchemaDatabaseSwitch(DataSourceType.MySql);
-                btnDatabase.Text = tag;
-
-                LoadMySqlDatabase(); //切換資料庫後，重新產生功能表資訊
             }
             catch (Exception ex)
             {
@@ -6137,37 +6491,21 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        //20241207 更新 Tab List
         private void UpdateTabList()
         {
-            var sb = new StringBuilder();
-
-            sb.Append("TabList`");
-
             MyGlobal.dtTabList = new DataTable();
             MyGlobal.dtTabList.Columns.Add("Tab");
             MyGlobal.dtTabList.Columns.Add("AccessibleDescription");
 
             foreach (TabPage theTab in tabControl1.TabPages)
             {
-                var tabTitle = theTab.Title;
-                var tabAccessibleDescription = theTab.AccessibleDescription;
-
-                if (theTab.Control is QueryForm)
-                {
-                    sb.Append(tabAccessibleDescription).Append("`");
-                }
-
                 var row = MyGlobal.dtTabList.NewRow();
 
-                row["Tab"] = tabTitle;
-                row["AccessibleDescription"] = tabAccessibleDescription;
+                row["Tab"] = theTab.Title;
+                row["AccessibleDescription"] = theTab.AccessibleDescription;
                 MyGlobal.dtTabList.Rows.Add(row);
             }
 
-            MyGlobal.GlobalTemp6 = sb.ToString();
-
-            //F8-B: Refresh MainForm's independent read-only Tab List snapshot.
             RefreshSharedTabList();
         }
 

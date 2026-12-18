@@ -25,7 +25,19 @@ namespace JasonQuery.UI.Forms
             var finalDeleteSql = string.Empty;
             var finalUpdateSql = string.Empty;
             var isUpperCase = MyLibrary.SqlFormatterConvertCaseForKeywordsCase == 1;
-            var tableName = BuildSqlServerTableName();
+
+            editorSqlPreview.ReadOnly = false;
+            editorSqlPreview.Text = string.Empty;
+            editorSqlPreview.ReadOnly = true;
+
+            if (!TryResolveSqlServerBrowserQualifiedName(_currentSchemaBrowserSelection, out var tableName, out _, out var connectionId)
+                || !IsSqlServerBrowserLoadedEditTarget(tableName, connectionId))
+            {
+                Cursor = Cursors.Default;
+                MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return string.Empty;
+            }
+
             var dt = c1GridData.GetDataTableSourceOrNull();
 
             if (dt == null || dt.Rows.Count == 0)
@@ -77,13 +89,6 @@ namespace JasonQuery.UI.Forms
             string QuoteSqlServerIdentifier(string identifier)
             {
                 return DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.SqlServer, identifier);
-            }
-
-            string BuildSqlServerTableName()
-            {
-                var schemaName = !string.IsNullOrWhiteSpace(SchemaNode) ? SchemaNode : SchemaDbo;
-
-                return DmlPreviewSqlBuilder.BuildTableName(DataSourceType.SqlServer, schemaName, _selectedTableName);
             }
 
             bool IsNewOrCloneOperation(string operationMode)

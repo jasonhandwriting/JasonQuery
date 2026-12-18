@@ -311,7 +311,6 @@ namespace JasonQuery.UI.Forms
             lblDomainUser.Text = MyGlobal.DomainUser;
             cboDataSource.Enabled = true;
             chkSavePasswords.Checked = true; //20230915 新建立的連線，預設值改為 true
-            chkShowColumnInfo.Checked = true; //20230915 新建立的連線，預設值改為 true
             chkDarkMode.Checked = false; //20230915 新建立的連線，一律是一般模式
             txtSupportInfo.Text = string.Empty;
             btnDelete.Enabled = false;

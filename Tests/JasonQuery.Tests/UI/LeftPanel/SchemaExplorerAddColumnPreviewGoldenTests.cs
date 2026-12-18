@@ -1,4 +1,5 @@
 ﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using JasonQuery.UI.LeftPanel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -123,6 +124,134 @@ namespace JasonQuery.Tests.UI.LeftPanel
 
             Assert.IsNotNull(property, "The new F7 must explicitly request OfflineSqlPreviewOnly.");
             return (bool)property.GetValue(target, null);
+        }
+
+        [TestMethod]
+        [TestCategory("GF1C1")]
+        public void GF1C_ConflictingQualifiedRawObjectAndCaptionCannotRetargetDdl()
+        {
+            var selection = Table(DataSourceType.SqlServer);
+
+            selection.SchemaNode = "JQ_V14ab.Source]20261210";
+            selection.SchemaDbo = "Sales.Dept]";
+            selection.SchemaName = "Sales.Dept].OtherTable";
+            selection.SqlServerRawObjectName = "Order]Detail";
+            selection.HasQualifiedSqlServerObjectIdentity = true;
+
+            //A deliberately inconsistent selection must not become an executable target.
+            Assert.IsFalse(Create(selection, out _));
+        }
+
+        [TestMethod, TestCategory("GF1C2")]
+        public void GF1C2_QualifiedRawTableIsRequiredAtSharedDispatch()
+        {
+            var selection = Table(DataSourceType.SqlServer);
+
+            selection.SchemaNode = "JQ_V14ab.Source]20261210";
+            selection.SchemaDbo = "Sales.Dept]";
+            selection.SchemaName = "Sales.Dept].Order]Detail";
+
+            Assert.IsTrue(Create(selection, out _), "Legacy preview contract remains available.");
+            Assert.IsFalse(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(selection, false));
+            Assert.IsFalse(NonOracleSharedAddColumnPreviewPolicy.CanOfferSqlServerDdlCommand(selection, SharedSchemaExplorerMenuCommand.DropTable));
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanOfferSqlServerDdlCommand(selection, SharedSchemaExplorerMenuCommand.CopyToClipboard));
+
+            selection.SqlServerRawObjectName = "Order]Detail";
+            selection.HasQualifiedSqlServerObjectIdentity = true;
+
+            Assert.IsTrue(Create(selection, out var target));
+            Assert.AreEqual("Order]Detail", TargetText(target, "TableName"));
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(selection, false));
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanOfferSqlServerDdlCommand(selection, SharedSchemaExplorerMenuCommand.DropTable));
+
+            selection.HasQualifiedSqlServerObjectIdentity = false;
+
+            Assert.IsFalse(Create(selection, out _));
+        }
+
+        [TestMethod, TestCategory("GF1C2")]
+        public void GF1C2_ColumnParentUsesRawDataRowAndRevokesStaleProof()
+        {
+            var selection = Column(DataSourceType.SqlServer);
+            var row = RawColumn(DataSourceType.SqlServer);
+
+            row.Table.Columns.Add("SqlServerMetadataObjectName", typeof(string));
+
+            row["SchemaName"] = "dbo.Order]Detail";
+            row["SqlServerMetadataObjectName"] = "Order]Detail";
+
+            Assert.IsTrue(Qualify(selection, row));
+            Assert.IsTrue(selection.HasQualifiedSqlServerObjectIdentity);
+            Assert.AreEqual("Order]Detail", selection.SqlServerRawObjectName);
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(selection, false));
+            Assert.IsTrue(Create(selection, out var target));
+            Assert.AreEqual("Order]Detail", TargetText(target, "TableName"));
+
+            row["SqlServerMetadataObjectName"] = "OtherTable";
+
+            Assert.IsFalse(Qualify(selection, row));
+            Assert.IsFalse(selection.HasQualifiedSqlServerObjectIdentity);
+            Assert.AreEqual(string.Empty, selection.SqlServerRawObjectName);
+            Assert.IsFalse(Create(selection, out _));
+        }
+
+        [TestMethod, TestCategory("GF1C2")]
+        public void GF1C2_LegacyDecoderCannotRetargetRawDdlNames()
+        {
+            foreach (var raw in new[] { "[Orders]", "[Key]]ID]", " [Orders] ", "bad\r\nname" })
+            {
+                var selection = Table(DataSourceType.SqlServer);
+
+                selection.SchemaName = "dbo." + raw;
+                selection.SqlServerRawObjectName = raw;
+                selection.HasQualifiedSqlServerObjectIdentity = true;
+
+                Assert.IsFalse(Create(selection, out _), raw);
+                Assert.IsFalse(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(selection, false), raw);
+            }
+
+            var column = Column(DataSourceType.SqlServer);
+            var row = RawColumn(DataSourceType.SqlServer);
+
+            row.Table.Columns.Add("SqlServerMetadataObjectName", typeof(string));
+            row.Table.Columns.Add("NonOracleMetadataColumnName", typeof(string));
+
+            row["SqlServerMetadataObjectName"] = "Orders";
+            row["NonOracleMetadataColumnName"] = "[Id]";
+            row["Schema_Browser"] = "[Id], INTEGER";
+
+            column.SchemaName = "[Id], INTEGER";
+
+            Assert.IsTrue(NonOracleSharedColumnDdlBridgePolicy.TryQualifySelection(column, row));
+            Assert.IsTrue(column.HasQualifiedNonOracleColumnIdentity, "Raw Copy/Paste identity remains available.");
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(column, false), "Add Column does not operate on the existing Column name.");
+            Assert.IsFalse(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(column, true));
+
+            row["NonOracleMetadataColumnName"] = "Key]ID";
+            row["Schema_Browser"] = "Key]ID, INTEGER";
+
+            column.SchemaName = "Key]ID, INTEGER";
+
+            Assert.IsTrue(NonOracleSharedColumnDdlBridgePolicy.TryQualifySelection(column, row));
+            Assert.IsTrue(NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(column, true));
+        }
+
+        [TestMethod, TestCategory("GF1C2")]
+        public void GF1C2_ExecuteIntentRejectsRawNamesThatLegacyBuilderWouldDecode()
+        {
+            var provider = DataSourceType.SqlServer;
+
+            const string sql = "DROP TABLE [appdb].[dbo].[Orders];";
+
+            Assert.AreEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateFormIntent(provider, "appdb", "dbo", "Orders", "appdb", "dbo", "Orders", string.Empty, sql, sql));
+            Assert.AreNotEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateFormIntent(provider, "appdb", "dbo", "[Orders]", "appdb", "dbo", "[Orders]", string.Empty, sql, sql));
+            Assert.AreNotEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateFormIntent(provider, "[appdb]", "dbo", "Orders", "[appdb]", "dbo", "Orders", string.Empty, sql, sql));
+            Assert.AreNotEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateFormIntent(provider, "appdb", "[dbo]", "Orders", "appdb", "[dbo]", "Orders", string.Empty, sql, sql));
+
+            const string columnSql = "ALTER TABLE [appdb].[dbo].[Orders] DROP COLUMN [Id];";
+
+            Assert.AreEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateExistingColumnIntent(provider, ColumnDdlOperation.Drop, true, "Id", "Id", columnSql, columnSql));
+            Assert.AreNotEqual(string.Empty, NonOracleSchemaExplorerDdlExecuteGate.ValidateExistingColumnIntent(provider, ColumnDdlOperation.Drop, true, "[Id]", "[Id]", columnSql, columnSql));
         }
 
         [TestMethod, TestCategory("F7U2B")]

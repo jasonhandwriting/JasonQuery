@@ -3,8 +3,8 @@ using JasonQuery.Core.Data;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.Core.Database.Metadata;
-using JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.Table;
 using JasonQuery.Core.Localization;
+using JasonQuery.Core.Logging;
 using JasonQuery.Core.SchemaExplorer.LazyLoading;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using JasonQuery.Core.Text;
@@ -40,7 +40,6 @@ namespace JasonQuery.UI.Forms
             var sql = string.Empty;
             var sbSql = new StringBuilder();
             var script = string.Empty;
-            var schemaNameWithoutSchemaDbo = schemaName.Replace($"{schemaDbo}.", string.Empty);
 
             switch (schemaType)
             {
@@ -69,23 +68,55 @@ namespace JasonQuery.UI.Forms
 
                         if (IsLazyTab(SchemaBrowserLazyTab.SqlPane))
                         {
-                            script = DatabaseSqlExecutor.GetCreateScript_SqlServer(schemaType, schemaNode, schemaDbo, schemaNameWithoutSchemaDbo);
+                            script = DatabaseSqlExecutor.GetCreateScript_SqlServer(schemaType, schemaNode, schemaDbo, schemaName, objectId);
                             break;
                         }
 
-                        CreateTableSchemaTable();
+                        if (!TryPrepareSqlServerBrowserReadConnection(selection))
+                        {
+                            MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                            return true;
+                        }
+
+                        InvalidateSqlServerBrowserLoadedTarget();
+
+                        tsData.Enabled = false;
 
                         //查詢前 500筆資料
                         var dataFilter = IsLazyTab(SchemaBrowserLazyTab.TableData) ? TextHelper.GetSafeString(btnFilterData.Tag) : string.Empty;
 
-                        sql = BuildTableDataPreviewSql(selection, dataFilter);
+                        sql = BuildTableDataPreviewSql(schemaNode, schemaDbo, schemaName, dataFilter, out var rawObjectName, out var qualifiedName, out var connectionId);
+
+                        if (string.IsNullOrEmpty(sql) || !IsSqlServerBrowserConnectionCurrent(connectionId))
+                        {
+                            MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                            return true;
+                        }
 
                         var pageLength = IsLazyTab(SchemaBrowserLazyTab.TableData) ? 500 : 0;
-                        var errorMessage = ExecuteQuery100Rows(sql, 0, pageLength, false, true);
+                        var queryContext = CreateSchemaBrowserTraceContext(_schemaBrowserLazyRequestedTab);
+                        DataTable tableData;
+                        DataTable rawSchemaTable;
+                        string errorMessage;
 
-                        if (!string.IsNullOrEmpty(errorMessage))
+                        //Keep the old Grid/baseline intact until both data and target metadata have been retrieved.
+                        using (TraceLogger.Time("SchemaBrowser", "Query.Total", queryContext))
                         {
-                            if (errorMessage.StartsWith("Invalid object name:", StringComparison.OrdinalIgnoreCase))
+                            tableData = MyGlobal.SqlServerReader.ExecuteQueryPaged100Rows(sql, 0, pageLength, out errorMessage, out rawSchemaTable);
+                            queryContext.ReturnedRows = tableData?.Rows.Count;
+                            queryContext.ColumnCount = tableData?.Columns.Count;
+                        }
+
+                        if (!IsSqlServerBrowserConnectionCurrent(connectionId))
+                        {
+                            MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                            return true;
+                        }
+
+                        if (!string.IsNullOrEmpty(errorMessage) || tableData == null || rawSchemaTable == null)
+                        {
+                            if (!string.IsNullOrEmpty(errorMessage) && errorMessage.StartsWith("Invalid object name:", StringComparison.OrdinalIgnoreCase))
                             {
                                 var message = LocalizationHelper.GetLanguageString("Table does not exist!", "Global", "Global", "msg", "TableNotExist", "Text");
 
@@ -93,24 +124,37 @@ namespace JasonQuery.UI.Forms
                             }
                             else
                             {
-                                MessageBox.Show(errorMessage, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                                MessageBox.Show(string.IsNullOrEmpty(errorMessage) ? SqlServerBrowserTargetUnavailable : FormatSqlServerBrowserErrorForDisplay(errorMessage), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                             }
 
                             return true;
                         }
                         else
                         {
-                            if (IsLazyTab(SchemaBrowserLazyTab.TableData))
+                            //Use the same verified database/schema/raw object for row locator metadata.
+                            var catalog = QuoteSqlServerBrowserRawIdentifier(schemaNode);
+                            var schemaLiteral = QuoteSqlServerBrowserMetadataLiteral(schemaDbo);
+                            var objectLiteral = QuoteSqlServerBrowserMetadataLiteral(rawObjectName);
+
+                            sbSql.Clear();
+
+                            SqlTraceHelper.AppendHeader(sbSql, "---Get Constraint Information");
+
+                            sbSql.AppendLine("SELECT col.Column_Name AS ColumnName, col.Ordinal_Position, con.Constraint_Name AS ConstraintName, con.Constraint_Type AS ConstraintType");
+                            sbSql.AppendLine($"  FROM {catalog}.INFORMATION_SCHEMA.KEY_COLUMN_USAGE col");
+                            sbSql.AppendLine($"  JOIN {catalog}.INFORMATION_SCHEMA.TABLE_CONSTRAINTS con ON col.CONSTRAINT_CATALOG = con.CONSTRAINT_CATALOG AND col.CONSTRAINT_SCHEMA = con.CONSTRAINT_SCHEMA AND col.CONSTRAINT_NAME = con.CONSTRAINT_NAME");
+                            sbSql.AppendLine("   AND col.TABLE_CATALOG = con.TABLE_CATALOG AND col.TABLE_SCHEMA = con.TABLE_SCHEMA AND col.TABLE_NAME = con.TABLE_NAME");
+                            sbSql.AppendLine($" WHERE col.TABLE_SCHEMA = {schemaLiteral} AND col.TABLE_NAME = {objectLiteral}");
+                            sbSql.Append(" ORDER BY col.Ordinal_Position;");
+
+                            var dtConstraint = MyGlobal.SqlServerReader.ExecuteQueryToDataTable(sbSql.ToString(), false);
+
+                            if (dtConstraint == null || !IsSqlServerBrowserConnectionCurrent(connectionId))
                             {
-                                PrepareLoadedTableDataForEditing();
+                                MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                                return true;
                             }
-
-                            //取得 Constraint 資訊
-                            sql = SqlServerTableSqlBuilder.BuildGetTableConstraintsSql(schemaNode, schemaNameWithoutSchemaDbo, schemaDbo);
-
-                            var dtConstraint = new DataTable();
-
-                            DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtConstraint);
 
                             var constraintMap = (dtConstraint?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                 .GroupBy
@@ -127,8 +171,7 @@ namespace JasonQuery.UI.Forms
                                  ) ?? new Dictionary<string, (string ConstraintName, string ConstraintType)>();
 
                             #region 20240818 取得 SQL Server 此 Table 的所有主鍵
-                            _dtSqlServerPrimaryKeyTable = new DataTable();
-                            _dtSqlServerPrimaryKeyTable = dtConstraint.Clone();
+                            var primaryKeyTable = dtConstraint.Clone();
 
                             var primaryKeyRows = (dtConstraint.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                                   .Where
@@ -138,26 +181,46 @@ namespace JasonQuery.UI.Forms
 
                             foreach (var row in primaryKeyRows)
                             {
-                                _dtSqlServerPrimaryKeyTable.ImportRow(row);
+                                primaryKeyTable.ImportRow(row);
                             }
                             #endregion
 
                             //取得所有欄位資訊 (包含 DefaultValue)
-                            sql = SqlServerTableColumnInfoSqlBuilder.BuildColumnInfo(schemaNode, schemaDbo, schemaNameWithoutSchemaDbo);
+                            sbSql.Clear();
 
-                            var dtColumnInfo = new DataTable();
+                            SqlTraceHelper.AppendHeader(sbSql, "---Get Column Information");
 
-                            DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtColumnInfo);
+                            sbSql.AppendLine($"SELECT u.*, u.Column_Name AS ColumnName, u.Is_Nullable AS Nullable, u.Column_Default AS DefaultValue FROM {catalog}.INFORMATION_SCHEMA.COLUMNS u");
+                            sbSql.AppendLine($" WHERE TABLE_SCHEMA = {schemaLiteral} AND TABLE_NAME = {objectLiteral}");
+                            sbSql.Append(" ORDER BY Ordinal_Position;");
 
-                            if (dtColumnInfo == null || dtColumnInfo.Rows.Count == 0)
+                            var dtColumnInfo = MyGlobal.SqlServerReader.ExecuteQueryToDataTable(sbSql.ToString(), false);
+
+                            if (dtColumnInfo == null || dtColumnInfo.Rows.Count == 0 || !IsSqlServerBrowserConnectionCurrent(connectionId))
                             {
-                                c1GridStructure.DataSource = null;
-                                c1Grid100RowsTop.DataSource = null;
-                                c1GridData.DataSource = null;
-                                c1GridColumns.DataSource = null;
+                                MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                                return true;
                             }
                             else
                             {
+                                //Publish only after the complete SQL Server read has succeeded on the verified receipt.
+                                _dtRawSchemaTable = rawSchemaTable;
+                                _dtSqlServerPrimaryKeyTable = primaryKeyTable;
+
+                                CreateTableSchemaTable();
+
+                                if (pageLength == 0)
+                                {
+                                    _dtTableData = tableData;
+
+                                    PrepareSchemaColumnInfoCollector(rawSchemaTable);
+                                }
+                                else
+                                {
+                                    ArrangeDataTable(c1GridData, tableData, rawSchemaTable, false);
+                                }
+
                                 foreach (DataRow dr in dtColumnInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                 {
                                     var columnName = dr.GetSafeString("Column_Name");
@@ -199,19 +262,38 @@ namespace JasonQuery.UI.Forms
 
                                 c1GridStructure.DataSource = _dtStructuredSchemaTable;
 
+                                if (IsLazyTab(SchemaBrowserLazyTab.TableData))
+                                {
+                                    PrepareLoadedTableDataForEditing();
+                                }
+
                                 GridHelper.ResizeGridColumnWidth(c1GridStructure, "c1GridStructure");
                                 GridHelper.SetGridHeaderLine(c1GridStructure);
                                 GridHelper.ReplaceColumnCaptionByLanguageInfo(c1GridStructure, GetType().Name);
                                 c1GridStructure.Splits[0].DisplayColumns[0].FetchStyle = true;
                                 GridHelper.ResizeGridColumnWidth(c1GridColumns);
                                 GridHelper.SetGridHeaderLine(c1GridColumns);
-                                GridHelper.ReplaceColumnCaptionByLanguageInfo(c1GridColumns, GetType().Name, true, "gridheader");
+                                ApplyLocalizedGridColumnCaptions(c1GridColumns, "gridheader");
                                 GridHelper.ResizeGridColumnWidth(c1GridData);
                                 GridHelper.SetGridHeaderLine(c1GridData);
 
                                 if (IsLazyTab(SchemaBrowserLazyTab.TableData))
                                 {
                                     SetGridFormat();
+
+                                    //Publish the edit target only after data, metadata and formatting succeeded.
+                                    if (!IsSqlServerBrowserConnectionCurrent(connectionId))
+                                    {
+                                        tsData.Enabled = false;
+                                        return true;
+                                    }
+
+                                    _sqlServerLoadedTargetConnectionId = connectionId;
+                                    _sqlServerLoadedTargetName = qualifiedName;
+                                    _sqlServerLoadedTargetObjectId = selection.ObjectId;
+
+                                    RefreshBrowserWriteabilitySnapshot();
+                                    CheckButtonsStatus();
                                 }
                             }
                         }
@@ -225,15 +307,34 @@ namespace JasonQuery.UI.Forms
 
                         if (IsLazyTab(SchemaBrowserLazyTab.SqlPane))
                         {
-                            script = DatabaseSqlExecutor.GetCreateScript_SqlServer(schemaType, schemaNode, schemaDbo, schemaName);
+                            script = DatabaseSqlExecutor.GetCreateScript_SqlServer(schemaType, schemaNode, schemaDbo, schemaName, objectId);
                         }
                         else if (IsLazyTab(SchemaBrowserLazyTab.ViewData))
                         {
+                            if (!TryPrepareSqlServerBrowserReadConnection(selection)
+                                || !TryResolveSqlServerBrowserQualifiedName(selection, out var viewName, out _, out var viewConnectionId)
+                                || !IsSqlServerBrowserConnectionCurrent(viewConnectionId))
+                            {
+                                MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                                return true;
+                            }
+
                             sbSql.Clear();
+
                             SqlTraceHelper.AppendHeader(sbSql, "---Get the First 100 Records (Using Devart ExecutePageReader)");
-                            sbSql.Append($"SELECT * FROM {schemaNameWithoutSchemaDbo}");
+
+                            sbSql.Append($"SELECT * FROM {viewName}");
                             sql = sbSql.ToString();
-                            ExecuteQuery100Rows(sql, 0, 100);
+
+                            var viewError = ExecuteQuery100Rows(sql, 0, 100);
+
+                            if (!string.IsNullOrEmpty(viewError) || !IsSqlServerBrowserConnectionCurrent(viewConnectionId))
+                            {
+                                c1Grid100RowsTop.DataSource = null;
+                                MessageBox.Show(string.IsNullOrEmpty(viewError) ? SqlServerBrowserTargetUnavailable : FormatSqlServerBrowserErrorForDisplay(viewError), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                                return true;
+                            }
                         }
 
                         break;

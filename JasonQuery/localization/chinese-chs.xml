@@ -182,6 +182,7 @@
   <language category="form" class="SqlStatementViewerForm" type="object" id="btnShowAllCharacters2" attribute="ToolTipText" name="显示所有字符" />
   <language category="form" class="SqlStatementViewerForm" type="menueditor" id="SelectAll" attribute="Text" name="全选" />
   <language category="form" class="SqlStatementViewerForm" type="menueditor" id="Copy" attribute="Text" name="复制" />
+  <language category="form" class="SqlStatementViewerForm" type="msg" id="DdlDefinitionUnavailable" attribute="Text" name="为避免生成错误或不完整的 DDL，JasonQuery 不显示无法可靠获取或重建的对象定义。" />
   <!-- CommitRollbackDialog-->
   <language category="form" class="CommitRollbackDialog" type="object" id="this" attribute="Text" name="Commit/Rollback" />
   <language category="form" class="CommitRollbackDialog" type="object" id="lblConnection" attribute="Text" name="连线：" />
@@ -362,7 +363,6 @@
   <language category="form" class="ConnectionForm" type="object" id="grpLocalization" attribute="Text" name="语言" />
   <language category="form" class="ConnectionForm" type="object" id="grpColorTheme" attribute="Text" name="色彩布景主题" />
   <language category="form" class="ConnectionForm" type="object" id="chkDarkMode" attribute="Text" name="深色模式" />
-  <language category="form" class="ConnectionForm" type="object" id="chkShowColumnInfo" attribute="Text" name="显示字段信息" />
   <language category="form" class="ConnectionForm" type="object" id="chkLog" attribute="Text" name="记录执行日志 (进阶)" />
   <language category="form" class="ConnectionForm" type="object" id="rdoCreate" attribute="Text" name="建立新的数据库文件" />
   <language category="form" class="ConnectionForm" type="object" id="rdoOpen" attribute="Text" name="开启已存在的数据库文件" />
@@ -549,9 +549,7 @@
   <language category="form" class="GenerateSqlForm" type="object" id="rdoTable" attribute="Text" name="表:" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoView" attribute="Text" name="视图:" />
   <language category="form" class="GenerateSqlForm" type="object" id="btnSelectObject" attribute="Text" name="选择(&amp;S)" />
-  <language category="form" class="GenerateSqlForm" type="object" id="rdoUpperAll" attribute="Text" name="全部转换为大写" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoUpperKeywords" attribute="Text" name="只有关键词转换为大写" />
-  <language category="form" class="GenerateSqlForm" type="object" id="rdoLowerAll" attribute="Text" name="全部转换为小写" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoLowerKeywords" attribute="Text" name="只有关键词转换为小写" />
   <language category="form" class="GenerateSqlForm" type="object" id="rdoDoNothing" attribute="Text" name="不处理" />
   <language category="form" class="GenerateSqlForm" type="object" id="lblNumbers" attribute="Text" name="每行的字段名称数量:" />
@@ -577,6 +575,7 @@
   <language category="form" class="GenerateSqlForm" type="gridheader" id="NumericPrecision" attribute="Text" name="精度" />
   <language category="form" class="GenerateSqlForm" type="msg" id="SelectSchemaFirst" attribute="Text" name="请先选择一个 Schema！" />
   <language category="form" class="GenerateSqlForm" type="msg" id="SelectDatabaseFirst" attribute="Text" name="请先选择一个特定的数据库！" />
+  <language category="form" class="GenerateSqlForm" type="msg" id="MetadataProbeFailed" attribute="Text" name="无法加载以下数据表或视图：&#x000A;{0}&#x000A;&#x000A;{1}&#x000A;&#x000A;请确认对象名称及访问权限，或根据上述错误信息排除问题后重试。" />
   <!-- SchemaBrowserForm-->
   <language category="form" class="SchemaBrowserForm" type="object" id="this" attribute="Text" name="Schema 浏览器" />
   <language category="form" class="SchemaBrowserForm" type="object" id="lblSchema" attribute="Text" name="Schema:" />
@@ -668,6 +667,9 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="btnRollbackSqlPreview" attribute="ToolTipText" name="Rollback" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnZoomInSqlPreview" attribute="ToolTipText" name="放大&#x000A;Ctrl+鼠标滚轮向上" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnZoomOutSqlPreview" attribute="ToolTipText" name="缩小&#x000A;Ctrl+鼠标滚轮向下" />
+  <language category="form" class="SchemaBrowserForm" type="object" id="lblOutdated1" attribute="Text" name="当前显示的数据可能已过期。" />
+  <language category="form" class="SchemaBrowserForm" type="object" id="lblOutdated2" attribute="Text" name="尚未 Apply 的修改已保留，请确认数据后再执行后续操作。" />
+  <language category="form" class="SchemaBrowserForm" type="object" id="btnOK" attribute="Text" name="OK" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Undo" attribute="Text" name="撤消" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Cut" attribute="Text" name="剪切" />
   <language category="form" class="SchemaBrowserForm" type="menueditor" id="Copy" attribute="Text" name="复制" />
@@ -731,6 +733,16 @@
   <language category="form" class="SchemaBrowserForm" type="msg" id="SqlPreviewHint2" attribute="Text" name="-- 最后再根据需要按下 Commit 或 Rollback 按钮。" />
   <language category="form" class="SchemaBrowserForm" type="msg" id="InvalidPrimaryKeyValue" attribute="Text" name="主键值无效&#x000A;&#x000A;字段 “{0}” 是主键，不可为空。&#x000A;Oracle 会将空字符串视为 NULL，而主键字段不能包含 NULL。&#x000A;请输入有效值，或取消本次编辑。&#x000A;&#x000A;本次更改尚未执行。" />
   <language category="form" class="SchemaBrowserForm" type="msg" id="InvalidNotNullValue" attribute="Text" name="字段值无效&#x000A;&#x000A;字段“{0}”不允许 NULL。&#x000A;Oracle 会将空字符串视为 NULL，而此字段具有 NOT NULL 限制。&#x000A;请输入有效值，或取消本次编辑。&#x000A;&#x000A;本次更改尚未执行。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserConfirmReloadAndDiscardUnappliedChanges" attribute="Text" name="当前显示的数据需要重新加载。&#x000A;&#x000A;刷新将以数据库中的数据替换当前显示的内容，并放弃所有尚未 Apply 的修改，但不会执行 Commit 或 Rollback。&#x000A;&#x000A;您确定要继续吗？" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="DatabaseReadOnlyWriteDenied" attribute="Text" name="当前数据库为只读。本次未发送数据修改语句。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="DatabaseWriteabilityUnverified" attribute="Text" name="无法确认当前数据库是否可写入。本次未发送数据修改语句。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserTargetUnavailable" attribute="Text" name="无法确认当前的数据库对象、连接或事务状态，为确保数据安全，本次操作已停止。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserLoadedDataOutdated" attribute="Text" name="当前显示的数据可能已失效，无法继续编辑。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserOperationPreparationFailed" attribute="Text" name="无法完成本次语句的准备操作。本次语句未发送。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserExecutionOutcomeUnknown" attribute="Text" name="无法确认本次数据库语句的执行结果。请勿重复执行此语句。请先确认数据内容及事务状态，再决定后续操作。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserSavepointRollbackUnverified" attribute="Text" name="无法确认是否已成功还原至 Savepoint。请先确认当前的事务状态，再进行其他操作。" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserConfirmApplyOutdatedData" attribute="Text" name="当前显示的数据可能已不是最新状态，尚未应用的修改已保留。是否继续应用这些修改？" />
+  <language category="form" class="SchemaBrowserForm" type="msg" id="BrowserPreserveLocalChanges" attribute="Text" name="如有尚未应用的修改，请先保留所需内容，并确认事务状态后，再重新加载数据或重新打开浏览器。" />
   <!-- SchemaFilterDialog-->
   <language category="form" class="SchemaFilterDialog" type="object" id="this" attribute="Text" name="表筛选" />
   <language category="form" class="SchemaFilterDialog" type="object" id="lblColumn" attribute="Text" name="字段：" />
@@ -952,23 +964,8 @@
   <language category="form" class="QueryForm" type="menugrid" id="UnfreezeColumn" attribute="Text" name="取消冻结字段" />
   <language category="form" class="QueryForm" type="menugrid" id="Sort" attribute="Text" name="排序" />
   <language category="form" class="QueryForm" type="menugrid" id="SortByNumber" attribute="Text" name="按数字排序" />
-  <language category="form" class="QueryForm" type="object" id="tabAutoReplace" attribute="Text" name="自动替换" />
-  <language category="form" class="QueryForm" type="object" id="tabSchemaInformation" attribute="Text" name="Schema 信息" />
-  <language category="form" class="QueryForm" type="object" id="tabTabList" attribute="Text" name="页签列表" />
-  <language category="form" class="QueryForm" type="object" id="tabSqlNavigator" attribute="Text" name="SQL列表" />
-  <language category="form" class="QueryForm" type="object" id="btnRefresh" attribute="ToolTipText" name="刷新 (Schema 信息)" />
-  <language category="form" class="QueryForm" type="object" id="btnExpandCollapse" attribute="ToolTipText" name="展开/收合" />
-  <language category="form" class="QueryForm" type="object" id="mnuExpandAll" attribute="Text" name="全部展开" />
-  <language category="form" class="QueryForm" type="object" id="mnuCollapseAll" attribute="Text" name="全部收合" />
-  <language category="form" class="QueryForm" type="object" id="btnSettingOfFocus" attribute="ToolTipText" name="焦点设置" />
-  <language category="form" class="QueryForm" type="object" id="mnuFocusOnDataGrid" attribute="Text" name="粘贴到查询编辑器后，将焦点设置于为数据网格" />
-  <language category="form" class="QueryForm" type="object" id="mnuFocusOnQueryEditor" attribute="Text" name="粘贴到查询编辑器后，将焦点设置于查询编辑器" />
-  <language category="form" class="QueryForm" type="object" id="lblSchemaType" attribute="Text" name="Schema 类型:" />
-  <language category="form" class="QueryForm" type="object" id="lblSchemaFilter" attribute="Text" name="过滤:" />
-  <language category="form" class="QueryForm" type="object" id="btnHelp_SchemaFilter" attribute="ToolTipText" name="依对象、字段名称与类型进行筛选" />
   <language category="form" class="QueryForm" type="object" id="lblResultCopyQuotingWith" attribute="Text" name="复制内容包含引号:" />
   <language category="form" class="QueryForm" type="object" id="lblResultCopyFieldSeparator" attribute="Text" name="复制内容的分隔符号:" />
-  <language category="form" class="QueryForm" type="object" id="lblAutoReplace" attribute="Text" name="自动替换" />
   <language category="form" class="QueryForm" type="object" id="btnShowSql" attribute="ToolTipText" name="SQL 语句查看器" />
   <language category="form" class="QueryForm" type="object" id="btnOptions" attribute="ToolTipText" name="选项" />
   <language category="form" class="QueryForm" type="object" id="mnuResultCopyQuotingWith" attribute="Text" name="复制内容包含引号" />
@@ -1010,9 +1007,6 @@
   <language category="form" class="QueryForm" type="statusbarobject" id="lblAverage" attribute="Text" name="平均值:" />
   <language category="form" class="QueryForm" type="statusbarobject" id="lblCount" attribute="Text" name="計数:" />
   <language category="form" class="QueryForm" type="statusbarobject" id="lblSummary" attribute="Text" name="求和:" />
-  <language category="form" class="QueryForm" type="gridheader" id="DoubleClickToSwitchTab" attribute="Text" name="双击单元格快速切换至该页签" />
-  <language category="form" class="QueryForm" type="gridheader" id="Type" attribute="Text" name="类型" />
-  <language category="form" class="QueryForm" type="gridheader" id="SQLStatement" attribute="Text" name="SQL 语句" />
   <language category="form" class="QueryForm" type="gridheader" id="ColumnName" attribute="Text" name="字段名称" />
   <language category="form" class="QueryForm" type="gridheader" id="DataType" attribute="Text" name="数据类型" />
   <language category="form" class="QueryForm" type="msg" id="KeepNonExistingFile" attribute="Text" name="保留文件" />
@@ -1074,14 +1068,14 @@
   <language category="form" class="QueryForm" type="msg" id="DoubleClickPaste" attribute="Text" name="(双击快速粘贴)" />
   <language category="form" class="QueryForm" type="msg" id="RawDataModeDisableOnce" attribute="Text" name="此次查询因为包含了大型文字或二进制字段，为防止导致效能问题，取得的资料可能会经过特殊处理，例如内容可能会被浓缩成简短摘要。" />
   <language category="form" class="QueryForm" type="msg" id="Help_ColumnName" attribute="Text" name="点击字段名称后，可快速切换至该指定列。" />
-  <language category="form" class="QueryForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema 筛选说明" />
-  <language category="form" class="QueryForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="Schema 筛选功能可让您使用关键词，快速搜寻数据库中的所有对象，并以树状结构显示结果。&#x000A;&#x000A;支持的对象类型例如以下几类：&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;对于 Tables / Views，筛选条件同时套用于：&#x000A;- 字段名称&#x000A;- 字段类型&#x000A;&#x000A;只要关键词符合其中任一项，该表或检视表即会被列出。&#x000A;&#x000A;此功能特别适合在您只知道某个字段名称，但不确定它存在于哪几张表时，用来快速找出所有相关对象。" />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryExecutionWarning" attribute="Text" name="此查询会要求数据库进行锁定。&#x000A;&#x000A;JasonQuery 将：&#x000A;• 不应用自动分页，直接执行原始 SQL；&#x000A;• 保持当前事务与连接；&#x000A;• 执行后由您决定 Commit 或 Rollback。&#x000A;&#x000A;继续前，请仔细确认 WHERE 条件。" />
   <language category="form" class="QueryForm" type="msg" id="DetectedLockingClause" attribute="Text" name="检测到锁定子句：" />
   <language category="form" class="QueryForm" type="msg" id="LockingQuery" attribute="Text" name="锁定查询" />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryCompletedPending" attribute="Text" name="锁定查询已完成。当前事务仍保持打开，您必须执行 Commit 或 Rollback。" />
   <language category="form" class="QueryForm" type="msg" id="LockingQueryCancelledPending" attribute="Text" name="锁定查询在开始执行后被取消，事务状态可能无法确定。您必须执行 Commit 或 Rollback。" />
   <language category="form" class="QueryForm" type="msg" id="AutoCompleteResolveError" attribute="Text" name="AutoComplete 获取候选列表失败，请到 SQL 历史记录查看详细信息。" />
+  <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchPendingTransaction" attribute="Text" name="尚有未完成的事务。&#x000A;&#x000A;请先执行 Commit 或 Rollback，再切换数据库。" />
+  <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchRequiresStandaloneUse" attribute="Text" name="USE 语句必须单独执行，不可与其他 SQL 语句一起执行。&#x000A;&#x000A;本次 SQL 语句均未执行。&#x000A;&#x000A;请单独选中 USE 语句后再执行。" />
   <language category="form" class="QueryForm" type="object" id="lblWelcome" attribute="Text" name="以下信息将在 2 分钟后，或在您执行 SQL 指令后自动隐藏。" />
   <language category="form" class="QueryForm" type="object" id="lblWelcome1" attribute="Text" name="[JasonQuery 操作提示]" />
   <language category="form" class="QueryForm" type="object" id="lblWelcome11" attribute="Text" name="F5: 执行选取的 SQL 区块；如果没有选取内容，则执行全部内容。" />
@@ -2041,6 +2035,7 @@
   <language category="form" class="MainForm" type="gridheader" id="SQLStatement" attribute="Text" name="SQL 语句" />
   <language category="form" class="MainForm" type="gridheader" id="Keyword" attribute="Text" name="关键词" />
   <language category="form" class="MainForm" type="gridheader" id="Replacement" attribute="Text" name="替换值" />
+  <language category="form" class="MainForm" type="gridheader" id="DoubleClickToSwitchTab" attribute="Text" name="双击单元格快速切换至该页签" />
   <language category="form" class="MainForm" type="msg" id="EmptyRecentFiles" attribute="Text" name="确定要清空 “最近的文件” ？ " />
   <language category="form" class="MainForm" type="msg" id="EmptyMyFavorite" attribute="Text" name="确定要清空 “收藏夹” ？ " />
   <language category="form" class="MainForm" type="msg" id="AliasName" attribute="Text" name="别名：(选择性)" />
@@ -2051,6 +2046,7 @@
   <language category="form" class="MainForm" type="msg" id="CommitPrompt" attribute="Text" name="尚未 “Commit” 或 “Rollback” ！" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema 筛选说明" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="Schema 筛选功能可让您使用关键词，快速搜寻数据库中的所有对象，并以树状结构显示结果。&#x000A;&#x000A;支持的对象类型例如以下几类：&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;对于 Tables / Views，筛选条件同时套用于：&#x000A;- 字段名称&#x000A;- 字段类型&#x000A;&#x000A;只要关键词符合其中任一项，该表或检视表即会被列出。&#x000A;&#x000A;此功能特别适合在您只知道某个字段名称，但不确定它存在于哪几张表时，用来快速找出所有相关对象。" />
+  <language category="form" class="MainForm" type="msg" id="DatabaseSwitchNotReady" attribute="Text" name="当前无法切换数据库。&#x000A;&#x000A;请确认当前操作已完成后再试一次。" />
   <!-- ExportToFileForm-->
   <language category="form" class="ExportToFileForm" type="object" id="this" attribute="Text" name="将所有数据导出到文件 (Excel/CSV...)" />
   <language category="form" class="ExportToFileForm" type="object" id="lblFileName" attribute="Text" name="文件名：" />
@@ -2169,8 +2165,7 @@
   <language category="Global" class="Global" type="msg" id="StoredProcedures" attribute="Text" name="存储过程：" />
   <language category="Global" class="Global" type="msg" id="Triggers" attribute="Text" name="触发器：" />
   <language category="Global" class="Global" type="msg" id="Truncated…" attribute="Text" name="…(已截断)" />
-  <language category="Global" class="Global" type="msg" id="Help_ColumnName" attribute="Text" name="此功能可能仅在查询单个表时有效果。" />
-  <language category="Global" class="Global" type="msg" id="Help_ShowColumnInfo" attribute="Text" name="在查询编辑器的 “Schema 信息” 中显示表与检视表的字段信息。&#x000A;&#x000A;启用此功能后，JasonQuery 会在加载 Schema 信息时，自动取得各表与检视表的所有字段名稱与型别。&#x000A;&#x000A;若数据库中包含大量表或检视表，初始化 Schema 信息的时间可能会明显增加。&#x000A;&#x000A;若您仅需要浏览对象名称，可停用此功能以加快加载速度。&#x000A;&#x000A;您可以从 [工具] &gt; [选项] &gt; [查询编辑器] 变更此项设置。" />
+  <language category="Global" class="Global" type="msg" id="Help_ColumnName" attribute="Text" name="此功能支持查询单个或多个表及视图。当查询结果中的字段能够识别其来源，且源字段具有注释时，即可显示该字段的注释。" />
   <language category="Global" class="Global" type="msg" id="Help_RawDataMode" attribute="Text" name=" “原始数据模式” ：可大幅加快数据显示速度。&#x000A;&#x000A;启用此模式时，查询结果将直接显示数据库回传的原始内容，不进行过多的额外处理。&#x000A;&#x000A;因此，以下显示相关功能可能不会生效：&#x000A;1. 日期格式&#x000A;2. 空值显示样式&#x000A;3. 字段类型显示&#x000A;4. 字段注释显示&#x000A;5. 自动调整列宽&#x000A;6. 单元格查看器 (双击查看功能)&#x000A;&#x000A;注意事项：&#x000A;若查询结果包含大量文字 (Large Text) 或二进制数据 (Large Binary)，系统可能会为避免效能或稳定性问题，在该次查询中暂时停用此模式。" />
   <language category="Global" class="Global" type="msg" id="Help_QueryTimeout" attribute="Text" name="此设置用于指定执行查询命令时，在产生错误之前等待数据库响应的最长时间 (以秒为单位)。&#x000A;&#x000A;此超时时间是从查询命令送出至数据库后开始计算，仅包含等待数据库响应的时间，不包含实际取得数据所需的时间。&#x000A;&#x000A;此设置为 “连线层级” 设置，适用于使用此连线建立的所有查询编辑器。&#x000A;&#x000A;在 “查询编辑器” 工具栏中设置的超时时间，仅影响该查询编辑器，且优先于此设置。&#x000A;&#x000A;设置为 0 表示不限制等待时间。" />
   <language category="Global" class="Global" type="msg" id="PostgreSql22001DiagnosticTitle" attribute="Text" name="JasonQuery 诊断提示：" />
@@ -2202,4 +2197,8 @@
   <language category="Global" class="Global" type="msg" id="Q298_EXECUTION_FAILED" attribute="Text" name="DDL 已尝试发送到数据库，但数据库返回错误。请先确认目标对象的实际状态，再决定是否重试。" />
   <language category="Global" class="Global" type="msg" id="DdlPendingTransactionBlocked" attribute="Text" name="尚有未完成的事务。&#x000A;&#x000A;目前有尚未 Commit 或 Rollback 的事务。&#x000A;&#x000A;在 Oracle 或 MySQL 中执行表或列变更时，数据库可能自动提交尚未完成的事务。为避免未完成事务中的数据变更被意外永久提交，此功能表单的执行按钮已禁用。&#x000A;&#x000A;请返回查询编辑器，查看 SQL 历史记录并确认数据内容，再自行决定 Commit 或 Rollback。完成后，请关闭并重新打开此功能表单。" />
   <language category="Global" class="Global" type="msg" id="DdlTransactionStateUnverified" attribute="Text" name="无法确认事务状态。&#x000A;&#x000A;目前无法确认数据库事务是否已经完成。为避免数据变更被意外永久提交，此功能表单的执行按钮已禁用。&#x000A;&#x000A;请返回查询编辑器，检查连接、SQL 历史记录和事务状态。确认问题处理完成后，请关闭并重新打开此功能表单。" />
+  <language category="Global" class="Global" type="msg" id="RuntimeLogReportGuidance" attribute="Text" name="若问题持续发生，请先确认事务状态并安全结束当前连接，再在数据库连接界面勾选“{RuntimeLogsOption}”，重新连接后在安全的测试环境中重现问题。请先检查日志并移除敏感信息，再到 GitHub 提交 Issue；若涉及安全漏洞，请使用私密漏洞报告功能。" />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryRequired" attribute="Text" name="无法确认原有数据库事务的最终执行结果。请先保留需要的未保存内容，并在确认事务状态之前，不要重试事务或继续修改数据。" />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryCloseConsent" attribute="Text" name="无法确认原有数据库事务的最终执行结果。继续关闭 JasonQuery 将结束当前连接。请在重新连接后确认相关数据是否正确。是否继续关闭 JasonQuery？" />
+  <language category="Global" class="Global" type="msg" id="TransactionRecoveryCleanupFailed" attribute="Text" name="当前连接未能完整释放，事务结果仍未确认。JasonQuery 关闭后，请重新连接并确认相关数据是否正确。" />
 </JasonQuery>

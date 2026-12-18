@@ -1,11 +1,5 @@
-﻿using C1.Win.C1TrueDBGrid;
-using JasonLibrary.Core.Text;
-using JasonQuery.Core.Config;
+﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
-using JasonQuery.Core.Database.Execution;
-using JasonQuery.Core.Localization;
-using JasonQuery.Core.Text;
-using JasonQuery.UI.Helpers;
 using JasonQuery.UI.LeftPanel;
 using System;
 using System.Data;
@@ -15,28 +9,16 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
-        private const string LeftPanelTabAutoReplace = "tabAutoReplace";
-        private const string LeftPanelTabSchemaInformation = "tabSchemaInformation";
-        private const string LeftPanelTabTabList = "tabTabList";
-        private const string LeftPanelTabSqlNavigator = "tabSqlNavigator";
         private string _sqlNavigatorSourceEditorText;
 
         internal event Action<QueryForm> SqlNavigatorRefreshed;
 
         private void RefreshSqlNavigatorPanel()
         {
-            var selectedTabName = GetSelectedLeftPanelTabName();
-
-            c1GridSqlNavigator.Filter -= C1GridSqlNavigator_Filter;
-
             var editorText = editor.Text;
 
             _dtSqlNavigatorTable = BuildSqlNavigatorTable(editorText);
             _sqlNavigatorSourceEditorText = editorText;
-
-            ApplySqlNavigatorTableToGrid();
-            RestoreLeftPanelSelectedTab(selectedTabName);
-            ApplySqlNavigatorGridRowStyle();
 
             SqlNavigatorRefreshed?.Invoke(this);
         }
@@ -83,11 +65,6 @@ namespace JasonQuery.UI.Forms
             editor.ScrollCaret();
 
             return true;
-        }
-
-        private string GetSelectedLeftPanelTabName()
-        {
-            return c1DockingTab2.SelectedTab?.Name ?? string.Empty;
         }
 
         private DataTable BuildSqlNavigatorTable(string editorText)
@@ -222,78 +199,6 @@ namespace JasonQuery.UI.Forms
             var parts = text.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
 
             return parts.Length == 0 ? string.Empty : parts[0];
-        }
-
-        private void ApplySqlNavigatorTableToGrid()
-        {
-            tabSqlNavigator.TabVisible = false;
-
-            if (_dtSqlNavigatorTable.Rows.Count == 0)
-            {
-                c1GridSqlNavigator.Filter -= C1GridSqlNavigator_Filter;
-                tabSqlNavigator.TabVisible = false;
-                return;
-            }
-
-            c1GridSqlNavigator.DataSource = _dtSqlNavigatorTable;
-
-            c1GridSqlNavigator.Columns[0].Caption = LocalizationHelper.GetLanguageString("Type", "form", GetType().Name, "gridheader", "Type", "Text");
-            c1GridSqlNavigator.Columns[1].Caption = LocalizationHelper.GetLanguageString("SQL Statement", "form", GetType().Name, "gridheader", "SQLStatement", "Text");
-
-            c1GridSqlNavigator.Columns[0].Tag = "Type";
-            c1GridSqlNavigator.Columns[1].Tag = "Sql";
-            c1GridSqlNavigator.Columns[2].Tag = "Position";
-
-            AdjustSqlNavigator();
-
-            c1GridSqlNavigator.AllowFilter = false;
-            c1GridSqlNavigator.Filter += C1GridSqlNavigator_Filter;
-
-            tabSqlNavigator.TabVisible = true;
-            GridHelper.SetGridHeaderLine(c1GridSqlNavigator);
-        }
-
-        private void RestoreLeftPanelSelectedTab(string selectedTabName)
-        {
-            switch (selectedTabName)
-            {
-                case LeftPanelTabAutoReplace:
-                    {
-                        c1DockingTab2.SelectedTab = tabAutoReplace;
-                        break;
-                    }
-                case LeftPanelTabSchemaInformation:
-                    {
-                        c1DockingTab2.SelectedTab = tabSchemaInformation;
-                        break;
-                    }
-                case LeftPanelTabTabList:
-                    {
-                        c1DockingTab2.SelectedTab = tabTabList;
-                        break;
-                    }
-                case LeftPanelTabSqlNavigator:
-                    {
-                        c1DockingTab2.SelectedTab = tabSqlNavigator.TabVisible ? tabSqlNavigator : tabSchemaInformation;
-                        break;
-                    }
-            }
-        }
-
-        private void ApplySqlNavigatorGridRowStyle()
-        {
-            //Temporary legacy protection until QueryForm's F9 grid is retired.
-            //Never let a long single-line SQL trigger content-driven row sizing before publication.
-            var grid = c1GridSqlNavigator;
-            var singleRowHeight = Math.Max(_sqlNavigatorRowHeight, grid.Font.Height + 3);
-            var previewHeight = singleRowHeight * 2 - 3;
-
-            grid.AllowRowSizing = RowSizingEnum.None;
-
-            if (grid.RowHeight != previewHeight)
-            {
-                grid.RowHeight = previewHeight;
-            }
         }
     }
 }

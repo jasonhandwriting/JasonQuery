@@ -96,21 +96,24 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void B01_LegacyQueryFormF7DeclaresTheExpectedMenuImages_GREEN()
+        public void B01_RetiredLegacyMenuLeavesTheSharedIconRoute_GREEN()
         {
             var legacy = Source("JasonQuery", "UI", "Helpers", "UIHelper.cs");
 
-            foreach (var image in new[]
+            foreach (var method in new[]
             {
-                "Show SQL Statement 16x16.ico", "Schema Browser 16x16.ico",
-                "Generate SQL Statement 16x16.ico", "Table Comment.ico",
-                "Table Drop.ico", "Table Rename.ico", "Table Truncate.ico",
-                "Column Add.ico", "Column Comment.ico", "Column Drop.ico",
-                "Column Rename.ico", "Copy 16x16.ico", "Paste2Editor 16x16.ico"
+                "GenerateRightMenuForCopyOnly(", "GenerateRightMenuForCopyOnly_SchemaBrowser(",
+                "GenerateRightMenuForCopy_Oracle(", "GenerateRightMenuForCopy_PostgreSql(",
+                "GenerateRightMenuForCopy_SqlServer(", "GenerateRightMenuForCopy_MySql("
             })
             {
-                Assert.Contains("IconManager.GetImage(MyGlobal.IconLibrary, \"" + image + "\")", legacy, "The image name must come from the established legacy F7 implementation: " + image);
+                Assert.IsFalse(legacy.Contains(method), "The retired Explorer menu must not remain an alternate route: " + method);
             }
+
+            var mouseUp = MethodBody(EventsSource(), "private void SharedSchemaExplorerGridMouseUp(object sender, MouseEventArgs e)");
+
+            Assert.Contains("GetSharedSchemaMenuIconName(command)", mouseUp);
+            Assert.Contains("IconManager.GetImage(MyGlobal.IconLibrary, iconName)", mouseUp);
         }
 
         [TestMethod]
@@ -193,7 +196,8 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 "SharedSchemaExplorerPastePolicy.IsPasteCommand(command)",
                 "SharedSchemaDdlInteractionPolicy.CanOpenGenerator",
                 "SharedSchemaExplorerObjectCommandPolicy.CanExecute",
-                "item.Enabled = isCopy || (isPaste && pasteReceiverReady) || isObjectAction;",
+                "var canCopy = SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(selection, out _);",
+                "item.Enabled = (isCopy && canCopy) || (isPaste && pasteReceiverReady) || isObjectAction;",
                 "SharedSchemaObjectMenuClick", "SharedSchemaPasteClick", "SharedSchemaCopyNameClick",
                 "menu.Show(grid, new Point(e.X, e.Y));"
             })

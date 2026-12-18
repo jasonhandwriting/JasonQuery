@@ -29,8 +29,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
             public string Tables;
             public string Triggers;
             public string Views;
-            public bool IsShowColumnInfo;
-            public int ShowColumnInfo;
             public DataSourceType SourceType;
         }
 
@@ -45,8 +43,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 Tables = MyLibrary.KeywordsUserDefinedTables,
                 Triggers = MyLibrary.KeywordsUserDefinedTriggers,
                 Views = MyLibrary.KeywordsUserDefinedViews,
-                IsShowColumnInfo = MyGlobal.IsShowColumnInfo,
-                ShowColumnInfo = MyGlobal.ShowColumnInfo,
                 SourceType = DatabaseSqlExecutor.CurrentDataSource
             };
         }
@@ -60,8 +56,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
             MyLibrary.KeywordsUserDefinedTables = state.Tables;
             MyLibrary.KeywordsUserDefinedTriggers = state.Triggers;
             MyLibrary.KeywordsUserDefinedViews = state.Views;
-            MyGlobal.IsShowColumnInfo = state.IsShowColumnInfo;
-            MyGlobal.ShowColumnInfo = state.ShowColumnInfo;
             DatabaseSqlExecutor.CurrentDataSource = state.SourceType;
         }
 
@@ -82,8 +76,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
             try
             {
                 DatabaseSqlExecutor.CurrentDataSource = DataSourceType.Oracle;
-                MyGlobal.IsShowColumnInfo = true;
-                MyGlobal.ShowColumnInfo = -1;
                 DatabaseSqlExecutor.dtSchema = Marker("OLD_SCHEMA");
                 DatabaseSqlExecutor.dtTableAndViews = Marker("OLD_NAMES");
                 MyGlobal.dtAutoCompleteForAll = Marker("OLD_AC");
@@ -91,6 +83,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 MyLibrary.KeywordsUserDefinedTables = "OLD_TABLES";
                 MyLibrary.KeywordsUserDefinedTriggers = "OLD_TRIGGERS";
                 MyLibrary.KeywordsUserDefinedViews = "OLD_VIEWS";
+
                 action(Capture());
             }
             finally

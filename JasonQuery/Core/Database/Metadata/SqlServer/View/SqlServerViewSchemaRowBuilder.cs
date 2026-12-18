@@ -18,11 +18,6 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.View
                 throw new ArgumentNullException(nameof(viewRowData));
             }
 
-            if (columnRowData == null)
-            {
-                throw new ArgumentNullException(nameof(columnRowData));
-            }
-
             context.Validate();
 
             var metadataContext = context.metadataContext;
@@ -34,14 +29,17 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.View
             var createDateText = viewRowData.GetSafeDateTimeText("Create_Date", metadataContext.dateTimeFormat);
             var modifyDateText = viewRowData.GetSafeDateTimeText("Modify_Date", metadataContext.dateTimeFormat);
 
-            var columnName = columnRowData.GetSafeString("ColumnName");
-            var columnTypeText = columnRowData.GetSafeString("ColumnType");
-
             var row = metadataContext.dtSchema.NewRow();
 
             row["SchemaObject"] = metadataContext.connectionName;
             row["SchemaNode"] = metadataContext.databaseName;
             row["SchemaDbo"] = schemaDbo;
+
+            if (row.Table.Columns.Contains("SqlServerMetadataObjectName"))
+            {
+                row["SqlServerMetadataObjectName"] = viewName;
+            }
+
             row["SchemaType"] = schemaType;
 
             if (row.Table.Columns.Contains("Schema_Browser"))
@@ -53,13 +51,24 @@ namespace JasonQuery.Core.Database.Metadata.SqlServer.View
                 row["SchemaName"] = schemaName;
             }
 
-            if (row.Table.Columns.Contains("ColumnInfo"))
+            if (columnRowData != null)
             {
-                row["ColumnInfo"] = $"{columnName}, {columnTypeText}";
-            }
-            else
-            {
-                row["SchemaName"] = $"{columnName}, {columnTypeText}";
+                var columnName = columnRowData.GetSafeString("ColumnName");
+                var columnTypeText = columnRowData.GetSafeString("ColumnType");
+
+                if (row.Table.Columns.Contains("ColumnInfo"))
+                {
+                    row["ColumnInfo"] = $"{columnName}, {columnTypeText}";
+                }
+                else
+                {
+                    row["SchemaName"] = $"{columnName}, {columnTypeText}";
+                }
+
+                if (row.Table.Columns.Contains("NonOracleMetadataColumnName"))
+                {
+                    row["NonOracleMetadataColumnName"] = columnName;
+                }
             }
 
             row["ObjectID"] = objectId;

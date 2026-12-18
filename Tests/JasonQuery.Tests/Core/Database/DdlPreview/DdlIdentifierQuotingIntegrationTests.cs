@@ -294,6 +294,284 @@ namespace JasonQuery.Tests.Core.Database.DdlPreview
             Assert.AreEqual(expected, ColumnDdlSqlBuilder.Build(request));
         }
 
+        //SQL Server catalog names used by the integrated replay fixture.
+        [TestMethod]
+        [TestCategory("GF1C1")]
+        [DataRow((int)TableDdlOperation.Comment, "EXEC [JQ_V14ab.Source]]20261210].[sys].[sp_addextendedproperty] @name=N'MS_Description', @value=N'comment', @level0type=N'SCHEMA', @level0name=N'Sales.Dept]', @level1type=N'TABLE', @level1name=N'Order]Detail';")]
+        [DataRow((int)TableDdlOperation.Drop, "DROP TABLE [JQ_V14ab.Source]]20261210].[Sales.Dept]]].[Order]]Detail];")]
+        [DataRow((int)TableDdlOperation.Rename, "EXEC [JQ_V14ab.Source]]20261210].[sys].[sp_rename] @objname=N'[Sales.Dept]]].[Order]]Detail]', @newname=N'A_TEST_NEW';")]
+        [DataRow((int)TableDdlOperation.Truncate, "TRUNCATE TABLE [JQ_V14ab.Source]]20261210].[Sales.Dept]]].[Order]]Detail];")]
+        public void GF1C_TableBuilderPreservesReplayFixtureIdentity(int operation, string expected)
+        {
+            var request = CreateTableRequest(DataSourceType.SqlServer, (TableDdlOperation)operation);
+
+            request.SchemaDatabase = "JQ_V14ab.Source]20261210";
+            request.SchemaName = "Sales.Dept]";
+            request.TableName = "Order]Detail";
+
+            Assert.AreEqual(expected, TableDdlSqlBuilder.Build(request));
+        }
+
+        [TestMethod]
+        [TestCategory("GF1C1")]
+        [DataRow((int)ColumnDdlOperation.Comment, "EXEC [JQ_V14ab.Source]]20261210].[sys].[sp_addextendedproperty] @name=N'MS_Description', @value=N'comment', @level0type=N'SCHEMA', @level0name=N'Sales.Dept]', @level1type=N'TABLE', @level1name=N'Order]Detail', @level2type=N'COLUMN', @level2name=N'Key]ID';")]
+        [DataRow((int)ColumnDdlOperation.Rename, "EXEC [JQ_V14ab.Source]]20261210].[sys].[sp_rename] @objname=N'[Sales.Dept]]].[Order]]Detail].[Key]]ID]', @newname=N'C1_NEW', @objtype=N'COLUMN';")]
+        [DataRow((int)ColumnDdlOperation.Drop, "ALTER TABLE [JQ_V14ab.Source]]20261210].[Sales.Dept]]].[Order]]Detail] DROP COLUMN [Key]]ID];")]
+        public void GF1C_ColumnBuilderPreservesReplayFixtureIdentity(int operation, string expected)
+        {
+            var request = CreateColumnRequest(DataSourceType.SqlServer, (ColumnDdlOperation)operation);
+
+            request.SchemaDatabase = "JQ_V14ab.Source]20261210";
+            request.SchemaName = "Sales.Dept]";
+            request.TableName = "Order]Detail";
+            request.ColumnName = "Key]ID";
+
+            Assert.AreEqual(expected, ColumnDdlSqlBuilder.Build(request));
+        }
+
+        [TestMethod]
+        [TestCategory("GF1C1")]
+        public void GF1C_AddColumnBuilderPreservesReplayFixtureIdentity()
+        {
+            var request = CreateAddRequest(DataSourceType.SqlServer);
+
+            request.SchemaDatabase = "JQ_V14ab.Source]20261210";
+            request.SchemaName = "Sales.Dept]";
+            request.TableName = "Order]Detail";
+
+            var result = ColumnAddSqlBuilder.Build(request);
+
+            Assert.IsTrue(result.Succeeded, result.ErrorMessage);
+            Assert.AreEqual("ALTER TABLE [JQ_V14ab.Source]]20261210].[Sales.Dept]]].[Order]]Detail] ADD [New_Column] nvarchar(50) NULL;", result.Sql);
+        }
+
+        //The writable fixture has a semicolon inside a bracket-delimited database identifier.
+        //These tests never open a connection or execute DDL.
+        [TestMethod]
+        [TestCategory("GF2A")]
+        [DataRow((int)TableDdlOperation.Comment)]
+        [DataRow((int)TableDdlOperation.Rename)]
+        [DataRow((int)TableDdlOperation.Drop)]
+        [DataRow((int)TableDdlOperation.Truncate)]
+        public void GF2A_TableShapeAcceptsSemicolonInsideDatabaseIdentifier(int operationValue)
+        {
+            var operation = (TableDdlOperation)operationValue;
+            var request = CreateTableRequest(DataSourceType.SqlServer, operation);
+
+            request.SchemaDatabase = "JQ_GF1.Write];20261210";
+            request.SchemaName = "Sales.Dept]";
+            request.TableName = "Order]Detail";
+
+            var sql = TableDdlSqlBuilder.Build(request);
+
+            Assert.IsTrue(sql.Contains("[JQ_GF1.Write]];20261210]"), sql);
+            Assert.IsTrue(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedTableDdlSql(DataSourceType.SqlServer, operation, sql), sql);
+        }
+
+        [TestMethod]
+        [TestCategory("GF2A")]
+        [DataRow((int)ColumnDdlOperation.Comment)]
+        [DataRow((int)ColumnDdlOperation.Rename)]
+        [DataRow((int)ColumnDdlOperation.Drop)]
+        public void GF2A_ColumnShapeAcceptsSemicolonInsideDatabaseIdentifier(int operationValue)
+        {
+            var operation = (ColumnDdlOperation)operationValue;
+            var request = CreateColumnRequest(DataSourceType.SqlServer, operation);
+
+            request.SchemaDatabase = "JQ_GF1.Write];20261210";
+            request.SchemaName = "Sales.Dept]";
+            request.TableName = "Order]Detail";
+            request.ColumnName = "Key]ID";
+
+            var sql = ColumnDdlSqlBuilder.Build(request);
+
+            Assert.IsTrue(sql.Contains("[JQ_GF1.Write]];20261210]"), sql);
+            Assert.IsTrue(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedColumnDdlSql(DataSourceType.SqlServer, operation, sql), sql);
+        }
+
+        [TestMethod]
+        [TestCategory("GF2A")]
+        public void GF2A_DelimitedNewTableNamePreservesClosingBracket()
+        {
+            var request = CreateTableRequest(DataSourceType.SqlServer, TableDdlOperation.Rename);
+
+            request.TableName = "Rename]Me";
+            request.NewTableName = "[Rename]]Me2]";
+
+            Assert.AreEqual("EXEC [MyDB].[sys].[sp_rename] @objname=N'[dbo].[Rename]]Me]', @newname=N'Rename]Me2';", TableDdlSqlBuilder.Build(request));
+        }
+
+        [TestMethod]
+        [TestCategory("GF2A")]
+        public void GF2A_DelimitedNewColumnNamePreservesClosingBracketAndAmpersand()
+        {
+            var request = CreateColumnRequest(DataSourceType.SqlServer, ColumnDdlOperation.Rename);
+
+            request.ColumnName = "Key]ID";
+            request.NewColumnName = "[Key]]ID2]";
+
+            Assert.AreEqual("EXEC [MyDB].[sys].[sp_rename] @objname=N'[dbo].[A_TEST].[Key]]ID]', @newname=N'Key]ID2', @objtype=N'COLUMN';", ColumnDdlSqlBuilder.Build(request));
+
+            request.ColumnName = "R&D";
+            request.NewColumnName = "[R&D2]";
+
+            Assert.AreEqual("EXEC [MyDB].[sys].[sp_rename] @objname=N'[dbo].[A_TEST].[R&D]', @newname=N'R&D2', @objtype=N'COLUMN';", ColumnDdlSqlBuilder.Build(request));
+        }
+
+        [TestMethod]
+        [TestCategory("GF2A")]
+        public void GF2A_StatementOutsideIdentifierRemainsRejected()
+        {
+            const string table = "[JQ_GF1.Write]];20261210].[Sales.Dept]]].[Order]]Detail]";
+
+            var tableSql = "DROP TABLE " + table + ";";
+            var columnSql = "ALTER TABLE " + table + " DROP COLUMN [Key]]ID];";
+
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedTableDdlSql(DataSourceType.SqlServer, TableDdlOperation.Drop, tableSql + " SELECT 1;"));
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedColumnDdlSql(DataSourceType.SqlServer, ColumnDdlOperation.Drop, columnSql + " SELECT 1;"));
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedColumnDdlSql(DataSourceType.SqlServer, ColumnDdlOperation.Drop, tableSql));
+        }
+
+        [TestMethod]
+        [TestCategory("GF2A")]
+        public void GF2A_DevartParserPreservesAllEightFixtureStatements()
+        {
+            //Use the same provider parser as SqlServerReader without adding a project reference.
+            var scriptType = System.Type.GetType("Devart.Data.SqlServer.SqlScript, Devart.Data.SqlServer", true);
+            var statementsProperty = scriptType.GetProperty("Statements");
+
+            Assert.IsNotNull(statementsProperty);
+
+            const string database = "JQ_GF1.Write];20261210";
+            const string schema = "Sales.Dept]";
+            const string table = "Order]Detail";
+
+            var sqls = new System.Collections.Generic.List<string>();
+
+            foreach (var operation in new[] { TableDdlOperation.Comment, TableDdlOperation.Rename, TableDdlOperation.Drop, TableDdlOperation.Truncate })
+            {
+                var request = CreateTableRequest(DataSourceType.SqlServer, operation);
+
+                request.SchemaDatabase = database;
+                request.SchemaName = schema;
+                request.TableName = table;
+
+                sqls.Add(TableDdlSqlBuilder.Build(request));
+            }
+
+            foreach (var operation in new[] { ColumnDdlOperation.Comment, ColumnDdlOperation.Rename, ColumnDdlOperation.Drop })
+            {
+                var request = CreateColumnRequest(DataSourceType.SqlServer, operation);
+
+                request.SchemaDatabase = database;
+                request.SchemaName = schema;
+                request.TableName = table;
+                request.ColumnName = "Key]ID";
+
+                sqls.Add(ColumnDdlSqlBuilder.Build(request));
+            }
+
+            var addRequest = CreateAddRequest(DataSourceType.SqlServer);
+
+            addRequest.SchemaDatabase = database;
+            addRequest.SchemaName = schema;
+            addRequest.TableName = table;
+
+            var result = ColumnAddSqlBuilder.Build(addRequest);
+
+            Assert.IsTrue(result.Succeeded, result.ErrorMessage);
+
+            sqls.Add(result.Sql);
+
+            foreach (var sql in sqls)
+            {
+                Assert.IsFalse(string.IsNullOrWhiteSpace(sql));
+
+                using (var script = (System.IDisposable)System.Activator.CreateInstance(scriptType, new object[] { sql }))
+                {
+                    var statements = statementsProperty.GetValue(script, null);
+                    var count = (int)statements.GetType().GetProperty("Count").GetValue(statements, null);
+
+                    Assert.AreEqual(1, count, sql);
+
+                    var item = statements.GetType().GetProperty("Item", new[] { typeof(int) });
+
+                    Assert.IsNotNull(item, "Provider statement indexer was not available.");
+
+                    var statement = item.GetValue(statements, new object[] { 0 });
+                    var text = (string)statement.GetType().GetProperty("Text").GetValue(statement, null);
+
+                    System.Console.WriteLine("Original: " + sql + "\r\nParsed: " + text);
+
+                    Assert.IsTrue(string.Equals(sql.TrimEnd(), text.TrimEnd(), System.StringComparison.Ordinal) || string.Equals(sql.TrimEnd().TrimEnd(';'), text.TrimEnd(), System.StringComparison.Ordinal), sql + " / Parsed: " + text);
+                }
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("GF2B")]
+        public void GF2B_RawRenameNamesReachExistingBuildersWithoutChangingIdentity()
+        {
+            var table = CreateTableRequest(DataSourceType.SqlServer, TableDdlOperation.Rename);
+
+            table.TableName = "Rename]Me";
+            table.NewTableName = DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName("Rename]Me2");
+
+            Assert.AreEqual("[Rename]]Me2]", table.NewTableName);
+            Assert.AreEqual("EXEC [MyDB].[sys].[sp_rename] @objname=N'[dbo].[Rename]]Me]', @newname=N'Rename]Me2';", TableDdlSqlBuilder.Build(table));
+
+            var column = CreateColumnRequest(DataSourceType.SqlServer, ColumnDdlOperation.Rename);
+
+            column.ColumnName = "Key]ID";
+            column.NewColumnName = DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName("Key]ID2");
+
+            Assert.AreEqual("EXEC [MyDB].[sys].[sp_rename] @objname=N'[dbo].[A_TEST].[Key]]ID]', @newname=N'Key]ID2', @objtype=N'COLUMN';", ColumnDdlSqlBuilder.Build(column));
+
+            foreach (var name in new[] { "R&D2", "Order Detail", "O'Brien", "業務資料" })
+            {
+                var encoded = DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName(name);
+
+                Assert.IsFalse(string.IsNullOrEmpty(encoded), name);
+                Assert.AreEqual(name, DdlIdentifierQuotingPolicy.GetNewIdentifierValue(DataSourceType.SqlServer, encoded));
+
+                column.NewColumnName = encoded;
+
+                Assert.Contains("@newname=N'" + name.Replace("'", "''") + "'", ColumnDdlSqlBuilder.Build(column));
+            }
+
+            column.NewColumnName = DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName(column.ColumnName);
+            Assert.AreEqual(string.Empty, ColumnDdlSqlBuilder.Build(column));
+        }
+
+        [TestMethod]
+        [TestCategory("GF2B")]
+        public void GF2B_RawRenameRejectsUnqualifiedInputsWithoutChangingLegacyApi()
+        {
+            foreach (var name in new[] { null, "", " ", "a;name", "a--b", "a/*b", "a*/b", "a\r\nb", "a\0b", "a\tb", " name", "name ", "[Orders]", new string('x', 129) })
+            {
+                Assert.AreEqual(string.Empty, DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName(name), name);
+            }
+
+            Assert.AreEqual("[Key]]ID2]", DdlIdentifierQuotingPolicy.QuoteNewIdentifier(DataSourceType.SqlServer, "[Key]]ID2]"));
+            Assert.AreEqual(string.Empty, DdlIdentifierQuotingPolicy.QuoteNewIdentifier(DataSourceType.SqlServer, "Key]ID2"));
+        }
+
+        [TestMethod]
+        [TestCategory("GF2B")]
+        public void GF2B_QualifiedSqlServerShapeDoesNotAuthorizeAdditionalStatements()
+        {
+            const string table = "[JQ_GF1.Write]];20261210].[Sales.Dept]]].[Order]]Detail]";
+
+            var drop = "DROP TABLE " + table + ";";
+            var column = "ALTER TABLE " + table + " DROP COLUMN [Key]]ID];";
+
+            Assert.IsTrue(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedTableDdlSql(DataSourceType.SqlServer, TableDdlOperation.Drop, drop));
+            Assert.IsTrue(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedColumnDdlSql(DataSourceType.SqlServer, ColumnDdlOperation.Drop, column));
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedTableDdlSql(DataSourceType.SqlServer, TableDdlOperation.Drop, drop + " SELECT 1;"));
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedColumnDdlSql(DataSourceType.SqlServer, ColumnDdlOperation.Drop, column + " SELECT 1;"));
+            Assert.IsFalse(NonOracleSchemaExplorerDdlExecuteGate.IsQualifiedTableDdlSql(DataSourceType.SqlServer, TableDdlOperation.Drop, "DROP TABLE [broken; SELECT 1;"));
+        }
+
         private static TableDdlRequest CreateTableRequest(DataSourceType dataSourceType, TableDdlOperation operation)
         {
             return new TableDdlRequest

@@ -1,6 +1,8 @@
 ﻿using JasonLibrary.Core;
+using JasonLibrary.Core.Schema.Enums;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Logging;
 using System;
 using System.Data;
@@ -93,6 +95,10 @@ namespace JasonQuery.UI.Forms
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             }
+            finally
+            {
+                ApplyBrowserWriteCommandAvailability();
+            }
         }
 
         private bool CanUpdateDataCellEditCommandStatus(int row, int col)
@@ -142,6 +148,11 @@ namespace JasonQuery.UI.Forms
         /// </summary>
         private void CheckButtonsStatus()
         {
+            if (_browserDataOutdatedWarningActive)
+            {
+                lblOutdated2.Visible = HasTableLocalEditsToPreserve();
+            }
+
             var currentRow = c1GridData.Row;
             var currentCol = c1GridData.Col;
             var visibleRowCount = GetVisibleDataGridRowCount();
@@ -162,10 +173,17 @@ namespace JasonQuery.UI.Forms
                 btnNextData.Enabled = false;
                 btnLastData.Enabled = false;
 
-                btnSqlPreviewData.Enabled = _modifiedCells.Count > 0 || _deletedRows.Count > 0 || _newRows.Count > 0;
-                btnApplyEditData.Enabled = btnSqlPreviewData.Enabled;
+                UpdatePendingTableEditCommandStatus();
 
                 SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
+
+                //SQL Server may have loaded a verified but empty table; Insert is still valid.
+                if (IsSqlServer)
+                {
+                    btnInsertNewRowData.Enabled = _dtTableData != null && HasBrowserWritableSnapshot();
+                }
+
+                ApplyBrowserWriteCommandAvailability();
 
                 lblInfo.Text = string.Empty;
                 return;
@@ -261,19 +279,7 @@ namespace JasonQuery.UI.Forms
             }
             finally
             {
-                //檢查是否有任何異動
-                var hasStagedTableChanges = HasPendingTableEditChanges();
-                var hasDirectBinaryChanges = HasDirectBinaryChanges();
-                var hasPreviewContent = hasStagedTableChanges || hasDirectBinaryChanges;
-
-                tabSqlPreview.TabVisible = hasPreviewContent;
-                btnSqlPreviewData.Enabled = hasPreviewContent;
-
-                //Binary 檔案寫入已經直接執行 UPDATE SQL 了，不能再透過 Apply/Cancel 處理。
-                btnApplyEditData.Enabled = hasStagedTableChanges;
-                btnApplyEditSqlPreview.Enabled = hasStagedTableChanges;
-                btnCancelEditData.Enabled = hasStagedTableChanges;
-                btnCancelEditSqlPreview.Enabled = hasStagedTableChanges;
+                UpdatePendingTableEditCommandStatus();
 
                 //20260704 先以 AppConfigHelper.IsNotCommitYet 變數判斷按鈕是否可用 (使用者可能在 QueryForm 執行異動 SQL)
                 SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
@@ -281,23 +287,100 @@ namespace JasonQuery.UI.Forms
                 lblInfo.Text = string.Empty;
 
                 UpdateDataCellEditCommandStatus(); //20260529 判斷目前 Cell 的 Edit / Set Null / Lock 狀態
+                ApplyBrowserWriteCommandAvailability();
             }
+        }
+
+        private void ApplyBrowserWriteCommandAvailability()
+        {
+            if (!TransactionRecoveryState.Current.IsRequired && (!IsSqlServer || HasBrowserWritableSnapshot()))
+            {
+                return;
+            }
+
+            btnInsertNewRowData.Enabled = false;
+            btnDuplicateCurrentRowData.Enabled = false;
+            btnDeleteCurrentRowData.Enabled = false;
+            btnSetNullData.Enabled = false;
+
+            var row = c1GridData.Row;
+            var col = c1GridData.Col;
+            var viewerOnly = false;
+            var externalViewer = false;
+
+            if (CanUpdateDataCellEditCommandStatus(row, col)
+                && _columnInfoCollector != null
+                && _columnInfoCollector.TryGet(c1GridData.Columns[col].DataField, out var columnInfo))
+            {
+                var currentRow = GetDataRowFromGridDisplayRow(c1GridData, row);
+                var operationMode = currentRow?.GetSafeString(_identifyColumnName);
+
+                if (IsUsableTableDataRow(currentRow) && !string.Equals(operationMode, "DEL", StringComparison.OrdinalIgnoreCase))
+                {
+                    //EditCell routes Binary/LargeText to the existing read-only Viewer.
+                    viewerOnly = columnInfo.CategoryDataTypeKind == CategoryDataTypeKind.LargeBinary || IsReadOnlyLargeTextColumn(columnInfo);
+                    externalViewer = !CanOpenCellEditorForm(columnInfo) && CheckEditCellWithEditForm(row, col, false);
+                }
+            }
+
+            btnEditCellData.Enabled = viewerOnly;
+            btnEditCellWithEditFormData.Enabled = externalViewer;
+        }
+
+        private void UpdatePendingTableEditCommandStatus()
+        {
+            var hasHiddenChanges = HasHiddenPendingTableEditChanges();
+            var hasStagedTableChanges = HasVisibleTableEditMarkers() || hasHiddenChanges;
+            var hasPreviewContent = hasStagedTableChanges || HasDirectBinaryChanges();
+
+            if (hasHiddenChanges)
+            {
+                InvalidateHiddenPendingSqlPreview();
+            }
+
+            //Preview remains reachable to explain the restriction, but never publishes a partial batch.
+            tabSqlPreview.TabVisible = hasPreviewContent;
+            btnSqlPreviewData.Enabled = hasPreviewContent;
+
+            //Direct Binary writes are not staged changes. Preserve all existing Apply/reload locks.
+            btnApplyEditData.Enabled = !TransactionRecoveryState.Current.IsRequired && hasStagedTableChanges && !hasHiddenChanges && !_tableApplyRequiresReload && !_tableApplyLocked;
+            btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
+            btnCancelEditData.Enabled = hasStagedTableChanges && !_tableApplyRequiresReload;
+            btnCancelEditSqlPreview.Enabled = btnCancelEditData.Enabled;
         }
 
         private void MarkTransactionAsPending()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                SetCommitRollbackButtonsEnabled(false);
+
+                return;
+            }
+
             AppConfigHelper.IsNotCommitYet = true;
+
             SetCommitRollbackButtonsEnabled(true);
         }
 
         private void MarkTransactionAsCompleted()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                SetCommitRollbackButtonsEnabled(false);
+
+                return;
+            }
+
             AppConfigHelper.IsNotCommitYet = false;
+
             SetCommitRollbackButtonsEnabled(false);
         }
 
         private void SetCommitRollbackButtonsEnabled(bool enabled)
         {
+            enabled = enabled && !TransactionRecoveryState.Current.IsRequired;
+
             btnCommitData.Enabled = enabled;
             btnRollbackData.Enabled = enabled;
             btnCommitSqlPreview.Enabled = enabled;

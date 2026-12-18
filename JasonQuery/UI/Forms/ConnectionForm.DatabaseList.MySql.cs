@@ -44,7 +44,7 @@ namespace JasonQuery.UI.Forms
 
             Cursor = Cursors.WaitCursor;
 
-            if (!CheckData(false, false, true))
+            if (!CheckData(false, false))
             {
                 Cursor = Cursors.Default;
                 return;

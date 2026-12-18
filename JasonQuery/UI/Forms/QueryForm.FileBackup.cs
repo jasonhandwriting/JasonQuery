@@ -73,7 +73,6 @@ namespace JasonQuery.UI.Forms
 
         private void EnableEditorAfterFormLoad()
         {
-            c1DockingTab2.Enabled = true;
             editor.Enabled = true;
             editor.Focus();
         }

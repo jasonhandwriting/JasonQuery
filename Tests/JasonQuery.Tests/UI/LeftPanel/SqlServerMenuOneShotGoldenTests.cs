@@ -127,7 +127,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             );
 
             Assert.IsNotNull(builder);
-            Assert.AreEqual("USE master", (string)builder.Invoke(null, new object[] { "master" }));
+            Assert.AreEqual("USE [master]", (string)builder.Invoke(null, new object[] { "master" }));
         }
 
         [TestMethod]

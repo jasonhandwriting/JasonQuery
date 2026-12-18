@@ -19,11 +19,46 @@ namespace JasonQuery.UI.Forms
 
         private void tabSqlPreview_Enter(object sender, EventArgs e)
         {
+            if (_isRestoringSchemaBrowserTab || !tabSqlPreview.TabVisible || tabSchemaBrowser.SelectedTab != tabSqlPreview)
+            {
+                return;
+            }
+
             GenerateSqlPreview();
+        }
+
+        private void InvalidateHiddenPendingSqlPreview()
+        {
+            if (_postgreSqlPreviewStatements != null || !string.IsNullOrEmpty(editorSqlPreview.Text))
+            {
+                ClearStagedSqlPreview();
+            }
+
+            btnApplyEditData.Enabled = false;
+            btnApplyEditSqlPreview.Enabled = false;
+        }
+
+        private bool RejectHiddenPendingTableEditBatch()
+        {
+            if (!HasHiddenPendingTableEditChanges())
+            {
+                return false;
+            }
+
+            InvalidateHiddenPendingSqlPreview();
+
+            MessageBox.Show("Some changed rows are hidden by the current filter.\r\n\r\nClear the data filter before previewing or applying changes to avoid omitting any changes.", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
+            return true;
         }
 
         private void GenerateSqlPreview()
         {
+            if (RejectHiddenPendingTableEditBatch())
+            {
+                return;
+            }
+
             btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
             btnCancelEditSqlPreview.Enabled = btnCancelEditData.Enabled;
             btnCommitSqlPreview.Enabled = btnCommitData.Enabled;
@@ -36,27 +71,36 @@ namespace JasonQuery.UI.Forms
                     case DataSourceType.Oracle:
                         {
                             GenerateSqlPreview_Oracle();
+
                             break;
                         }
                     case DataSourceType.PostgreSql:
                         {
                             GenerateSqlPreview_PostgreSql();
+
                             break;
                         }
                     case DataSourceType.SqlServer:
                         {
                             GenerateSqlPreview_SqlServer();
+
                             break;
                         }
                     case DataSourceType.MySql:
                         {
                             GenerateSqlPreview_MySql();
+
                             break;
                         }
                 }
             }
             catch (Exception ex)
             {
+                if (_currentSourceType == DataSourceType.PostgreSql)
+                {
+                    ClearPostgreSqlPreview();
+                }
+
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
@@ -69,6 +113,11 @@ namespace JasonQuery.UI.Forms
             if (_currentSourceType == DataSourceType.Oracle && _oracleSqlPreviewValidationFailed)
             {
                 //20260719 針對 Oracle，如果是主鍵或不允許為空的欄位，不可以輸入空字串 ''，因為 '' 對 Oracle 而言等同於 NULL
+                return;
+            }
+
+            if (_currentSourceType == DataSourceType.PostgreSql && _postgreSqlPreviewStatements == null)
+            {
                 return;
             }
 
@@ -168,10 +217,7 @@ namespace JasonQuery.UI.Forms
                 return Enumerable.Empty<IGrouping<int, Point>>();
             }
 
-            return _modifiedCells.Where(cell => cell.Y >= 0 && cell.Y < visibleRowCount)
-                                 .OrderBy(cell => cell.Y)
-                                 .ThenBy(cell => cell.X)
-                                 .GroupBy(cell => cell.Y);
+            return _modifiedCells.Where(cell => cell.Y >= 0 && cell.Y < visibleRowCount).OrderBy(cell => cell.Y).ThenBy(cell => cell.X).GroupBy(cell => cell.Y);
         }
     }
 }

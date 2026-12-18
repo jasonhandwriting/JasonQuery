@@ -1,5 +1,4 @@
-﻿using C1.Win.C1TrueDBGrid;
-using IconLibrary;
+﻿using IconLibrary;
 using JasonLibrary.Core;
 using JasonLibrary.UI.Controls.Stylers;
 using JasonQuery.Core.Config;
@@ -9,7 +8,6 @@ using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
 using JasonQuery.Editor.FindAndReplace;
 using JasonQuery.UI.Helpers;
-using System.Data;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -23,13 +21,8 @@ namespace JasonQuery.UI.Forms
             splitContainer4.Panel1Collapsed = true;
             splitContainer4.SplitterWidth = 2;
 
-            GridHelper.SetGridVisualStyle(c1GridTabList, 10);
-            GridHelper.SetGridVisualStyle(c1GridSqlNavigator, 10);
-            _sqlNavigatorRowHeight = c1GridSqlNavigator.RowHeight;
-
             using (TraceLogger.Time("Load/Set Splitter"))
             {
-                LoadSplitterData("L/R");
                 LoadSplitterData("LL/RR");
             }
 
@@ -92,7 +85,7 @@ namespace JasonQuery.UI.Forms
             _findAndReplace = new FindAndReplace();
             _findAndReplace.Scintilla = editor;
 
-            if (MyLibrary.IsDarkMode && DatabaseSqlExecutor.dtSchema == null)
+            if (MyLibrary.IsDarkMode)
             {
                 SqlStyler.ColorEditorBackground = MyLibrary.ColorEditorBackground;
                 editor.CaretLineBackColor = ColorTranslator.FromHtml(MyLibrary.ColorEditorBackground);
@@ -109,9 +102,6 @@ namespace JasonQuery.UI.Forms
 
         private void InitializeFormLoadToolbarAndOptions()
         {
-            mnuFocusOnQueryEditor.Checked = AppConfigHelper.IsAfterPasteFocusOnQueryEditor;
-            mnuFocusOnDataGrid.Checked = !AppConfigHelper.IsAfterPasteFocusOnQueryEditor;
-
             btnPaginationOn.Visible = MyLibrary.GridPagingQuery;
             btnPaginationOff.Visible = !MyLibrary.GridPagingQuery;
             btnAppendingQueriesOn.Visible = MyLibrary.GridAppendingQueries;
@@ -128,7 +118,6 @@ namespace JasonQuery.UI.Forms
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForPeriod, 10);
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForSpace, 10);
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForAll, 10);
-                btnExpandCollapse.DropDownItemClicked += SplitButton_DropDownItemClicked;
                 SetGridToolStripBackColor(false);
             }
 
@@ -208,7 +197,10 @@ namespace JasonQuery.UI.Forms
                 LoadReplaceList();
             }
 
-            InitializeAutoReplaceOnFormLoad();
+            if (MyLibrary.EnableAutoReplace)
+            {
+                splitContainer3.SplitterWidth = 2;
+            }
 
             c1TrueDBGrid1.AllowFilter = false;
             c1TrueDBGrid1.FilterChange += C1TrueDBGrid_FilterChange;
@@ -217,7 +209,6 @@ namespace JasonQuery.UI.Forms
             {
                 ApplyQueryResultGridVisualStyle(c1TrueDBGrid1);
                 GridHelper.SetGridVisualStyle(c1TrueDBGrid1, MyLibrary.GridFontSize);
-                ApplyFixedGridVisualStyles();
             }
 
             CreateNullTable();
@@ -236,157 +227,40 @@ namespace JasonQuery.UI.Forms
             }
 
             txtIndentWord.Text = MyGlobal.TabWidth.ToString();
-            editor.TabWidth = MyGlobal.TabWidth;
+
             editorMessage.TabWidth = MyGlobal.TabWidth;
+            editor.TabWidth = MyGlobal.TabWidth;
             editor.IndentationGuides = MyLibrary.ShowIndentGuide ? ScintillaNET.IndentView.LookBoth : ScintillaNET.IndentView.None;
-
-            if (MyGlobal.IsDefaultTabSchemaBrowser)
-            {
-                c1DockingTab2.SelectedTab = tabSchemaInformation;
-                c1GridSchemaBrowser.Focus();
-            }
-
             editor.Enabled = false;
-            c1DockingTab2.Enabled = false;
-
-            UIHelper.SetDockingTabColor
-            (
-                c1DockingTab2,
-                ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor),
-                ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor),
-                ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor)
-            );
         }
 
         private void InitializeFormLoadSchemaAndConnectionState()
         {
-            var form = new MessageForm();
-
-            try
+            if (MyLibrary.EnableAutoComplete)
             {
-                if (DatabaseSqlExecutor.dtSchema == null)
+                using (TraceLogger.Time("Get/Set Auto Complete Menu"))
                 {
-                    var message = LocalizationHelper.GetLanguageString("Please wait...", "Global", "Global", "msg", "PleaseWait", "Text");
-
-                    form.Caption = message;
-
-                    if (MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1)
-                    {
-                        message = LocalizationHelper.GetLanguageString("Getting schema information (include all column information of Tables) ...", "Global", "Global", "msg", "GetSchemaInfoIncludeColumn", "Text");
-
-                        form.Info = message;
-                        form.IsNeedToMovePosition = true;
-                        form.StartPosition = FormStartPosition.CenterScreen;
-                        form.TopLevel = true;
-                        form.Show(this);
-                        form.Refresh();
-                    }
-                }
-
-                if (DatabaseSqlExecutor.dtSchema != null)
-                {
-                    using (TraceLogger.Time("Update SchemaData, call MyGlobal.UpdateSchemaData()"))
-                    {
-                        GridHelper.UpdateSchemaData(c1GridSchemaBrowser);
-                    }
-                }
-                else
-                {
-                    if (MyLibrary.EnableAutoComplete)
-                    {
-                        using (TraceLogger.Time("Get/Set Auto Complete Menu"))
-                        {
-                            BuildAutoCompleteMenu();
-                        }
-                    }
-                }
-
-                switch (_currentSourceType)
-                {
-                    case DataSourceType.PostgreSql:
-                        {
-                            TransferValueToMainForm($"UpdateDatabaseInfo`{DatabaseSqlExecutor.DatabaseName}");
-                            break;
-                        }
-                    case DataSourceType.SqlServer:
-                    case DataSourceType.MySql:
-                        {
-                            if (string.IsNullOrEmpty(DatabaseSqlExecutor.DatabaseName))
-                            {
-                                _languageText = LocalizationHelper.GetLanguageString("Please use the USE statement to select a particular database first.", "form", GetType().Name, "msg", "SelectDatabaseFirst", "Text");
-                                SetEditorStatusBarInfo(_languageText, Color.DarkRed);
-                            }
-                            else
-                            {
-                                TransferValueToMainForm($"UpdateDatabaseInfo`{DatabaseSqlExecutor.DatabaseName}");
-                            }
-
-                            break;
-                        }
-                }
-
-                c1GridAutoReplaceInfo.Cursor = Cursors.Default;
-                c1GridTabList.Cursor = Cursors.Default;
-                c1GridSqlNavigator.Cursor = Cursors.Default;
-                c1GridSchemaBrowser.Cursor = Cursors.Default;
-
-                using (TraceLogger.Time("Set Grid Style for SchemaBrowser"))
-                {
-                    GridHelper.SetGridVisualStyle(c1GridSchemaBrowser, 10);
-                }
-
-                c1GridSchemaBrowser.AllowRowSizing = RowSizingEnum.None;
-
-                ApplyCommitRollbackButtonState(AppConfigHelper.IsNotCommitYet);
-
-                if (!AppConfigHelper.IsNotCommitYet)
-                {
-                    DisconnectDatabase();
-                }
-
-                using (TraceLogger.Time("Auto Resize Grid Column Width"))
-                {
-                    AutoResizeGridColumnWidth();
+                    BuildAutoCompleteMenu();
                 }
             }
-            finally
+
+            if ((_currentSourceType == DataSourceType.SqlServer || _currentSourceType == DataSourceType.MySql)
+                && string.IsNullOrEmpty(DatabaseSqlExecutor.DatabaseName))
             {
-                form.Dispose();
+                _languageText = LocalizationHelper.GetLanguageString("Please use the USE statement to select a particular database first.", "form", GetType().Name, "msg", "SelectDatabaseFirst", "Text");
+                SetEditorStatusBarInfo(_languageText, Color.DarkRed);
             }
+
+            //Creating an editor only reflects the transaction state; it never closes the shared session.
+            ApplyCommitRollbackButtonState(AppConfigHelper.IsNotCommitYet);
         }
 
         private void FinalizeFormLoadLayoutAndEditorSettings()
         {
-            txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblSchemaFilterPosition.Left - lblSchemaFilterPosition.Width - 2, 21);
-
-            using (TraceLogger.Time("Auto Resize Grid Column Width for Schema"))
-            {
-                AutoResizeGridColumnWidthForSchema();
-            }
-
-            using (TraceLogger.Time("Auto Resize Grid Column Width for Windows List"))
-            {
-                ResizeTabListGrid();
-            }
-
-            if ((DataTable)c1GridSqlNavigator.DataSource == null)
-            {
-                tabSqlNavigator.TabVisible = false;
-            }
-            else
-            {
-                using (TraceLogger.Time("Auto Resize Grid Column Width for Sql Navigator"))
-                {
-                    ResizeSqlNavigatorGrid();
-                }
-            }
-
             using (TraceLogger.Time("ReloadQueryEditorSetting - Apply Ediotr Setting"))
             {
                 ReloadQueryEditorSetting();
             }
-
-            tmrCheckIdleTime.Enabled = MyGlobal.ShowColumnInfo == -1;
         }
     }
 }

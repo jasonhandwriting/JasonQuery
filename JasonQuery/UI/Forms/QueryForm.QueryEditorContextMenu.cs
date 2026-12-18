@@ -6,6 +6,7 @@ using JasonQuery.Core.Database.Execution;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Text;
 using JasonQuery.UI.Helpers;
+using JasonQuery.UI.LeftPanel;
 using System;
 using System.Drawing;
 using System.Windows.Forms;
@@ -14,6 +15,8 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
+        private SharedSchemaMetadataSnapshot _editorBrowserOpeningSnapshot;
+
         private ToolStripMenuItem _menuSql2CSharp1;
         private ToolStripMenuItem _menuSql2CSharp2;
         private ToolStripMenuItem _menuSql2CSharp3;
@@ -117,26 +120,60 @@ namespace JasonQuery.UI.Forms
             BindEditorMenuClick
             (
                 QueryEditorColumn.SchemaBrowserTable,
-                () =>
-                {
-                    var payload = GetEditorObjectMenuPayload(QueryEditorColumn.SchemaBrowserTable);
-
-                    MyGlobal.DisplaySchemaBrowser(payload.SchemaNode, payload.SchemaType, payload.SchemaName, payload.SchemaDbo, payload.ObjectId, true);
-                }
+                () => OpenSchemaBrowserFromEditorMenu(QueryEditorColumn.SchemaBrowserTable)
             );
 
             BindEditorMenuClick
             (
                 QueryEditorColumn.SchemaBrowserView,
-                () =>
-                {
-                    var payload = GetEditorObjectMenuPayload(QueryEditorColumn.SchemaBrowserView);
-
-                    MyGlobal.DisplaySchemaBrowser(payload.SchemaNode, payload.SchemaType, payload.SchemaName, payload.SchemaDbo, payload.ObjectId);
-                }
+                () => OpenSchemaBrowserFromEditorMenu(QueryEditorColumn.SchemaBrowserView)
             );
 
             BindEditorMenuClick(QueryEditorColumn.GenerateSql, ShowGenerateSqlFormFromEditorMenu);
+        }
+
+        private MainForm GetEditorSchemaBrowserHost()
+        {
+            return Parent?.FindForm() as MainForm;
+        }
+
+        private void OpenSchemaBrowserFromEditorMenu(int menuIndex)
+        {
+            var capturedSnapshot = _editorBrowserOpeningSnapshot;
+
+            _editorBrowserOpeningSnapshot = null;
+
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            var mainForm = GetEditorSchemaBrowserHost();
+
+            if (mainForm == null)
+            {
+                ShowExceptionMessage(new InvalidOperationException("The SQL Editor host could not be resolved."));
+
+                return;
+            }
+
+            try
+            {
+                var payload = GetEditorObjectMenuPayload(menuIndex);
+
+                if (!mainForm.TryResolveEditorSchemaBrowserOpeningSelection(this, capturedSnapshot, _currentSourceType, payload.SchemaNode, payload.SchemaType, payload.SchemaName, payload.SchemaDbo, payload.ObjectId, out var selection))
+                {
+                    mainForm.ShowSchemaBrowserOpeningUnavailable();
+
+                    return;
+                }
+
+                mainForm.TryOpenSchemaBrowserTab(selection);
+            }
+            catch (Exception ex)
+            {
+                ShowExceptionMessage(ex);
+            }
         }
 
         private void ShowGenerateSqlFormFromEditorMenu()
@@ -327,6 +364,7 @@ namespace JasonQuery.UI.Forms
             try
             {
                 editor.Redo();
+
                 lblInfo.Text = string.Empty;
             }
             catch (Exception ex)
@@ -345,6 +383,7 @@ namespace JasonQuery.UI.Forms
             try
             {
                 CopySelectedEditorText("ApplyEditorMenu(01)");
+
                 editor.Clear();
             }
             catch (Exception ex)
@@ -363,6 +402,7 @@ namespace JasonQuery.UI.Forms
             try
             {
                 Clipboard.Clear();
+
                 CopySelectedEditorText("ApplyEditorMenu(03)");
             }
             catch (Exception ex)

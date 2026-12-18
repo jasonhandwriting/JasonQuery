@@ -60,7 +60,9 @@ namespace JasonQuery.UI.LeftPanel
                 ObjectId = selection.ObjectId ?? string.Empty,
                 CreateDate = selection.CreateDate ?? string.Empty,
                 ModifyDate = selection.ModifyDate ?? string.Empty,
-                PackageSpecBody = selection.PackageSpecBody ?? string.Empty
+                PackageSpecBody = selection.PackageSpecBody ?? string.Empty,
+                OracleSelectedOwner = selection.OracleSelectedOwner ?? string.Empty,
+                HasQualifiedOracleSelectedOwner = selection.HasQualifiedOracleSelectedOwner
             };
 
             return SchemaExplorerActionRouter.TryDispatch(context, activeTabIdentity, receiver, portable, action);

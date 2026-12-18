@@ -62,7 +62,7 @@ namespace JasonQuery.UI.LeftPanel
                             return false;
                         }
 
-                        if (target == LeftPanelTargetKind.SchemaBrowserForm)
+                        if (target == LeftPanelTargetKind.SchemaBrowserForm || target == LeftPanelTargetKind.OtherForm)
                         {
                             pasteText += ";";
                         }
@@ -100,28 +100,7 @@ namespace JasonQuery.UI.LeftPanel
                         break;
                     }
                 case DataSourceType.PostgreSql:
-                    {
-                        if (string.IsNullOrWhiteSpace(selection.SchemaNode))
-                        {
-                            return false;
-                        }
-
-                        sql = $"select * from {selection.SchemaNode}.{name}";
-                        break;
-                    }
                 case DataSourceType.SqlServer:
-                    {
-                        if (string.IsNullOrWhiteSpace(selection.SchemaDbo))
-                        {
-                            return false;
-                        }
-
-                        var prefix = selection.SchemaDbo + ".";
-                        var table = name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? name.Substring(prefix.Length) : name;
-
-                        sql = $"select * from {selection.SchemaDbo}.{table}";
-                        break;
-                    }
                 case DataSourceType.MySql:
                     {
                         sql = $"select * from {name}";

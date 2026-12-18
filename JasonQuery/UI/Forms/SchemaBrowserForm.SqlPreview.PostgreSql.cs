@@ -4,6 +4,8 @@ using JasonLibrary.Core.Schema;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.DmlPreview;
+using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.UI.Helpers;
 using System;
@@ -17,13 +19,150 @@ namespace JasonQuery.UI.Forms
 {
     public partial class SchemaBrowserForm
     {
+        private List<string> _postgreSqlPreviewStatements;
+
+        private void ClearPostgreSqlPreview()
+        {
+            _postgreSqlPreviewStatements = null;
+            editorSqlPreview.ReadOnly = false;
+            editorSqlPreview.Text = string.Empty;
+            editorSqlPreview.ReadOnly = true;
+            btnApplyEditSqlPreview.Enabled = false;
+        }
+
+        private string RejectPostgreSqlPreview()
+        {
+            ClearPostgreSqlPreview();
+            Cursor = Cursors.Default;
+            MessageBox.Show("The PostgreSQL table, column or original row could not be verified. No SQL batch was generated. Review your changes or refresh the table.", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+            return string.Empty;
+        }
+
+        private DataRow ResolvePostgreSqlGridRow(int displayRowIndex)
+        {
+            if (displayRowIndex < 0)
+            {
+                return null;
+            }
+
+            var view = c1GridData.GetDataBoundItem(displayRowIndex) as DataRowView;
+
+            return view != null && IsUsableTableDataRow(view.Row) && ReferenceEquals(view.Row.Table, _dtTableData) ? view.Row : null;
+        }
+
+        private bool TryGetPostgreSqlBrowserColumn(string name, out ColumnInfo info)
+        {
+            info = null;
+
+            return IsPostgreSqlBrowserWriteTargetCurrent() && _columnInfoCollector != null
+                   && _columnInfoCollector.TryGet(name, SchemaNode, _selectedTableName, out info);
+        }
+
+        private bool IsPostgreSqlBrowserWriteTargetCurrent()
+        {
+            var selection = _currentSchemaBrowserSelection;
+
+            return _currentSourceType == DataSourceType.PostgreSql && DatabaseSqlExecutor.CurrentDataSource == DataSourceType.PostgreSql
+                   && selection != null && selection.SourceType == DataSourceType.PostgreSql && selection.CanDisplayObject
+                   && string.Equals(selection.SchemaType, SchemaObjectNames.Tables, StringComparison.Ordinal)
+                   && string.Equals(selection.SchemaNode, SchemaNode, StringComparison.Ordinal)
+                   && string.Equals(selection.SchemaName, _selectedTableName, StringComparison.Ordinal);
+        }
+
+        private IReadOnlyList<DmlPreviewPrimaryKeyColumn> GetPostgreSqlBrowserPrimaryKeys(DataTable table)
+        {
+            if (table == null || _columnInfoCollector == null || !IsPostgreSqlBrowserWriteTargetCurrent())
+            {
+                return null;
+            }
+
+            if (_dtStructuredSchemaTable == null || !_dtStructuredSchemaTable.Columns.Contains("ColumnName")
+                || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(table, MyGlobal.Row_Id_PK_JQ, out _)
+                || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(table, _identifyColumnName, out _))
+            {
+                return null;
+            }
+
+            var catalogNames = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (DataRow row in _dtStructuredSchemaTable.Rows)
+            {
+                var name = row.GetSafeString("ColumnName");
+
+                if (string.IsNullOrWhiteSpace(name) || !catalogNames.Add(name)
+                    || string.Equals(name, MyGlobal.Row_Id_PK_JQ, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, _identifyColumnName, StringComparison.OrdinalIgnoreCase)
+                    || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(table, name, out _))
+                {
+                    return null;
+                }
+            }
+
+            if (catalogNames.Count == 0 || catalogNames.Count != table.Columns.Count - 2)
+            {
+                return null;
+            }
+
+            foreach (DataColumn column in table.Columns)
+            {
+                if (string.Equals(column.ColumnName, MyGlobal.Row_Id_PK_JQ, StringComparison.Ordinal) || string.Equals(column.ColumnName, _identifyColumnName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!catalogNames.Contains(column.ColumnName) || !TryGetPostgreSqlBrowserColumn(column.ColumnName, out _))
+                {
+                    return null;
+                }
+            }
+
+            var keys = new List<DmlPreviewPrimaryKeyColumn>();
+
+            foreach (var info in _columnInfoCollector.GetAll())
+            {
+                if (info == null || !string.Equals(info.BaseSchemaName, SchemaNode, StringComparison.Ordinal)
+                    || !string.Equals(info.BaseTableName, _selectedTableName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                //The CTID projection may itself carry base-table metadata. Real catalog columns were checked above.
+                if (string.Equals(info.ColumnName, MyGlobal.Row_Id_PK_JQ, StringComparison.Ordinal)
+                    || string.Equals(info.ColumnName, _identifyColumnName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!info.IsPrimaryKey)
+                {
+                    continue;
+                }
+
+                if (!DmlPreviewWhereConditionBuilder.TryGetExactColumn(table, info.ColumnName, out _))
+                {
+                    return null;
+                }
+
+                keys.Add(new DmlPreviewPrimaryKeyColumn
+                {
+                    ColumnName = info.ColumnName,
+                    ColumnInfo = info,
+                    OrdinalPosition = GetBinaryColumnOrdinal(info.ColumnName)
+                });
+            }
+
+            return keys;
+        }
+
         private string GenerateSqlPreview_PostgreSql()
         {
+            ClearPostgreSqlPreview();
             Cursor = Cursors.WaitCursor;
 
-            var finalInsertSql = string.Empty;
-            var finalDeleteSql = string.Empty;
-            var finalUpdateSql = string.Empty;
+            var insertStatements = new List<string>();
+            var deleteStatements = new List<string>();
+            var updateStatements = new List<string>();
             var isUpperCase = MyLibrary.SqlFormatterConvertCaseForKeywordsCase == 1;
             var tableName = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, SchemaNode, _selectedTableName);
 
@@ -37,6 +176,11 @@ namespace JasonQuery.UI.Forms
 
                 Cursor = Cursors.Default;
                 return editorSqlPreview.Text;
+            }
+
+            if (string.IsNullOrEmpty(tableName) || !ReferenceEquals(dt, _dtTableData) || GetPostgreSqlBrowserPrimaryKeys(dt) == null)
+            {
+                return RejectPostgreSqlPreview();
             }
 
             var defaultValueMap = BuildDefaultValueMap();
@@ -60,7 +204,7 @@ namespace JasonQuery.UI.Forms
                                                 )
                                                .GroupBy
                                                 (
-                                                    row => row.GetSafeString("ColumnName").Trim()
+                                                    row => row.GetSafeString("ColumnName")
                                                 )
                                                .ToDictionary
                                                 (
@@ -114,61 +258,14 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            IReadOnlyList<DmlPreviewPrimaryKeyColumn> GetPostgreSqlPrimaryKeyColumns()
-            {
-                if (_columnInfoCollector == null)
-                {
-                    return Array.Empty<DmlPreviewPrimaryKeyColumn>();
-                }
-
-                return _columnInfoCollector.GetAll()
-                                           .Where
-                                            (
-                                                columnInfo => columnInfo != null && columnInfo.IsPrimaryKey
-                                            )
-                                           .Select
-                                            (
-                                                columnInfo => new DmlPreviewPrimaryKeyColumn
-                                                              {
-                                                                  ColumnName = columnInfo.ColumnName,
-                                                                  OrdinalPosition = GetColumnOrdinalForSqlPreview(columnInfo.ColumnName),
-                                                                  ColumnInfo = columnInfo
-                                                              }
-                                            )
-                                           .ToList();
-            }
-
-            int GetColumnOrdinalForSqlPreview(string columnName)
-            {
-                if (_dtStructuredSchemaTable == null || _dtStructuredSchemaTable.Rows.Count == 0)
-                {
-                    return int.MaxValue;
-                }
-
-                if (!_dtStructuredSchemaTable.Columns.Contains("ColumnName") || !_dtStructuredSchemaTable.Columns.Contains("ID"))
-                {
-                    return int.MaxValue;
-                }
-
-                var row = _dtStructuredSchemaTable.AsEnumerable()
-                                                  .FirstOrDefault
-                                                   (
-                                                       item => string.Equals(item.GetSafeString("ColumnName"), columnName, StringComparison.Ordinal)
-                                                   );
-
-                if (row == null)
-                {
-                    return int.MaxValue;
-                }
-
-                var idText = row.GetSafeString("ID");
-
-                return int.TryParse(idText, out var id) ? id : int.MaxValue;
-            }
-
             string BuildPostgreSqlWhereCondition(DataRow currentRow)
             {
-                var primaryKeyColumns = GetPostgreSqlPrimaryKeyColumns();
+                var primaryKeyColumns = GetPostgreSqlBrowserPrimaryKeys(currentRow?.Table);
+
+                if (primaryKeyColumns == null)
+                {
+                    return string.Empty;
+                }
 
                 var result = DmlPreviewWhereConditionBuilder.Build
                              (
@@ -204,23 +301,23 @@ namespace JasonQuery.UI.Forms
 
                     if (string.IsNullOrWhiteSpace(whereConditionString))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
                     var deleteSql = DmlPreviewSqlBuilder.BuildDelete(tableName, whereConditionString, isUpperCase);
 
                     if (string.IsNullOrEmpty(deleteSql))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
-                    finalDeleteSql += $"{deleteSql}\r\n\r\n";
+                    deleteStatements.Add(deleteSql);
                     continue;
                 }
 
                 if (!IsNewOrCloneOperation(operationMode))
                 {
-                    continue;
+                    return RejectPostgreSqlPreview();
                 }
 
                 if (!HasAnyInsertValue(dataRow))
@@ -230,20 +327,19 @@ namespace JasonQuery.UI.Forms
 
                 var insertFields = new StringBuilder();
                 var insertValues = new StringBuilder();
-                var gridRow = c1GridData.Splits[0].Rows[row];
 
                 foreach (C1DataColumn column in c1GridData.Columns)
                 {
                     var columnName = column.DataField;
 
-                    if (string.Equals(columnName, MyGlobal.Row_Id_PK_JQ, StringComparison.OrdinalIgnoreCase) || string.Equals(columnName, _identifyColumnName, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(columnName, MyGlobal.Row_Id_PK_JQ, StringComparison.Ordinal) || string.Equals(columnName, _identifyColumnName, StringComparison.Ordinal))
                     {
                         continue;
                     }
 
-                    if (_columnInfoCollector == null || !_columnInfoCollector.TryGet(columnName, out var columnInfo))
+                    if (!TryGetPostgreSqlBrowserColumn(columnName, out var columnInfo))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
                     if (!IsTableDataColumnEditable(columnInfo))
@@ -251,11 +347,23 @@ namespace JasonQuery.UI.Forms
                         continue; //如果欄位不支援更新，就略過不處理
                     }
 
+                    var quotedColumnName = DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, columnName);
+
+                    if (string.IsNullOrEmpty(quotedColumnName) || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(dataRow.Table, columnName, out var valueColumn))
+                    {
+                        return RejectPostgreSqlPreview();
+                    }
+
                     var defaultValue = GetDefaultValue(columnName);
-                    var cellValue = column.CellText(gridRow.DataRowIndex);
+                    var cellValue = Convert.ToString(dataRow[valueColumn]);
                     var sqlValue = ConvertPostgreSqlCellValueToSqlLiteral(cellValue, columnInfo, defaultValue);
 
-                    insertFields.Append($"{columnName}, ");
+                    if (string.IsNullOrWhiteSpace(sqlValue))
+                    {
+                        return RejectPostgreSqlPreview();
+                    }
+
+                    insertFields.Append($"{quotedColumnName}, ");
                     insertValues.Append($"{sqlValue}, ");
                 }
 
@@ -264,31 +372,36 @@ namespace JasonQuery.UI.Forms
 
                 if (string.IsNullOrWhiteSpace(fields))
                 {
-                    continue;
+                    return RejectPostgreSqlPreview();
                 }
 
                 var insertSql = DmlPreviewSqlBuilder.BuildInsert(tableName, fields, values, isUpperCase);
 
                 if (string.IsNullOrEmpty(insertSql))
                 {
-                    continue;
+                    return RejectPostgreSqlPreview();
                 }
 
-                finalInsertSql += $"{insertSql}\r\n\r\n";
+                insertStatements.Add(insertSql);
             }
 
             if (_modifiedCells.Count > 0) //處理 Update Cells
             {
-                var modifiedRowGroups = GetModifiedCellDisplayRowGroups();
+                var modifiedRowGroups = GetModifiedCellDisplayRowGroups().ToList();
+
+                if (modifiedRowGroups.Sum(group => group.Count()) != _modifiedCells.Count)
+                {
+                    return RejectPostgreSqlPreview();
+                }
 
                 foreach (var rowGroup in modifiedRowGroups)
                 {
                     var rowIndex = rowGroup.Key;
-                    var dataRow = GetDataRowFromGridDisplayRow(c1GridData, rowIndex);
+                    var dataRow = ResolvePostgreSqlGridRow(rowIndex);
 
                     if (!IsUsableTableDataRow(dataRow))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
                     var operationMode = dataRow.GetSafeString(_identifyColumnName);
@@ -306,31 +419,43 @@ namespace JasonQuery.UI.Forms
 
                         if (columnIndex < 0 || columnIndex >= c1GridData.Columns.Count)
                         {
-                            continue;
+                            return RejectPostgreSqlPreview();
                         }
 
                         var columnName = c1GridData.Columns[columnIndex].DataField;
 
-                        if (string.Equals(columnName, MyGlobal.Row_Id_PK_JQ, StringComparison.OrdinalIgnoreCase) || string.Equals(columnName, _identifyColumnName, StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(columnName, MyGlobal.Row_Id_PK_JQ, StringComparison.Ordinal) || string.Equals(columnName, _identifyColumnName, StringComparison.Ordinal))
                         {
                             continue;
                         }
 
-                        if (_columnInfoCollector == null || !_columnInfoCollector.TryGet(columnName, out var columnInfo))
+                        if (!TryGetPostgreSqlBrowserColumn(columnName, out var columnInfo))
                         {
-                            continue;
+                            return RejectPostgreSqlPreview();
                         }
 
                         if (!IsTableDataColumnEditable(columnInfo))
                         {
-                            continue;
+                            return RejectPostgreSqlPreview();
+                        }
+
+                        var quotedColumnName = DmlPreviewSqlBuilder.QuoteIdentifier(DataSourceType.PostgreSql, columnName);
+
+                        if (string.IsNullOrEmpty(quotedColumnName) || !DmlPreviewWhereConditionBuilder.TryGetExactColumn(dataRow.Table, columnName, out var valueColumn))
+                        {
+                            return RejectPostgreSqlPreview();
                         }
 
                         var defaultValue = GetDefaultValue(columnName);
-                        var cellValue = dataRow.Table.Columns.Contains(columnName) ? dataRow.GetSafeString(columnName) : dataRow[columnIndex]?.ToString();
+                        var cellValue = Convert.ToString(dataRow[valueColumn]);
                         var sqlValue = ConvertPostgreSqlCellValueToSqlLiteral(cellValue, columnInfo, defaultValue);
 
-                        updateColumnNameAndValue.AppendLine($"{new string(' ', 7)}{columnName} = {sqlValue},");
+                        if (string.IsNullOrWhiteSpace(sqlValue))
+                        {
+                            return RejectPostgreSqlPreview();
+                        }
+
+                        updateColumnNameAndValue.AppendLine($"{new string(' ', 7)}{quotedColumnName} = {sqlValue},");
                     }
 
                     if (updateColumnNameAndValue.Length == 0)
@@ -343,25 +468,31 @@ namespace JasonQuery.UI.Forms
 
                     if (string.IsNullOrWhiteSpace(whereConditionString))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
                     var updateSql = DmlPreviewSqlBuilder.BuildUpdate(tableName, setClause.Trim(), whereConditionString, isUpperCase);
 
                     if (string.IsNullOrEmpty(updateSql))
                     {
-                        continue;
+                        return RejectPostgreSqlPreview();
                     }
 
-                    finalUpdateSql += $"{updateSql}\r\n\r\n";
+                    updateStatements.Add(updateSql);
                 }
             }
 
             editorSqlPreview.ReadOnly = false;
-            editorSqlPreview.Text = $"{finalDeleteSql}{finalInsertSql}{finalUpdateSql}".TrimEnd('\r', '\n');
+
+            var statements = deleteStatements.Concat(insertStatements).Concat(updateStatements).ToList();
+
+            editorSqlPreview.Text = string.Join("\r\n\r\n", statements);
             editorSqlPreview.ReadOnly = true;
 
+            _postgreSqlPreviewStatements = statements;
+            btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
             Cursor = Cursors.Default;
+
             return editorSqlPreview.Text;
         }
     }

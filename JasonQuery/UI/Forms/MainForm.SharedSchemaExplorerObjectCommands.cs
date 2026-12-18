@@ -3,12 +3,17 @@ using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Metadata;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using JasonQuery.UI.Helpers;
 using JasonQuery.UI.LeftPanel;
 using System;
+using System.Data;
+using System.Linq;
 using System.Windows.Forms;
+using TabPage = Crownwood.Magic.Controls.TabPage;
 
 namespace JasonQuery.UI.Forms
 {
@@ -17,6 +22,9 @@ namespace JasonQuery.UI.Forms
     {
         private void SharedSchemaObjectMenuClick(object sender, EventArgs e)
         {
+            //A menu command, including a modal Viewer, cannot inherit a Grid left gesture.
+            _sharedSchemaMouseGestureGate.Cancel();
+
             if (!(sender is ToolStripMenuItem item) || !(item.Tag is SharedSchemaExplorerMenuCommand command) || !item.Enabled || !ReferenceEquals(item.Owner, _sharedSchemaCopyContextMenu))
             {
                 return;
@@ -32,12 +40,12 @@ namespace JasonQuery.UI.Forms
             var isReadOnlyAction = context != null
                                    && selection != null
                                    && SharedSchemaExplorerObjectCommandPolicy.CanOfferReadOnlyAction
-                                   (
-                                       context.ActiveTarget,
-                                       selection,
-                                       command,
-                                       CanHandleSharedSchemaExplorerInput(_sharedSchemaExplorerGrid)
-                                   );
+                                      (
+                                          context.ActiveTarget,
+                                          selection,
+                                          command,
+                                          CanHandleSharedSchemaExplorerInput(_sharedSchemaExplorerGrid)
+                                      );
 
             if (selection == null || state == null || context == null || !context.IsConnected || !context.SchemaReady
                 || state.ConnectionRevision != _sharedSchemaMenuConnectionRevision
@@ -100,16 +108,19 @@ namespace JasonQuery.UI.Forms
                     case SharedSchemaExplorerMenuCommand.ShowDdl:
                         {
                             ShowSharedSchemaDdl(selection);
+
                             break;
                         }
                     case SharedSchemaExplorerMenuCommand.OpenSchemaBrowser:
                         {
-                            OpenSharedSchemaBrowser(selection);
+                            TryOpenSchemaBrowserTab(selection);
+
                             break;
                         }
                     case SharedSchemaExplorerMenuCommand.GenerateSqlStatement:
                         {
                             OpenSharedGenerateSql(selection, activeTab.AccessibleDescription);
+
                             break;
                         }
                     case SharedSchemaExplorerMenuCommand.CommentTable:
@@ -405,6 +416,7 @@ namespace JasonQuery.UI.Forms
 
             if (!NonOracleSharedAddColumnPreviewPolicy.IsSameSelection(captured, current)
                 || !NonOracleSharedAddColumnPreviewPolicy.TryCreate(current, out var target)
+                || !NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(current, false)
                 || current.Kind != SchemaExplorerSelectionKind.SchemaObject || current.IsColumnInfoRow)
             {
                 return false;
@@ -508,7 +520,8 @@ namespace JasonQuery.UI.Forms
 
             if (!NonOracleSharedColumnDdlBridgePolicy.IsSameColumnDataRow(captured, current)
                 || !NonOracleSharedColumnDdlBridgePolicy.IsQualifiedColumnDataRow(current)
-                || !NonOracleSharedAddColumnPreviewPolicy.TryCreate(current, out var target))
+                || !NonOracleSharedAddColumnPreviewPolicy.TryCreate(current, out var target)
+                || !NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(current, true))
             {
                 return false;
             }
@@ -563,8 +576,7 @@ namespace JasonQuery.UI.Forms
             MySqlVerifiedColumnDefinitionSnapshot completeDefinitionPreview = null;
             var completeDefinitionBlockReason = string.Empty;
 
-            var requiresMySqlDefinition = target.SourceType == DataSourceType.MySql && (mode == EditColumnMode.Comment
-                || (mode == EditColumnMode.Rename && !modernMySqlRenamePreview));
+            var requiresMySqlDefinition = target.SourceType == DataSourceType.MySql && (mode == EditColumnMode.Comment || (mode == EditColumnMode.Rename && !modernMySqlRenamePreview));
 
             if (requiresMySqlDefinition)
             {
@@ -692,6 +704,7 @@ namespace JasonQuery.UI.Forms
 
             if (!NonOracleSharedAddColumnPreviewPolicy.IsSameSelection(captured, current)
                 || !NonOracleSharedAddColumnPreviewPolicy.TryCreate(current, out var target)
+                || !NonOracleSharedAddColumnPreviewPolicy.CanDispatchSqlServerDdl(current, false)
                 || !target.OfflineSqlPreviewOnly)
             {
                 return false;
@@ -762,41 +775,291 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private static void OpenSharedSchemaBrowser(SchemaExplorerSelectionInfo selection)
+        //LR-S2b2c: both F7 and the Editor open a new targeted MDI child through this entry.
+        internal bool TryOpenSchemaBrowserTab(SchemaExplorerSelectionInfo selection)
         {
-            switch (selection.SourceType)
+            if (TransactionRecoveryState.Current.IsRequired)
             {
-                case DataSourceType.Oracle:
-                    {
-                        MyGlobal.DisplaySchemaBrowser(string.Empty, selection.SchemaType, selection.SchemaName);
-                        break;
-                    }
-                case DataSourceType.PostgreSql:
-                case DataSourceType.MySql:
-                    {
-                        MyGlobal.DisplaySchemaBrowser(selection.SchemaNode, selection.SchemaType, selection.SchemaName);
-                        break;
-                    }
-                case DataSourceType.SqlServer:
-                    {
-                        MyGlobal.DisplaySchemaBrowser(selection.SchemaNode, selection.SchemaType, selection.SchemaName, selection.SchemaDbo, selection.ObjectId);
-                        break;
-                    }
-                default:
-                    {
-                        break;
-                    }
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
+
+            if (selection == null || IsDisposed || Disposing || InvokeRequired
+                || _isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress)
+            {
+                return false;
+            }
+
+            var state = CaptureSharedLeftPanelHostState();
+            var context = CaptureLeftPanelContext();
+            var scope = GetSharedSchemaDatabaseScope();
+
+            if (context == null || !context.IsConnected || !context.SchemaReady || state == null || !state.HasActiveTab
+                || selection.SourceType != _currentSourceType || DatabaseSqlExecutor.CurrentDataSource != _currentSourceType
+                || !SharedSchemaMetadataSnapshotPolicy.CanBindForScope(state, _sharedSchemaMetadataSnapshot, _currentSourceType, scope)
+                || !SharedSchemaExplorerObjectCommandPolicy.CanExecute(context.ActiveTarget, selection, SharedSchemaExplorerMenuCommand.OpenSchemaBrowser))
+            {
+                ShowSchemaBrowserOpeningUnavailable();
+
+                return false;
+            }
+
+            //The existing Oracle Browser queries use the connected owner; a selected object from another owner must not silently become a same-named local object.
+            if (selection.SourceType == DataSourceType.Oracle
+                && (!selection.HasQualifiedOracleSelectedOwner
+                    || string.IsNullOrWhiteSpace(selection.OracleSelectedOwner)
+                    || !string.Equals(selection.OracleSelectedOwner, _sharedSchemaMetadataSnapshot.OracleVerifiedSessionUser, StringComparison.Ordinal)
+                    || !string.Equals(selection.SchemaNode, selection.OracleSelectedOwner, StringComparison.Ordinal)
+                    || !string.Equals(selection.OracleSelectedOwner, DatabaseSqlExecutor.DbUserUppercase, StringComparison.Ordinal)))
+            {
+                ShowSchemaBrowserOpeningUnavailable();
+
+                return false;
+            }
+
+            //Do not open a target in another Database using legacy Browser statements that may execute against the active Database. PostgreSQL SchemaNode is a schema, not a database.
+            if ((selection.SourceType == DataSourceType.SqlServer || selection.SourceType == DataSourceType.MySql)
+                && (string.IsNullOrWhiteSpace(DatabaseSqlExecutor.DatabaseName)
+                    || !string.Equals(selection.SchemaNode, DatabaseSqlExecutor.DatabaseName, StringComparison.Ordinal)))
+            {
+                ShowSchemaBrowserOpeningUnavailable();
+
+                return false;
+            }
+
+            if (selection.SourceType == DataSourceType.SqlServer
+                && (string.IsNullOrWhiteSpace(selection.ObjectId) || DatabaseSqlExecutor.DbServerVersion == "2000"))
+            {
+                ShowSchemaBrowserOpeningUnavailable();
+
+                return false;
+            }
+
+            //A new Browser owns a new portable selection. Never use a MainForm grid index in its private grid.
+            var initialSelection = new SchemaExplorerSelectionInfo
+            {
+                Kind = SchemaExplorerSelectionKind.ExternalObject,
+                SourceType = selection.SourceType,
+                DisplayRowIndex = -1,
+                GroupLevel = -1,
+                IsGroupRow = false,
+                IsColumnInfoRow = false,
+                SchemaNode = selection.SchemaNode,
+                SchemaType = selection.SchemaType,
+                SchemaName = selection.SchemaName,
+                SchemaDbo = selection.SchemaDbo,
+                ObjectId = selection.ObjectId,
+                CreateDate = selection.CreateDate,
+                ModifyDate = selection.ModifyDate,
+                PackageSpecBody = selection.PackageSpecBody,
+                OracleSelectedOwner = selection.OracleSelectedOwner,
+                HasQualifiedOracleSelectedOwner = selection.HasQualifiedOracleSelectedOwner
+            };
+
+            var hasExistingBrowser = tabControl1.TabPages.Cast<TabPage>().Any(page => page.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing);
+            var pageCreated = CreateNewTabCore(MyGlobal.SchemaBrowserTabName, MyGlobal.SchemaBrowserTabName, string.Empty, string.Empty, string.Empty, initialSelection);
+
+            if (pageCreated == null || !(pageCreated.Control is SchemaBrowserForm))
+            {
+                return false;
+            }
+
+            AppConfigHelper.HasMultiOpenSchemaBrowser = hasExistingBrowser;
+            mnuSchemaBrowser.Checked = true;
+
+            //SelectionChanged may fire before a newly created Browser finishes initialization.
+            TryFocusActiveBrowserObjectInSharedSchemaExplorer();
+
+            return true;
+        }
+
+        internal void ShowSchemaBrowserOpeningUnavailable()
+        {
+            var message = LocalizationHelper.GetLanguageString("The selected database object could not be verified. Refresh Schema Explorer and try again.", "form", "MainForm", "msg", "BrowserOpeningTargetUnavailable", "Text");
+
+            MessageBox.Show(this, message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+        }
+
+        //An Editor menu must remain tied to the published metadata and the originating QueryForm.
+        //No grid selection, new metadata query or reconnect is performed here.
+        internal SharedSchemaMetadataSnapshot CaptureEditorSchemaBrowserOpeningSnapshot(QueryForm source)
+        {
+            if (source == null || source.IsDisposed || source.Disposing || IsDisposed || Disposing || InvokeRequired
+                || _isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress
+                || !ReferenceEquals(tabControl1.SelectedTab?.Control, source))
+            {
+                return null;
+            }
+
+            var state = CaptureSharedLeftPanelHostState();
+            var context = CaptureLeftPanelContext();
+            var snapshot = _sharedSchemaMetadataSnapshot;
+
+            if (context == null || !context.IsConnected || !context.SchemaReady || context.ActiveTarget != LeftPanelTargetKind.QueryForm
+                || DatabaseSqlExecutor.CurrentDataSource != _currentSourceType
+                || !SharedSchemaMetadataSnapshotPolicy.CanBindForScope(state, snapshot, _currentSourceType, GetSharedSchemaDatabaseScope()))
+            {
+                return null;
+            }
+
+            return snapshot;
+        }
+
+        internal bool TryResolveEditorSchemaBrowserOpeningSelection(QueryForm source, SharedSchemaMetadataSnapshot capturedSnapshot,
+                                                                    DataSourceType sourceType, string schemaNode, string schemaType, string schemaName, string schemaDbo, string objectId,
+                                                                    out SchemaExplorerSelectionInfo selection)
+        {
+            selection = null;
+
+            if (capturedSnapshot == null || !ReferenceEquals(capturedSnapshot, CaptureEditorSchemaBrowserOpeningSnapshot(source))
+                || sourceType != capturedSnapshot.SourceType || !SchemaObjectTypeHelper.IsAny(schemaType, SchemaObjectNames.Tables, SchemaObjectNames.Views)
+                || string.IsNullOrWhiteSpace(schemaName) || string.IsNullOrWhiteSpace(schemaNode))
+            {
+                return false;
+            }
+
+            if (sourceType == DataSourceType.Oracle
+                && (!string.Equals(schemaNode, capturedSnapshot.OracleVerifiedSessionUser, StringComparison.Ordinal)
+                    || !string.Equals(schemaNode, DatabaseSqlExecutor.DbUserUppercase, StringComparison.Ordinal)))
+            {
+                return false;
+            }
+
+            if ((sourceType == DataSourceType.SqlServer || sourceType == DataSourceType.MySql)
+                && !string.Equals(schemaNode, DatabaseSqlExecutor.DatabaseName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (sourceType == DataSourceType.SqlServer && (string.IsNullOrWhiteSpace(schemaDbo) || string.IsNullOrWhiteSpace(objectId)))
+            {
+                return false;
+            }
+
+            var table = capturedSnapshot.Table;
+            var objectColumn = Array.IndexOf(capturedSnapshot.GroupColumns, "SchemaName") >= 0 ? "SchemaName" : "Schema_Browser";
+
+            if (table == null || !table.Columns.Contains(objectColumn) || !table.Columns.Contains("SchemaType"))
+            {
+                return false;
+            }
+
+            //The legacy Oracle editor resolves unquoted names in uppercase. Do not infer an OWNER from that token, and reject a case-variant metadata name rather than guessing.
+            var requestedName = sourceType == DataSourceType.Oracle ? schemaName.ToUpperInvariant() : schemaName;
+
+            if (sourceType == DataSourceType.SqlServer)
+            {
+                requestedName = schemaDbo + "." + schemaName;
+            }
+
+            SchemaExplorerSelectionInfo match = null;
+
+            foreach (DataRow row in table.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted || !string.Equals(NormalizeEditorOpeningMetadataText(ReadEditorOpeningMetadata(row, "SchemaType")), schemaType, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var metadataName = NormalizeEditorOpeningMetadataText(ReadEditorOpeningMetadata(row, objectColumn));
+                var metadataNode = ReadEditorOpeningMetadata(row, sourceType == DataSourceType.Oracle ? "OracleMetadataOwner" : "SchemaNode");
+
+                if (sourceType == DataSourceType.Oracle)
+                {
+                    if (!string.Equals(metadataName, requestedName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(metadataName, requestedName, StringComparison.Ordinal) || !string.Equals(metadataNode, schemaNode, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+                else if (!string.Equals(metadataName, requestedName, StringComparison.Ordinal) || !string.Equals(metadataNode, schemaNode, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var metadataDbo = ReadEditorOpeningMetadata(row, "SchemaDbo");
+                var metadataId = ReadEditorOpeningMetadata(row, "ObjectID");
+
+                //A SQL Server match requires the same full object identity from both sources.
+                //Never substitute a same-named object or the first row from another schema.
+                if (sourceType == DataSourceType.SqlServer
+                    && (!string.Equals(metadataDbo, schemaDbo, StringComparison.Ordinal)
+                        || !string.Equals(metadataId, objectId, StringComparison.Ordinal)))
+                {
+                    return false;
+                }
+
+                //Several rows may describe the columns of one object. All matching rows must agree on its identity; the portable selection does not contain a grid row index.
+                var createDate = ReadEditorOpeningMetadata(row, "CreateDate");
+                var modifyDate = ReadEditorOpeningMetadata(row, "ModifyDate");
+
+                if (match != null)
+                {
+                    if (!string.Equals(match.SchemaDbo, metadataDbo, StringComparison.Ordinal)
+                        || !string.Equals(match.ObjectId, metadataId, StringComparison.Ordinal)
+                        || !string.Equals(match.CreateDate, createDate, StringComparison.Ordinal)
+                        || !string.Equals(match.ModifyDate, modifyDate, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
+                match = new SchemaExplorerSelectionInfo
+                {
+                    Kind = SchemaExplorerSelectionKind.ExternalObject,
+                    SourceType = sourceType,
+                    SchemaType = schemaType,
+                    SchemaNode = metadataNode,
+                    SchemaName = metadataName,
+                    SchemaDbo = metadataDbo,
+                    ObjectId = metadataId,
+                    CreateDate = createDate,
+                    ModifyDate = modifyDate,
+                    OracleSelectedOwner = sourceType == DataSourceType.Oracle ? metadataNode : string.Empty,
+                    HasQualifiedOracleSelectedOwner = sourceType == DataSourceType.Oracle
+                };
+            }
+
+            if (match == null || !ReferenceEquals(capturedSnapshot, CaptureEditorSchemaBrowserOpeningSnapshot(source)))
+            {
+                return false;
+            }
+
+            selection = match;
+            return true;
+        }
+
+        private static string ReadEditorOpeningMetadata(DataRow row, string column)
+        {
+            return row.Table.Columns.Contains(column) ? Convert.ToString(row[column]) : string.Empty;
+        }
+
+        private static string NormalizeEditorOpeningMetadataText(string text)
+        {
+            var separatorIndex = text.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
+
+            return separatorIndex >= 0 ? text.Substring(0, separatorIndex) : text;
         }
 
         private static void OpenSharedGenerateSql(SchemaExplorerSelectionInfo selection, string activeTabIdentity)
         {
+            if (!SharedSchemaExplorerObjectCommandPolicy.TryGetGenerateSqlIdentity(selection, out var scope, out var schema, out var rawName))
+            {
+                return;
+            }
+
             using (var form = new GenerateSqlForm())
             {
                 form.SchemaType = selection.SchemaType;
-                form.SchemaNode = selection.SchemaNode;
-                form.SchemaDbo = selection.SchemaDbo;
-                form.SchemaName = SharedSchemaExplorerObjectCommandPolicy.GetGenerateSqlObjectName(selection);
+                form.SchemaNode = scope;
+                form.SchemaDbo = schema;
+                form.SchemaName = rawName;
                 form.ObjectId = selection.ObjectId;
                 form.AccessibleDescriptionString = activeTabIdentity ?? string.Empty;
 

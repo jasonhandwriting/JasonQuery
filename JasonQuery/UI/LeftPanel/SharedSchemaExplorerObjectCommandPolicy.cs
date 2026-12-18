@@ -1,4 +1,5 @@
 ﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using System;
@@ -38,8 +39,7 @@ namespace JasonQuery.UI.LeftPanel
                 return false;
             }
 
-            //F7-U4B-C1: allow only a qualified object-level C1 group
-            //to open existing read-only forms. Never widen DDL authorization.
+            //F7-U4B-C1: allow only a qualified object-level C1 group to open existing read-only forms. Never widen DDL authorization.
             var isQualifiedReadOnlyObjectGroup = selection.IsGroupRow
                 && selection.Kind == SchemaExplorerSelectionKind.SchemaObject
                 && !selection.IsColumnInfoRow
@@ -88,7 +88,7 @@ namespace JasonQuery.UI.LeftPanel
             {
                 case SharedSchemaExplorerMenuCommand.ShowDdl:
                     {
-                        if (target != LeftPanelTargetKind.QueryForm && target != LeftPanelTargetKind.OtherForm)
+                        if (target != LeftPanelTargetKind.QueryForm && target != LeftPanelTargetKind.SchemaBrowserForm && target != LeftPanelTargetKind.OtherForm)
                         {
                             return false;
                         }
@@ -97,7 +97,7 @@ namespace JasonQuery.UI.LeftPanel
                     }
                 case SharedSchemaExplorerMenuCommand.OpenSchemaBrowser:
                     {
-                        return (target == LeftPanelTargetKind.QueryForm || target == LeftPanelTargetKind.OtherForm) && SchemaObjectTypeHelper.IsAny(selection.SchemaType, SchemaObjectNames.Tables, SchemaObjectNames.Views) && HasRequiredObjectScope(selection);
+                        return (target == LeftPanelTargetKind.QueryForm || target == LeftPanelTargetKind.SchemaBrowserForm || target == LeftPanelTargetKind.OtherForm) && SchemaObjectTypeHelper.IsAny(selection.SchemaType, SchemaObjectNames.Tables, SchemaObjectNames.Views) && HasRequiredObjectScope(selection);
                     }
                 case SharedSchemaExplorerMenuCommand.GenerateSqlStatement:
                     {
@@ -253,6 +253,92 @@ namespace JasonQuery.UI.LeftPanel
                         return false;
                     }
             }
+        }
+
+        //Resolve raw identity for the shared F7 Generator handoff, never from a SQL-ready caption.
+        public static bool TryGetGenerateSqlIdentity(SchemaExplorerSelectionInfo selection, out string scope, out string schema, out string rawName)
+        {
+            scope = string.Empty;
+            schema = string.Empty;
+            rawName = string.Empty;
+
+            if (selection == null || !selection.CanDisplayObject || selection.IsColumnInfoRow
+                || string.IsNullOrWhiteSpace(selection.SchemaName)
+                || !SchemaObjectTypeHelper.IsAny(selection.SchemaType, SchemaObjectNames.Tables, SchemaObjectNames.Views)
+                || (selection.IsGroupRow && (selection.Kind != SchemaExplorerSelectionKind.SchemaObject
+                    || selection.GroupLevel != SchemaExplorerGroupLevelPolicy.GetMinimumObjectGroupLevel(selection.SourceType))))
+            {
+                return false;
+            }
+
+            string resolvedScope;
+            var resolvedSchema = string.Empty;
+            string resolvedName;
+
+            switch (selection.SourceType)
+            {
+                case DataSourceType.Oracle:
+                    {
+                        if (selection.Kind != SchemaExplorerSelectionKind.SchemaObject || !selection.HasQualifiedOracleSelectedOwner
+                            || !string.Equals(selection.OracleSelectedOwner, selection.CopyPasteScope, StringComparison.Ordinal))
+                        {
+                            return false;
+                        }
+
+                        resolvedScope = selection.OracleSelectedOwner;
+                        resolvedName = selection.CopyPasteRawName;
+
+                        break;
+                    }
+                case DataSourceType.PostgreSql:
+                    {
+                        resolvedScope = selection.SchemaNode;
+                        resolvedName = selection.SchemaName;
+
+                        break;
+                    }
+                case DataSourceType.SqlServer:
+                    {
+                        if (!selection.HasQualifiedSqlServerObjectIdentity || !int.TryParse(selection.ObjectId, out var objectId) || objectId <= 0)
+                        {
+                            return false;
+                        }
+
+                        resolvedScope = selection.SchemaNode;
+                        resolvedSchema = selection.SchemaDbo;
+                        resolvedName = selection.SqlServerRawObjectName;
+
+                        break;
+                    }
+                case DataSourceType.MySql:
+                    {
+                        if (selection.Kind != SchemaExplorerSelectionKind.SchemaObject
+                            || !string.Equals(selection.SchemaNode, selection.CopyPasteScope, StringComparison.Ordinal))
+                        {
+                            return false;
+                        }
+
+                        resolvedScope = selection.CopyPasteScope;
+                        resolvedName = selection.CopyPasteRawName;
+
+                        break;
+                    }
+                default:
+                    {
+                        return false;
+                    }
+            }
+
+            if (string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(selection.SourceType, resolvedScope, resolvedSchema, resolvedName)))
+            {
+                return false;
+            }
+
+            scope = resolvedScope;
+            schema = resolvedSchema;
+            rawName = resolvedName;
+
+            return true;
         }
 
         //Old SQL Server menus strip an existing dbo. prefix before opening GenerateSqlForm.

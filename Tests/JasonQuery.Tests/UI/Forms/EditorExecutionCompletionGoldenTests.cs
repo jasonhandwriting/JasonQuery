@@ -174,8 +174,8 @@ namespace JasonQuery.Tests.UI.Forms
 
             Assert.DoesNotContain
             (
-                beforeExecution,
                 "TransferValueToMainForm(\"ExecuteCommitRollback`\"",
+                beforeExecution,
                 "F2C1_EXPECT_RED: ExecuteCommitRollback is broadcast BEFORE SQL is dispatched."
             );
         }
@@ -187,8 +187,8 @@ namespace JasonQuery.Tests.UI.Forms
             {
                 var source = ReadSource("JasonQuery", "Database", "Providers", "Readers", fileName);
 
-                StringAssert.Contains(source, "DatabaseTransactionStatePolicy.ResolveStateToken", fileName);
-                StringAssert.Contains(source, "SQLExecuteAffected", fileName);
+                Assert.Contains("DatabaseTransactionStatePolicy.ResolveStateToken", source, fileName);
+                Assert.Contains("SQLExecuteAffected", source, fileName);
             }
         }
     }

@@ -26,6 +26,11 @@ namespace JasonQuery.UI.Forms
 
             try
             {
+                if (!TryAuthorizeBrowserDataEdit())
+                {
+                    return;
+                }
+
                 switch (_currentSourceType)
                 {
                     case DataSourceType.Oracle:

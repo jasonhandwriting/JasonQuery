@@ -1,7 +1,6 @@
 ﻿using JasonQuery.Core.Data;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 
 namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
@@ -19,16 +18,26 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Column Comments (Multi Tables)");
 
-            var tupleConditions = tableList.Select
-            (
-                t => $"('{(t.Schema ?? string.Empty).Replace("'", "''")}', '{(t.Table ?? string.Empty).Replace("'", "''")}')"
-            );
+            var tupleConditions = new List<string>();
+
+            foreach (var table in tableList)
+            {
+                var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(table.Schema);
+                var tableLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(table.Table);
+
+                if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+                {
+                    return string.Empty;
+                }
+
+                tupleConditions.Add($"({schemaLiteral}, {tableLiteral})");
+            }
 
             sbSql.AppendLine("SELECT cols.Table_Schema AS SchemaName,");
             sbSql.AppendLine("       cols.Table_Name   AS TableName,");
             sbSql.AppendLine("       cols.Column_Name  AS ColumnName,");
             sbSql.AppendLine("       pg_catalog.col_description(");
-            sbSql.AppendLine("           (cols.Table_Schema || '.' || cols.Table_Name)::regclass::oid,");
+            sbSql.AppendLine("           FORMAT('%I.%I', cols.Table_Schema, cols.Table_Name)::regclass::oid,");
             sbSql.AppendLine("           cols.Ordinal_Position::int");
             sbSql.AppendLine("       ) AS Comments");
             sbSql.AppendLine("  FROM Information_Schema.Columns cols");
@@ -42,15 +51,23 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
 
         public static string BuildColumnCommentsInfo(string schemaNode, string schemaName)
         {
+            var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaNode);
+            var tableLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Column Comments Info");
 
             sbSql.AppendLine("SELECT cols.Table_Schema AS SchemaName, cols.Table_Name AS TableName, cols.Column_Name AS ColumnName,");
-            sbSql.AppendLine("       (pg_catalog.COL_DESCRIPTION((Table_Schema || '.' || Table_Name)::regclass::oid, Ordinal_Position::int)) AS Comments");
+            sbSql.AppendLine("       (pg_catalog.COL_DESCRIPTION(FORMAT('%I.%I', cols.Table_Schema, cols.Table_Name)::regclass::oid, Ordinal_Position::int)) AS Comments");
             sbSql.AppendLine("  FROM Information_Schema.Columns cols");
-            sbSql.AppendLine($" WHERE cols.Table_Schema = '{schemaNode}'");
-            sbSql.Append($"   AND cols.Table_Name = '{schemaName}';");
+            sbSql.AppendLine($" WHERE cols.Table_Schema = {schemaLiteral}");
+            sbSql.Append($"   AND cols.Table_Name = {tableLiteral};");
 
             return sbSql.ToString();
         }

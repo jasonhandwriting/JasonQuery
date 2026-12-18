@@ -19,6 +19,10 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 SourceType = sourceType,
                 SchemaType = schemaType,
                 SchemaName = column ? "ID, VARCHAR2" : "ORDERS",
+                OracleSelectedOwner = "HR",
+                HasQualifiedOracleSelectedOwner = !column,
+                CopyPasteScope = "HR",
+                CopyPasteRawName = column ? "ID" : "ORDERS",
                 DisplayRowIndex = 12,
                 GroupLevel = 3
             };
@@ -43,8 +47,8 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 SharedSchemaExplorerMenuCommand.TruncateTable,
                 SharedSchemaExplorerMenuCommand.AddColumn,
                 SharedSchemaExplorerMenuCommand.CopyToClipboard,
-                SharedSchemaExplorerMenuCommand.PasteSelectAll,
-                SharedSchemaExplorerMenuCommand.PasteName
+                SharedSchemaExplorerMenuCommand.PasteName,
+                SharedSchemaExplorerMenuCommand.PasteSelectAll
             }, Menu(LeftPanelTargetKind.QueryForm, Selection()));
         }
 
@@ -88,14 +92,20 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void BrowserTableObject_DoesNotOfferQueryOnlyDdlOrOpenBrowser()
+        public void BrowserObjectMenu_MatchesQueryHostIncludingShowDdlInOrder()
         {
-            var menu = Menu(LeftPanelTargetKind.SchemaBrowserForm, Selection());
+            foreach (var sourceType in new[] { DataSourceType.Oracle, DataSourceType.PostgreSql, DataSourceType.SqlServer, DataSourceType.MySql })
+            {
+                foreach (var schemaType in new[] { "Tables", "Views", "Functions" })
+                {
+                    var selection = Selection(schemaType, false, sourceType);
+                    var query = Menu(LeftPanelTargetKind.QueryForm, selection);
+                    var browser = Menu(LeftPanelTargetKind.SchemaBrowserForm, selection);
 
-            CollectionAssert.DoesNotContain(menu, SharedSchemaExplorerMenuCommand.ShowDdl);
-            CollectionAssert.DoesNotContain(menu, SharedSchemaExplorerMenuCommand.OpenSchemaBrowser);
-            CollectionAssert.Contains(menu, SharedSchemaExplorerMenuCommand.GenerateSqlStatement);
-            CollectionAssert.Contains(menu, SharedSchemaExplorerMenuCommand.CommentTable);
+                    CollectionAssert.Contains(browser, SharedSchemaExplorerMenuCommand.ShowDdl, $"{sourceType}/{schemaType}");
+                    CollectionAssert.AreEqual(query, browser, $"{sourceType}/{schemaType}");
+                }
+            }
         }
 
         [TestMethod]
@@ -150,7 +160,9 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void UnknownDatabaseOrTarget_DoesNotOfferMenu()
         {
             Assert.AreEqual(0, Menu(LeftPanelTargetKind.QueryForm, Selection("Tables", false, DataSourceType.None)).Length);
+
             CollectionAssert.Contains(Menu(LeftPanelTargetKind.OtherForm, Selection()), SharedSchemaExplorerMenuCommand.ShowDdl);
+
             Assert.AreEqual(0, Menu(LeftPanelTargetKind.None, Selection()).Length);
         }
 
@@ -168,6 +180,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var invalid = Selection();
 
             invalid.Kind = SchemaExplorerSelectionKind.Invalid;
+
             Assert.AreEqual(0, Menu(LeftPanelTargetKind.QueryForm, invalid).Length);
         }
 
@@ -182,17 +195,17 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void CopyColumnName_StripsLegacyDatatypeSuffix()
+        public void CopyColumnName_UsesQualifiedRawName()
         {
             Assert.IsTrue(SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(Selection("Tables", true), out var text));
-            Assert.AreEqual("ID", text);
+            Assert.AreEqual("\"ID\"", text);
         }
 
         [TestMethod]
-        public void CopyObjectName_DoesNotChangeObjectName()
+        public void CopyObjectName_UsesQualifiedName()
         {
             Assert.IsTrue(SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(Selection(), out var text));
-            Assert.AreEqual("ORDERS", text);
+            Assert.AreEqual("\"HR\".\"ORDERS\"", text);
         }
 
         [TestMethod, TestCategory("F7U1")]

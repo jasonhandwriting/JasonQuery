@@ -46,6 +46,14 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
         public string NonOracleRawColumnName { get; set; } = string.Empty;
         public bool HasQualifiedNonOracleColumnIdentity { get; set; }
 
+        //Raw catalog name for SQL-ready text; not execution authorization.
+        public string SqlServerRawObjectName { get; set; } = string.Empty;
+        public bool HasQualifiedSqlServerObjectIdentity { get; set; }
+
+        //Read-only Copy/Paste qualification; never a DDL execution credential.
+        public string CopyPasteRawName { get; set; } = string.Empty;
+        public string CopyPasteScope { get; set; } = string.Empty;
+
         public string SchemaNode { get; set; } = string.Empty;
 
         public string SchemaType { get; set; } = string.Empty;

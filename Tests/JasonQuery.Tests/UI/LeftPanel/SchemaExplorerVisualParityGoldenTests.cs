@@ -85,15 +85,20 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void A01_LegacyF7HasKnownEffectiveFontAndRowHeightBaseline_GREEN()
+        public void A01_LegacyF7IsRetiredAndSharedVisualStyleIsPreserved()
         {
-            //The legacy F7 shown beside the shared F7 belongs to QueryForm, not to the standalone SchemaBrowserForm and its GridZoom() path.
             var load = Source("JasonQuery", "UI", "Forms", "QueryForm.FormLoad.cs");
             var designer = Source("JasonQuery", "UI", "Forms", "QueryForm.Designer.cs");
+            var queryForm = Source("JasonQuery", "UI", "Forms", "QueryForm.cs");
 
-            Assert.Contains("GridHelper.SetGridVisualStyle(c1GridSchemaBrowser, 10);", load);
-            Assert.Contains("this.c1GridSchemaBrowser.RowHeight = 19;", designer);
-            Assert.Contains("this.c1GridSchemaBrowser.Font = new System.Drawing.Font(\"微軟正黑體\", 9F", designer);
+            Assert.DoesNotContain(load, "c1GridSchemaBrowser");
+            Assert.DoesNotContain(designer, "c1GridSchemaBrowser");
+            Assert.DoesNotContain(designer, "tabSchemaInformation");
+            Assert.DoesNotContain(queryForm, "c1GridSchemaBrowser");
+
+            var method = VisualMethod();
+
+            Assert.Contains("GridHelper.SetGridVisualStyle(grid, 10);", method);
         }
 
         [TestMethod]

@@ -340,11 +340,6 @@ namespace JasonQuery.UI.Forms
             {
                 get { return _owner._queryEditorFontSize; }
             }
-
-            public int SplitterDistance
-            {
-                get { return _owner.splitContainer1.SplitterDistance; }
-            }
         }
 
         private sealed class QueryEditorAutoCompleteVisiblePopupRefreshWorkflowHostAdapter : IQueryEditorAutoCompleteVisiblePopupRefreshWorkflowHost

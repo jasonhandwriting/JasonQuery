@@ -9,38 +9,6 @@ namespace JasonQuery.UI.Forms
 {
     public partial class SchemaBrowserForm
     {
-        private void splitContainer1_SplitterMoving(object sender, SplitterCancelEventArgs e)
-        {
-            _shouldSaveSplitter = true;
-        }
-
-        private void splitContainer1_SplitterMoved(object sender, SplitterEventArgs e)
-        {
-            if (splitContainer1.Panel1.Width > 700)
-            {
-                splitContainer1.SplitterDistance = 700;
-            }
-
-            txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblFilter.Left - lblFilter.Width - 1, 21);
-
-            AutoResizeGridColumnWidth();
-
-            if (MyGlobal.GlobalTemp == "NoSplit") //避免觸發 splitContainer1_SplitterMoved()
-            {
-                MyGlobal.GlobalTemp = string.Empty;
-                return;
-            }
-
-            if (!_shouldSaveSplitter)
-            {
-                return;
-            }
-
-            SaveSplitterData("L/R", splitContainer1.SplitterDistance);
-            editorSqlPane.Focus();
-            _shouldSaveSplitter = false;
-        }
-
         private void splitContainer3_SplitterMoving(object sender, SplitterCancelEventArgs e)
         {
             _shouldSaveSplitter = true;
@@ -48,11 +16,6 @@ namespace JasonQuery.UI.Forms
 
         private void splitContainer3_SplitterMoved(object sender, SplitterEventArgs e)
         {
-            if (splitContainer1.Panel1.Width > 700)
-            {
-                splitContainer1.SplitterDistance = 700;
-            }
-
             AutoResizeGridColumnWidthForColumns();
 
             if (MyGlobal.GlobalTemp == "NoSplit") //避免觸發 splitContainer3_SplitterMoved()
@@ -97,10 +60,6 @@ namespace JasonQuery.UI.Forms
                 {
                     splitContainer3.SplitterDistance = value;
                 }
-                else
-                {
-                    splitContainer1.SplitterDistance = value;
-                }
             }
             catch (Exception ex)
             {
@@ -110,7 +69,7 @@ namespace JasonQuery.UI.Forms
 
         private void SaveSplitterData(string splitterKey, int splitterValue)
         {
-            if (splitterKey != "L/R" && splitterKey != "LL/RR")
+            if (splitterKey != "LL/RR")
             {
                 return;
             }

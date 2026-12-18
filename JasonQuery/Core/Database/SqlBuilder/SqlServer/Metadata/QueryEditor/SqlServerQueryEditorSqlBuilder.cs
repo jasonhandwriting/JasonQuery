@@ -1,6 +1,7 @@
 ﻿using JasonQuery.Core.Data;
 using JasonQuery.Core.Database.QueryEditor;
 using System.Text;
+using static JasonQuery.Core.Database.CreateScript.SqlServer.SqlServerCreateScriptExecutionHelper;
 
 namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.QueryEditor
 {
@@ -27,10 +28,10 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.QueryEditor
             SqlTraceHelper.AppendHeader(sbSql, "---Get Table Information for 'Switch Database'");
 
             sbSql.AppendLine("SELECT o.Name AS SchemaName");
-            sbSql.AppendLine($"  FROM {databaseName}.sys.Objects o");
-            sbSql.AppendLine($"       INNER JOIN {databaseName}.sys.Schemas s ON o.Schema_ID = s.Schema_ID");
+            sbSql.AppendLine($"  FROM {QuoteIdentifier(databaseName)}.sys.Objects o");
+            sbSql.AppendLine($"       INNER JOIN {QuoteIdentifier(databaseName)}.sys.Schemas s ON o.Schema_ID = s.Schema_ID");
             sbSql.AppendLine(" WHERE o.Type = 'U'");
-            sbSql.AppendLine($"   AND s.Name = '{schema}'");
+            sbSql.AppendLine($"   AND s.Name = {UnicodeLiteral(schema)}");
             sbSql.Append(" ORDER BY o.Name;");
 
             return sbSql.ToString();
@@ -43,11 +44,11 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.QueryEditor
             SqlTraceHelper.AppendHeader(sbSql, "---Get View Information for 'Switch Database'");
 
             sbSql.AppendLine("SELECT o.Name AS SchemaName");
-            sbSql.AppendLine($"  FROM {databaseName}.sys.All_Objects o");
-            sbSql.AppendLine($"       INNER JOIN {databaseName}.sys.Schemas s ON o.Schema_ID = s.schema_ID");
+            sbSql.AppendLine($"  FROM {QuoteIdentifier(databaseName)}.sys.All_Objects o");
+            sbSql.AppendLine($"       INNER JOIN {QuoteIdentifier(databaseName)}.sys.Schemas s ON o.Schema_ID = s.schema_ID");
             sbSql.AppendLine(" WHERE o.Type = 'V'");
             sbSql.AppendLine("   AND o.Is_Ms_Shipped = 0");
-            sbSql.AppendLine($"   AND s.Name = '{schema}'");
+            sbSql.AppendLine($"   AND s.Name = {UnicodeLiteral(schema)}");
             sbSql.Append(" ORDER BY o.Name");
 
             return sbSql.ToString();
@@ -73,14 +74,16 @@ namespace JasonQuery.Core.Database.SqlBuilder.SqlServer.Metadata.QueryEditor
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Table and View Information for 'AutoComplete' and 'Switch Database'");
 
-            sbSql.AppendLine($"SELECT '{schemaName}' AS DB, SCHEMA_NAME(Schema_ID) AS SchemaNode, o.Name AS SchemaName, '{QueryEditorSchemaTypeNames.Table}' AS SchemaType");
-            sbSql.AppendLine($"  FROM {schemaName}.sys.Objects o");
-            sbSql.AppendLine(" WHERE Type = 'U'");
+            sbSql.AppendLine($"SELECT {UnicodeLiteral(schemaName)} AS DB, s.Name AS SchemaNode, o.Name AS SchemaName, '{QueryEditorSchemaTypeNames.Table}' AS SchemaType");
+            sbSql.AppendLine($"  FROM {QuoteIdentifier(schemaName)}.sys.Objects o");
+            sbSql.AppendLine($"       INNER JOIN {QuoteIdentifier(schemaName)}.sys.Schemas s ON o.Schema_ID = s.Schema_ID");
+            sbSql.AppendLine(" WHERE o.Type = 'U'");
             sbSql.AppendLine("   AND Is_Ms_Shipped <> 1");
             sbSql.AppendLine(" UNION ALL");
-            sbSql.AppendLine($"SELECT '{schemaName}' AS DB, SCHEMA_NAME(Schema_ID) AS SchemaNode, o.Name AS SchemaName, '{QueryEditorSchemaTypeNames.View}' AS SchemaType");
-            sbSql.AppendLine($"  FROM {schemaName}.sys.All_Objects o");
-            sbSql.AppendLine(" WHERE Type = 'V'");
+            sbSql.AppendLine($"SELECT {UnicodeLiteral(schemaName)} AS DB, s.Name AS SchemaNode, o.Name AS SchemaName, '{QueryEditorSchemaTypeNames.View}' AS SchemaType");
+            sbSql.AppendLine($"  FROM {QuoteIdentifier(schemaName)}.sys.All_Objects o");
+            sbSql.AppendLine($"       INNER JOIN {QuoteIdentifier(schemaName)}.sys.Schemas s ON o.Schema_ID = s.Schema_ID");
+            sbSql.AppendLine(" WHERE o.Type = 'V'");
             sbSql.Append("   AND Is_Ms_Shipped <> 1");
 
             var sql = sbSql.ToString();

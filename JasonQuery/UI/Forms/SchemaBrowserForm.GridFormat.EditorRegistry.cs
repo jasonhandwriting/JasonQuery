@@ -1,6 +1,7 @@
 ﻿using C1.Win.C1Input;
 using JasonLibrary.Core;
 using System;
+using System.Data;
 using System.Globalization;
 using System.Windows.Forms;
 
@@ -124,7 +125,15 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            var currentRow = GetDataRowFromGridDisplayRow(c1GridData, c1GridData.Row);
+            //A column editor can also be used by the Filter Bar. It is not a data edit.
+            ClearGridEditorEditingState(definition);
+
+            if (c1GridData.FocusedSplit?.FilterActive == true)
+            {
+                return;
+            }
+
+            var currentRow = GetGridEditorBoundRow();
             definition.EditingRow = currentRow;
 
             if (currentRow == null || !currentRow.Table.Columns.Contains(definition.Metadata.ColumnName))
@@ -144,6 +153,11 @@ namespace JasonQuery.UI.Forms
             var editor = sender as Control;
 
             if (!_gridColumnEditorRegistry.TryGet(editor, out var definition))
+            {
+                return;
+            }
+
+            if (c1GridData.FocusedSplit?.FilterActive == true || definition.EditingRow == null)
             {
                 return;
             }
@@ -175,6 +189,16 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            //Only a previously captured data row can authorize a write. Never resolve a new row on Leave.
+            var editingRow = definition.EditingRow;
+
+            if (c1GridData.FocusedSplit?.FilterActive == true || !IsUsableTableDataRow(editingRow)
+                || editingRow.RowState == DataRowState.Deleted || !ReferenceEquals(editingRow.Table, _dtTableData))
+            {
+                ClearGridEditorEditingState(definition);
+                return;
+            }
+
             var metadata = definition.Metadata;
             var inputValue = editor.Text ?? string.Empty;
 
@@ -198,8 +222,6 @@ namespace JasonQuery.UI.Forms
 
             ApplyGridEditorDisplayText(editor, normalizedResult.DisplayText);
 
-            var editingRow = definition.EditingRow ?? GetDataRowFromGridDisplayRow(c1GridData, c1GridData.Row);
-
             if (editingRow != null && editingRow.Table.Columns.Contains(metadata.ColumnName))
             {
                 editingRow[metadata.ColumnName] = normalizedResult.DataValue ?? DBNull.Value;
@@ -211,6 +233,38 @@ namespace JasonQuery.UI.Forms
             c1GridData_AfterColUpdate(null, null);
         }
 
+        private DataRow GetGridEditorBoundRow()
+        {
+            if (c1GridData.Row < 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                var view = c1GridData.GetDataBoundItem(c1GridData.Row) as DataRowView;
+                var row = view?.Row;
+
+                return IsUsableTableDataRow(row) && row.RowState != DataRowState.Deleted && ReferenceEquals(row.Table, _dtTableData) ? row : null;
+            }
+            catch
+            {
+                //A missing or stale binding does not authorize a data write.
+                return null;
+            }
+        }
+
+        private void ClearGridDataColumnEditorSessions()
+        {
+            foreach (var editor in _gridDataColumnEditors)
+            {
+                if (_gridColumnEditorRegistry.TryGet(editor, out var definition))
+                {
+                    ClearGridEditorEditingState(definition);
+                }
+            }
+        }
+
         private void RestoreInvalidGridEditorValue(Control editor, GridColumnEditorDefinition definition)
         {
             var displayText = definition.OriginalDisplayText ?? string.Empty;
@@ -219,7 +273,8 @@ namespace JasonQuery.UI.Forms
 
             var editingRow = definition.EditingRow;
 
-            if (editingRow != null && editingRow.Table.Columns.Contains(definition.Metadata.ColumnName)
+            if (IsUsableTableDataRow(editingRow) && editingRow.RowState != DataRowState.Deleted
+                && ReferenceEquals(editingRow.Table, _dtTableData) && editingRow.Table.Columns.Contains(definition.Metadata.ColumnName)
                 && definition.OriginalDataValue != null)
             {
                 editingRow[definition.Metadata.ColumnName] = definition.OriginalDataValue;

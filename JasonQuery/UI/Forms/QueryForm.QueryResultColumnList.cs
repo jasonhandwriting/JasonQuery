@@ -1,5 +1,4 @@
-﻿using JasonLibrary.UI.Controls;
-using JasonQuery.Core.Localization;
+﻿using JasonQuery.Core.Localization;
 using JasonQuery.UI.Helpers;
 using System.Data;
 using System.Drawing;
@@ -26,8 +25,7 @@ namespace JasonQuery.UI.Forms
                 return true;
             }
 
-            //Column 數量太少，不需要顯示！
-            return dtData.Rows.Count == 0 || dtData.Columns.Count < 5;
+            return dtData.Rows.Count == 0 || dtData.Columns.Count == 0;
         }
 
         private void HideQueryResultColumnList()

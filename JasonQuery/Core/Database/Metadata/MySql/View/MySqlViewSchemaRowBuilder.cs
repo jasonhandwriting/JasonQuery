@@ -55,6 +55,16 @@ namespace JasonQuery.Core.Database.Metadata.MySql.View
                     row["SchemaName"] = $"{columnInfo}, {columnType}";
                 }
 
+                if (columns.Contains("MySqlMetadataObjectName"))
+                {
+                    row["MySqlMetadataObjectName"] = viewName;
+                }
+
+                if (columns.Contains("NonOracleMetadataColumnName"))
+                {
+                    row["NonOracleMetadataColumnName"] = columnInfo;
+                }
+
                 rows.Add(row);
             }
 

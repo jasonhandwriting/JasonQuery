@@ -16,6 +16,7 @@ namespace JasonQuery.UI.Forms
     //B1-C3C2A: limited central F7 interactions; legacy engine-specific menus remain untouched.
     public partial class MainForm
     {
+        private readonly SharedSchemaExplorerMouseGestureGate _sharedSchemaMouseGestureGate = new SharedSchemaExplorerMouseGestureGate();
         private ContextMenuStrip _sharedSchemaCopyContextMenu;
         private ToolStripMenuItem _sharedSchemaCopyNameItem;
         private SchemaExplorerSelectionInfo _sharedSchemaCopySelection;
@@ -33,6 +34,14 @@ namespace JasonQuery.UI.Forms
             }
 
             //Each freshly bound grid is independent. Never subscribe twice to the same instance.
+            grid.MouseDown -= SharedSchemaExplorerGridMouseDown;
+            grid.MouseDown += SharedSchemaExplorerGridMouseDown;
+            grid.MouseLeave -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.MouseLeave += SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.LostFocus -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.LostFocus += SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.VisibleChanged -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.VisibleChanged += SharedSchemaExplorerGridMouseGestureCancelled;
             grid.MouseDoubleClick -= SharedSchemaExplorerGridMouseDoubleClick;
             grid.MouseDoubleClick += SharedSchemaExplorerGridMouseDoubleClick;
             grid.KeyDown -= SharedSchemaExplorerGridKeyDown;
@@ -43,6 +52,8 @@ namespace JasonQuery.UI.Forms
 
         private void DetachSharedSchemaExplorerInputHandlers(C1TrueDBGrid grid)
         {
+            _sharedSchemaMouseGestureGate.Cancel();
+
             if (grid == null)
             {
                 return;
@@ -51,6 +62,10 @@ namespace JasonQuery.UI.Forms
             grid.MouseDoubleClick -= SharedSchemaExplorerGridMouseDoubleClick;
             grid.KeyDown -= SharedSchemaExplorerGridKeyDown;
             grid.MouseUp -= SharedSchemaExplorerGridMouseUp;
+            grid.MouseDown -= SharedSchemaExplorerGridMouseDown;
+            grid.MouseLeave -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.LostFocus -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.VisibleChanged -= SharedSchemaExplorerGridMouseGestureCancelled;
             _sharedSchemaCopyContextMenu?.Hide();
             _sharedSchemaCopySelection = null;
         }
@@ -109,6 +124,7 @@ namespace JasonQuery.UI.Forms
                 IsShowColumnInfo = Array.IndexOf(_sharedSchemaMetadataSnapshot.GroupColumns, "SchemaName") >= 0,
                 //Only Table/View metadata currently has authoritative per-row OracleMetadataOwner.
                 RequireOracleOwnerIdentity = _currentSourceType == DataSourceType.Oracle,
+                RequireExactNonOracleViewScope = true,
                 OracleVerifiedSessionUser = _currentSourceType == DataSourceType.Oracle ? _sharedSchemaMetadataSnapshot.OracleVerifiedSessionUser : string.Empty
             };
 
@@ -130,6 +146,17 @@ namespace JasonQuery.UI.Forms
 
                 NonOracleSharedAddColumnPreviewPolicy.TryQualifyColumn(selection, selectedDataRow);
                 NonOracleSharedColumnDdlBridgePolicy.TryQualifySelection(selection, selectedDataRow);
+                SharedSchemaExplorerContextMenuPolicy.TryQualifyPostgreSqlViewColumnName(selection, selectedDataRow);
+                SharedSchemaExplorerContextMenuPolicy.TryQualifySqlServerViewColumnName(selection, selectedDataRow);
+            }
+
+            if (selection != null && (_currentSourceType == DataSourceType.Oracle || _currentSourceType == DataSourceType.MySql))
+            {
+                SharedSchemaExplorerContextMenuPolicy.TryQualifyOracleMySqlCopyPasteName
+                (
+                    selection, rowReader.GetSchemaDataTable(),
+                    selection.IsGroupRow ? null : rowReader.GetDataRow(displayRowIndex), _sharedSchemaMetadataSnapshot.OracleVerifiedSessionUser
+                );
             }
 
             return selection;
@@ -153,12 +180,64 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
+            //Do not let a legacy first-row metadata match navigate to a different group scope.
+            if (action == SchemaExplorerActionKind.SelectionChanged && selection.SourceType != DataSourceType.Oracle && selection.IsGroupRow)
+            {
+                var scopeLevel = SchemaExplorerGroupLevelPolicy.GetSchemaTypeGroupLevel(selection.SourceType) - 1;
+                var parentScope = new C1SchemaExplorerRowReader(grid).FindPreviousGroupText(displayRowIndex, scopeLevel);
+
+                if (string.IsNullOrWhiteSpace(parentScope) || !string.Equals(selection.SchemaNode, parentScope, StringComparison.Ordinal))
+                {
+                    TryFocusActiveBrowserObjectInSharedSchemaExplorer();
+
+                    return false;
+                }
+            }
+
             //The existing bridge copies portable semantics, zeros local indices, then checks the active tab.
-            return TryDispatchActiveSchemaExplorerAction(selection, action);
+            var handled = TryDispatchActiveSchemaExplorerAction(selection, action);
+
+            if (action == SchemaExplorerActionKind.SelectionChanged && state.ActiveTarget == LeftPanelTargetKind.SchemaBrowserForm)
+            {
+                //Synchronize visual focus with the Browser's current object after navigation or refusal.
+                TryFocusActiveBrowserObjectInSharedSchemaExplorer();
+            }
+
+            return handled;
+        }
+
+        private void SharedSchemaExplorerGridMouseDown(object sender, MouseEventArgs e)
+        {
+            //Every new press invalidates the preceding gesture, even if this press is ineligible.
+            _sharedSchemaMouseGestureGate.Cancel();
+
+            if (e.Button != MouseButtons.Left || !(sender is C1TrueDBGrid grid))
+            {
+                return;
+            }
+
+            try
+            {
+                if (CanHandleSharedSchemaExplorerInput(grid))
+                {
+                    _sharedSchemaMouseGestureGate.Begin(grid, true);
+                }
+            }
+            catch (Exception)
+            {
+                //C1 may be regrouping; leave the gesture unauthorized.
+            }
+        }
+
+        private void SharedSchemaExplorerGridMouseGestureCancelled(object sender, EventArgs e)
+        {
+            _sharedSchemaMouseGestureGate.Cancel();
         }
 
         private void SharedSchemaExplorerGridMouseDoubleClick(object sender, MouseEventArgs e)
         {
+            _sharedSchemaMouseGestureGate.Cancel();
+
             if (e.Button != MouseButtons.Left || !(sender is C1TrueDBGrid grid))
             {
                 return;
@@ -197,14 +276,19 @@ namespace JasonQuery.UI.Forms
 
         private void SharedSchemaExplorerGridMouseUp(object sender, MouseEventArgs e)
         {
-            if (!(sender is C1TrueDBGrid grid) || !CanHandleSharedSchemaExplorerInput(grid))
+            var grid = sender as C1TrueDBGrid;
+
+            //Consume before any early return. A modal close can deliver MouseUp without a Grid MouseDown.
+            var hasLeftGesture = _sharedSchemaMouseGestureGate.TryConsume(grid, e.Button == MouseButtons.Left);
+
+            if (grid == null || !CanHandleSharedSchemaExplorerInput(grid))
             {
                 return;
             }
 
             if (e.Button == MouseButtons.Left)
             {
-                if (e.Clicks == 1)
+                if (e.Clicks == 1 && hasLeftGesture)
                 {
                     try
                     {
@@ -248,7 +332,7 @@ namespace JasonQuery.UI.Forms
 
             var commands = SharedSchemaExplorerContextMenuPolicy.Plan(context.ActiveTarget, selection);
 
-            if (commands.Count == 0 || !SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(selection, out var copyText))
+            if (commands.Count == 0 || !SharedSchemaExplorerContextMenuPolicy.TryGetDisplayText(selection, out var headingText))
             {
                 return;
             }
@@ -275,7 +359,8 @@ namespace JasonQuery.UI.Forms
             DisposeSharedSchemaCopyContextMenu();
 
             var menu = new ContextMenuStrip();
-            var heading = menu.Items.Add(copyText);
+            var heading = menu.Items.Add(headingText.Replace("&", "&&"));
+            var canCopy = SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(selection, out _);
 
             heading.Enabled = false;
             menu.Items.Add("-");
@@ -308,7 +393,10 @@ namespace JasonQuery.UI.Forms
 
                 var isCopy = command == SharedSchemaExplorerMenuCommand.CopyToClipboard;
                 var isPaste = SharedSchemaExplorerPastePolicy.IsPasteCommand(command) && SharedSchemaExplorerPastePolicy.TryBuildText(context.ActiveTarget, selection, command, out _);
-                var pasteReceiverReady = context.ActiveTarget == LeftPanelTargetKind.SchemaBrowserForm || (activeForm is QueryForm query && query.CanAcceptSharedSchemaExplorerPaste);
+
+                var pasteReceiverReady = (context.ActiveTarget == LeftPanelTargetKind.OtherForm && activeForm != null && !(activeForm is QueryForm) && !(activeForm is SchemaBrowserForm))
+                                         || (context.ActiveTarget == LeftPanelTargetKind.SchemaBrowserForm && activeForm is SchemaBrowserForm)
+                                         || (context.ActiveTarget == LeftPanelTargetKind.QueryForm && activeForm is QueryForm query && query.CanAcceptSharedSchemaExplorerPaste);
 
                 //F7-U4B-C1: read-only form entry is separate from structural DDL.
                 var cachedSnapshotReadable = CanHandleSharedSchemaExplorerInput(grid);
@@ -330,9 +418,12 @@ namespace JasonQuery.UI.Forms
                 );
 
                 var isObjectAction = (isReadOnlyAction || isDdlGenerator || CanHandleSharedSchemaExplorerSessionAction())
-                                     && SharedSchemaExplorerObjectCommandPolicy.CanExecute(context.ActiveTarget, selection, command);
+                                      && SharedSchemaExplorerObjectCommandPolicy.CanExecute(context.ActiveTarget, selection, command);
 
-                item.Enabled = isCopy || (isPaste && pasteReceiverReady) || isObjectAction;
+                //The shared SQL Server DDL menu and click dispatch use the same catalog identity guard.
+                isObjectAction = isObjectAction && NonOracleSharedAddColumnPreviewPolicy.CanOfferSqlServerDdlCommand(selection, command);
+
+                item.Enabled = (isCopy && canCopy) || (isPaste && pasteReceiverReady) || isObjectAction;
 
                 if (isCopy)
                 {
@@ -358,7 +449,7 @@ namespace JasonQuery.UI.Forms
 
                 if (!item.Enabled)
                 {
-                    item.ToolTipText = "Available in original F7 until the next L2-C3 parity batch.";
+                    item.ToolTipText = "This command is unavailable in the current context.";
                 }
 
                 menu.Items.Add(item);
@@ -374,7 +465,7 @@ namespace JasonQuery.UI.Forms
 
                 var recoveryItem = new ToolStripMenuItem("Oracle connection and fresh schema required...");
 
-                recoveryItem.ToolTipText = "L2B-1 guidance only. No reconnect, metadata query or DDL is performed.";
+                recoveryItem.ToolTipText = "Provides guidance only. Does not reconnect, query metadata, or execute DDL.";
                 recoveryItem.Click += SharedOracleRecoveryEntryClick;
 
                 menu.Items.Add(recoveryItem);
@@ -631,20 +722,14 @@ namespace JasonQuery.UI.Forms
                     }
                 case SharedSchemaExplorerMenuCommand.CopyToClipboard:
                     {
-                        return LocalizationHelper.GetLanguageString("Copy to Clipboard", "form", "GenerateSqlForm", "object", "btnCopyToClipboard", "Text");
-                    }
-                case SharedSchemaExplorerMenuCommand.PasteSelectAll:
-                    {
-                        if (SharedSchemaExplorerPastePolicy.TryBuildText(target, selection, command, out var sql))
-                        {
-                            return $"{pasteTitle} {sql}";
-                        }
+                        var copyTitle = LocalizationHelper.GetLanguageString("Copy to Clipboard", "form", "GenerateSqlForm", "object", "btnCopyToClipboard", "Text");
 
-                        return $"{pasteTitle} SELECT * FROM ...";
+                        return SharedSchemaExplorerContextMenuPolicy.BuildCopyPasteCaption(copyTitle, target, selection, command);
                     }
                 case SharedSchemaExplorerMenuCommand.PasteName:
+                case SharedSchemaExplorerMenuCommand.PasteSelectAll:
                     {
-                        return pasteTitle;
+                        return SharedSchemaExplorerContextMenuPolicy.BuildCopyPasteCaption(pasteTitle, target, selection, command);
                     }
                 case SharedSchemaExplorerMenuCommand.PasteComma:
                     {
@@ -725,9 +810,10 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            if (context.ActiveTarget == LeftPanelTargetKind.SchemaBrowserForm && activeForm is SchemaBrowserForm)
+            if ((context.ActiveTarget == LeftPanelTargetKind.SchemaBrowserForm && activeForm is SchemaBrowserForm)
+                || (context.ActiveTarget == LeftPanelTargetKind.OtherForm && activeForm != null && !(activeForm is QueryForm) && !(activeForm is SchemaBrowserForm)))
             {
-                //Preserve the legacy SchemaBrowserForm behavior: transfer to an SQL Editor, creating one when necessary. Never insert into the SchemaBrowser editor pane.
+                //Explicit cross-form paste uses the dedicated SQL Editor, creating one when necessary.
                 PasteFromSchemaBrowser(pasteText);
             }
         }

@@ -1,4 +1,6 @@
 ﻿using JasonQuery.Core.Data;
+using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DmlPreview;
 using System.Text;
 
 namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
@@ -7,6 +9,14 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
     {
         public static string BuildPrimaryKeyInfo(string schemaNode, string schemaName)
         {
+            var schemaLiteral = QuoteCatalogLiteral(schemaNode);
+            var tableLiteral = QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Table Column and Primary Key Information");
@@ -20,8 +30,8 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
             sbSql.AppendLine("   AND ee.Table_Name = ss.Table_Name");
             sbSql.AppendLine("   AND ee.Constraint_Name = ss.Constraint_Name");
             sbSql.AppendLine("   AND ss.Constraint_Type <> 'CHECK'");
-            sbSql.AppendLine($"   AND ee.Constraint_Schema = '{schemaNode}'");
-            sbSql.AppendLine($"   AND ee.Table_Name = '{schemaName}'");
+            sbSql.AppendLine($"   AND ee.Constraint_Schema = {schemaLiteral}");
+            sbSql.AppendLine($"   AND ee.Table_Name = {tableLiteral}");
             sbSql.Append(" ORDER BY ee.Ordinal_Position");
 
             return sbSql.ToString();
@@ -29,6 +39,14 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
 
         public static string BuildTableColumnInfo(string schemaNode, string schemaName)
         {
+            var schemaLiteral = QuoteCatalogLiteral(schemaNode);
+            var tableLiteral = QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Table Column Information");
@@ -42,8 +60,8 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
             sbSql.AppendLine("   AND ts.SchemaName <> 'information_schema'");
             sbSql.AppendLine("   AND ts.SchemaName = cs.Table_Schema");
             sbSql.AppendLine("   AND ts.TableName = cs.Table_Name");
-            sbSql.AppendLine($"   AND ts.SchemaName = '{schemaNode}'");
-            sbSql.AppendLine($"   AND ts.TableName = '{schemaName}'");
+            sbSql.AppendLine($"   AND ts.SchemaName = {schemaLiteral}");
+            sbSql.AppendLine($"   AND ts.TableName = {tableLiteral}");
             sbSql.Append(" ORDER BY cs.Ordinal_Position");
 
             return sbSql.ToString();
@@ -51,17 +69,32 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
 
         public static string BuildViewColumnInfoProbeSql(string schemaNode, string schemaName)
         {
+            var viewName = DmlPreviewSqlBuilder.BuildTableName(DataSourceType.PostgreSql, schemaNode, schemaName);
+
+            if (string.IsNullOrEmpty(viewName))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Retrieve the first record of the View to obtain its field information");
 
-            sbSql.Append($"SELECT * FROM {schemaNode}.{schemaName} WHERE 1 = 2");
+            sbSql.Append($"SELECT * FROM {viewName} WHERE 1 = 2");
 
             return sbSql.ToString();
         }
 
         public static string BuildColumnInfoIncludeDefaultValue(string schemaNode, string schemaName)
         {
+            var schemaLiteral = QuoteCatalogLiteral(schemaNode);
+            var tableLiteral = QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Column Info (Include Default Value)");
@@ -91,11 +124,35 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
             sbSql.AppendLine("   AND a.attname = cs.column_name");
             sbSql.AppendLine("   AND a.attnum > 0");
             sbSql.AppendLine("   AND NOT a.attisdropped");
-            sbSql.AppendLine($" WHERE ts.schemaname = '{schemaNode}'");
-            sbSql.AppendLine($"   AND ts.tablename = '{schemaName}'");
+            sbSql.AppendLine($" WHERE ts.schemaname = {schemaLiteral}");
+            sbSql.AppendLine($"   AND ts.tablename = {tableLiteral}");
             sbSql.Append(" ORDER BY a.attnum;");
 
             return sbSql.ToString();
+        }
+
+        //Catalog predicates compare raw names as values, never as SQL identifiers.
+        internal static string QuoteCatalogLiteral(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return string.Empty;
+            }
+
+            return QuoteStringLiteral(value);
+        }
+
+        internal static string QuoteStringLiteral(string value)
+        {
+            if (value == null || value.IndexOf('\0') >= 0)
+            {
+                return string.Empty;
+            }
+
+            var escaped = value.Replace("'", "''");
+
+            //Use explicit escape syntax for backslashes, independent of standard_conforming_strings.
+            return escaped.IndexOf('\\') >= 0 ? "E'" + escaped.Replace("\\", "\\\\") + "'" : "'" + escaped + "'";
         }
     }
 }

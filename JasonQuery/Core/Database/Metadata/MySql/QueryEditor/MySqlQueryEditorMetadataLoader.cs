@@ -1,5 +1,4 @@
 ﻿using JasonLibrary.Core;
-using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Metadata.MySql.Function;
 using JasonQuery.Core.Database.Metadata.MySql.Procedure;
@@ -109,14 +108,9 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             var dtTriggerInfo = snapshot.TriggerInfo;
             var dtViewInfo = snapshot.ViewInfo;
 
-            var tableColumnInfoMap = snapshot.TableColumnInfoMap
-                                     ?? new Dictionary<(string SchemaName, string TableName), List<DataRow>>();
-
-            var viewColumnInfoMap = snapshot.ViewColumnInfoMap
-                                    ?? new Dictionary<(string SchemaName, string TableName), List<DataRow>>();
-
-            var rowCountMap = snapshot.RowCountMap
-                              ?? new Dictionary<(string SchemaName, string TableName), long>();
+            var tableColumnInfoMap = snapshot.TableColumnInfoMap ?? new Dictionary<(string SchemaName, string TableName), List<DataRow>>();
+            var viewColumnInfoMap = snapshot.ViewColumnInfoMap ?? new Dictionary<(string SchemaName, string TableName), List<DataRow>>();
+            var rowCountMap = snapshot.RowCountMap ?? new Dictionary<(string SchemaName, string TableName), long>();
 
             dtNewSchema.BeginLoadData();
 
@@ -240,8 +234,8 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
                 //Procedures
                 #region Get info of Procedures
                 var listForProcedureSchema = (dtProcedureInfo?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
-                                                 .Where(r => r.GetSafeString("DbName") == dbName)
-                                                 .ToList();
+                                             .Where(r => r.GetSafeString("DbName") == dbName)
+                                             .ToList();
 
                 var procedureBuildContext = new MySqlProcedureSchemaBuildContext
                 {
@@ -285,7 +279,7 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             return names;
         }
 
-        private static MySqlTableMetadataLoadResult LoadMySqlTableMetadata(MySqlMetadataContext context, string sDatabaseName)
+        private static MySqlTableMetadataLoadResult LoadMySqlTableMetadata(MySqlMetadataContext context, string databaseName)
         {
             var result = new MySqlTableMetadataLoadResult();
 
@@ -293,8 +287,8 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             {
                 var sqlTableColumnInfo = MySqlTableColumnMetadataSqlBuilder.Build
                 (
-                    sDatabaseName,
-                    MyGlobal.IsSortByColumnName
+                    databaseName,
+                    false
                 );
 
                 result.TableColumnInfo = ExecuteMetadataQuery(context, sqlTableColumnInfo);
@@ -304,7 +298,7 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
 
             using (TraceLogger.Time("SQL: Get Table Information"))
             {
-                var sqlTable = MySqlTableMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlTable = MySqlTableMetadataSqlBuilder.Build(databaseName);
 
                 result.TableInfo = ExecuteMetadataQuery(context, sqlTable);
             }
@@ -314,20 +308,20 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             return result;
         }
 
-        private static MySqlViewMetadataLoadResult LoadMySqlViewMetadata(MySqlMetadataContext context, string sDatabaseName)
+        private static MySqlViewMetadataLoadResult LoadMySqlViewMetadata(MySqlMetadataContext context, string databaseName)
         {
             var result = new MySqlViewMetadataLoadResult();
 
             using (TraceLogger.Time("SQL: Get View Information"))
             {
-                var sqlView = MySqlViewMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlView = MySqlViewMetadataSqlBuilder.Build(databaseName);
 
                 result.ViewInfo = ExecuteMetadataQuery(context, sqlView);
             }
 
             using (TraceLogger.Time("SQL: Get View Information (Including Column Name and Type)"))
             {
-                var sqlViewColumnInfo = MySqlViewColumnMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlViewColumnInfo = MySqlViewColumnMetadataSqlBuilder.Build(databaseName);
 
                 result.ViewColumnInfo = ExecuteMetadataQuery(context, sqlViewColumnInfo);
             }
@@ -337,31 +331,31 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             return result;
         }
 
-        private static DataTable LoadMySqlFunctionMetadata(MySqlMetadataContext context, string sDatabaseName)
+        private static DataTable LoadMySqlFunctionMetadata(MySqlMetadataContext context, string databaseName)
         {
             using (TraceLogger.Time("SQL: Get Function Information"))
             {
-                var sqlFunction = MySqlFunctionMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlFunction = MySqlFunctionMetadataSqlBuilder.Build(databaseName);
 
                 return ExecuteMetadataQuery(context, sqlFunction);
             }
         }
 
-        private static DataTable LoadMySqlTriggerMetadata(MySqlMetadataContext context, string sDatabaseName)
+        private static DataTable LoadMySqlTriggerMetadata(MySqlMetadataContext context, string databaseName)
         {
             using (TraceLogger.Time("SQL: Get Trigger Information"))
             {
-                var sqlTrigger = MySqlTriggerMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlTrigger = MySqlTriggerMetadataSqlBuilder.Build(databaseName);
 
                 return ExecuteMetadataQuery(context, sqlTrigger);
             }
         }
 
-        private static DataTable LoadMySqlProcedureMetadata(MySqlMetadataContext context, string sDatabaseName)
+        private static DataTable LoadMySqlProcedureMetadata(MySqlMetadataContext context, string databaseName)
         {
             using (TraceLogger.Time("SQL: Get Procedure Information"))
             {
-                var sqlProcedure = MySqlProcedureMetadataSqlBuilder.Build(sDatabaseName);
+                var sqlProcedure = MySqlProcedureMetadataSqlBuilder.Build(databaseName);
 
                 return ExecuteMetadataQuery(context, sqlProcedure);
             }

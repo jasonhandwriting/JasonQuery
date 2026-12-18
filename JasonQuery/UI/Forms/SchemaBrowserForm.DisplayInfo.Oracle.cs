@@ -126,7 +126,17 @@ namespace JasonQuery.UI.Forms
 
                             var dtConstraint = new DataTable();
 
+                            if (_isRefreshingTableData && !CanReadBrowserTableOnCurrentConnection())
+                            {
+                                return true;
+                            }
+
                             DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtConstraint);
+
+                            if (dtConstraint == null)
+                            {
+                                return true;
+                            }
 
                             var constraintMap = (dtConstraint?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                 .GroupBy
@@ -148,14 +158,16 @@ namespace JasonQuery.UI.Forms
 
                             var dtColumnInfo = new DataTable();
 
+                            if ((_isRefreshingTableData || IsLazyTab(SchemaBrowserLazyTab.TableData)) && !CanReadBrowserTableOnCurrentConnection())
+                            {
+                                return true;
+                            }
+
                             DatabaseSqlExecutor.ExecuteQueryToDataTable(sql, ref dtColumnInfo);
 
                             if (dtColumnInfo == null || dtColumnInfo.Rows.Count == 0)
                             {
-                                c1GridStructure.DataSource = null;
-                                c1Grid100RowsTop.DataSource = null;
-                                c1GridData.DataSource = null;
-                                c1GridColumns.DataSource = null;
+                                return true;
                             }
                             else
                             {
@@ -189,7 +201,7 @@ namespace JasonQuery.UI.Forms
                                 c1GridStructure.Splits[0].DisplayColumns[0].FetchStyle = true;
                                 GridHelper.ResizeGridColumnWidth(c1GridColumns);
                                 GridHelper.SetGridHeaderLine(c1GridColumns);
-                                GridHelper.ReplaceColumnCaptionByLanguageInfo(c1GridColumns, GetType().Name, true, "gridheader");
+                                ApplyLocalizedGridColumnCaptions(c1GridColumns, "gridheader");
                                 GridHelper.ResizeGridColumnWidth(c1GridData);
                                 GridHelper.SetGridHeaderLine(c1GridData);
                             }
@@ -291,7 +303,9 @@ namespace JasonQuery.UI.Forms
                             SqlTraceHelper.AppendHeader(sbSql, "---Get the First 100 Records (Using Devart ExecutePageReader)");
                             sbSql.Append($"SELECT * FROM {schemaName}");
                             sql = sbSql.ToString();
+
                             ExecuteQuery100Rows(sql, 0, 100);
+
                             break;
                         }
 

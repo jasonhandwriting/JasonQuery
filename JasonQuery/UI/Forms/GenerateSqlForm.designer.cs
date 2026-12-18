@@ -59,9 +59,7 @@ namespace JasonQuery.UI.Forms
             this.grpConvertCase = new System.Windows.Forms.GroupBox();
             this.rdoDoNothing = new System.Windows.Forms.RadioButton();
             this.rdoLowerKeywords = new System.Windows.Forms.RadioButton();
-            this.rdoLowerAll = new System.Windows.Forms.RadioButton();
             this.rdoUpperKeywords = new System.Windows.Forms.RadioButton();
-            this.rdoUpperAll = new System.Windows.Forms.RadioButton();
             this.grpPreview = new System.Windows.Forms.GroupBox();
             this.editor = new JasonLibrary.UI.Controls.ScintillaEditor();
             this.c1ThemeController1 = new C1.Win.C1Themes.C1ThemeController();
@@ -445,9 +443,7 @@ namespace JasonQuery.UI.Forms
             // 
             this.grpConvertCase.Controls.Add(this.rdoDoNothing);
             this.grpConvertCase.Controls.Add(this.rdoLowerKeywords);
-            this.grpConvertCase.Controls.Add(this.rdoLowerAll);
             this.grpConvertCase.Controls.Add(this.rdoUpperKeywords);
-            this.grpConvertCase.Controls.Add(this.rdoUpperAll);
             this.grpConvertCase.Location = new System.Drawing.Point(245, 69);
             this.grpConvertCase.Name = "grpConvertCase";
             this.grpConvertCase.Size = new System.Drawing.Size(225, 150);
@@ -459,10 +455,10 @@ namespace JasonQuery.UI.Forms
             // rdoDoNothing
             // 
             this.rdoDoNothing.AutoSize = true;
-            this.rdoDoNothing.Location = new System.Drawing.Point(16, 120);
+            this.rdoDoNothing.Location = new System.Drawing.Point(16, 70);
             this.rdoDoNothing.Name = "rdoDoNothing";
             this.rdoDoNothing.Size = new System.Drawing.Size(89, 20);
-            this.rdoDoNothing.TabIndex = 4;
+            this.rdoDoNothing.TabIndex = 2;
             this.rdoDoNothing.Tag = "DoNothing";
             this.rdoDoNothing.Text = "Do nothing";
             this.c1ThemeController1.SetTheme(this.rdoDoNothing, "(default)");
@@ -473,56 +469,30 @@ namespace JasonQuery.UI.Forms
             // rdoLowerKeywords
             // 
             this.rdoLowerKeywords.AutoSize = true;
-            this.rdoLowerKeywords.Location = new System.Drawing.Point(16, 95);
+            this.rdoLowerKeywords.Location = new System.Drawing.Point(16, 45);
             this.rdoLowerKeywords.Name = "rdoLowerKeywords";
             this.rdoLowerKeywords.Size = new System.Drawing.Size(178, 20);
-            this.rdoLowerKeywords.TabIndex = 3;
+            this.rdoLowerKeywords.TabIndex = 1;
             this.rdoLowerKeywords.Tag = "LowerKeywords";
             this.rdoLowerKeywords.Text = "lower case - Keywords Only";
             this.c1ThemeController1.SetTheme(this.rdoLowerKeywords, "(default)");
             this.rdoLowerKeywords.UseVisualStyleBackColor = true;
             this.rdoLowerKeywords.CheckedChanged += new System.EventHandler(this.ChangeCase_CheckedChanged);
             // 
-            // rdoLowerAll
-            // 
-            this.rdoLowerAll.AutoSize = true;
-            this.rdoLowerAll.Location = new System.Drawing.Point(16, 70);
-            this.rdoLowerAll.Name = "rdoLowerAll";
-            this.rdoLowerAll.Size = new System.Drawing.Size(109, 20);
-            this.rdoLowerAll.TabIndex = 2;
-            this.rdoLowerAll.Tag = "LowerAll";
-            this.rdoLowerAll.Text = "lower case - All";
-            this.c1ThemeController1.SetTheme(this.rdoLowerAll, "(default)");
-            this.rdoLowerAll.UseVisualStyleBackColor = true;
-            this.rdoLowerAll.CheckedChanged += new System.EventHandler(this.ChangeCase_CheckedChanged);
-            // 
             // rdoUpperKeywords
             // 
             this.rdoUpperKeywords.AutoSize = true;
             this.rdoUpperKeywords.Checked = true;
-            this.rdoUpperKeywords.Location = new System.Drawing.Point(16, 45);
+            this.rdoUpperKeywords.Location = new System.Drawing.Point(16, 20);
             this.rdoUpperKeywords.Name = "rdoUpperKeywords";
             this.rdoUpperKeywords.Size = new System.Drawing.Size(185, 20);
-            this.rdoUpperKeywords.TabIndex = 1;
+            this.rdoUpperKeywords.TabIndex = 0;
             this.rdoUpperKeywords.TabStop = true;
             this.rdoUpperKeywords.Tag = "UpperKeywords";
             this.rdoUpperKeywords.Text = "UPPER case - Keywords Only";
             this.c1ThemeController1.SetTheme(this.rdoUpperKeywords, "(default)");
             this.rdoUpperKeywords.UseVisualStyleBackColor = true;
             this.rdoUpperKeywords.CheckedChanged += new System.EventHandler(this.ChangeCase_CheckedChanged);
-            // 
-            // rdoUpperAll
-            // 
-            this.rdoUpperAll.AutoSize = true;
-            this.rdoUpperAll.Location = new System.Drawing.Point(16, 20);
-            this.rdoUpperAll.Name = "rdoUpperAll";
-            this.rdoUpperAll.Size = new System.Drawing.Size(116, 20);
-            this.rdoUpperAll.TabIndex = 0;
-            this.rdoUpperAll.Tag = "UpperAll";
-            this.rdoUpperAll.Text = "UPPER case - All";
-            this.c1ThemeController1.SetTheme(this.rdoUpperAll, "(default)");
-            this.rdoUpperAll.UseVisualStyleBackColor = true;
-            this.rdoUpperAll.CheckedChanged += new System.EventHandler(this.ChangeCase_CheckedChanged);
             // 
             // grpPreview
             // 
@@ -616,14 +586,12 @@ namespace JasonQuery.UI.Forms
             this.cboTable.TextDetached = true;
             this.c1ThemeController1.SetTheme(this.cboTable, "(default)");
             this.cboTable.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.cboTable.SelectedIndexChanged += new System.EventHandler(this.cboTable_SelectedIndexChanged);
             this.cboTable.BeforeDropDownOpen += new System.ComponentModel.CancelEventHandler(this.cboTable_BeforeDropDownOpen);
             this.cboTable.DropDownOpened += new System.EventHandler(this.cboTable_DropDownOpened);
             this.cboTable.DropDownClosed += new C1.Win.C1Input.DropDownClosedEventHandler(this.cboTable_DropDownClosed);
             this.cboTable.TextChanged += new System.EventHandler(this.cboTable_TextChanged);
             this.cboTable.Enter += new System.EventHandler(this.cboTable_Enter);
             this.cboTable.KeyDown += new System.Windows.Forms.KeyEventHandler(this.cboTable_KeyDown);
-            this.cboTable.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.cboTable_KeyPress);
             this.cboTable.KeyUp += new System.Windows.Forms.KeyEventHandler(this.cboTable_KeyUp);
             this.cboTable.Leave += new System.EventHandler(this.cboTable_Leave);
             // 
@@ -645,14 +613,12 @@ namespace JasonQuery.UI.Forms
             this.cboView.TextDetached = true;
             this.c1ThemeController1.SetTheme(this.cboView, "(default)");
             this.cboView.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.cboView.SelectedIndexChanged += new System.EventHandler(this.cboView_SelectedIndexChanged);
             this.cboView.BeforeDropDownOpen += new System.ComponentModel.CancelEventHandler(this.cboView_BeforeDropDownOpen);
             this.cboView.DropDownOpened += new System.EventHandler(this.cboView_DropDownOpened);
             this.cboView.DropDownClosed += new C1.Win.C1Input.DropDownClosedEventHandler(this.cboView_DropDownClosed);
             this.cboView.TextChanged += new System.EventHandler(this.cboView_TextChanged);
             this.cboView.Enter += new System.EventHandler(this.cboView_Enter);
             this.cboView.KeyDown += new System.Windows.Forms.KeyEventHandler(this.cboView_KeyDown);
-            this.cboView.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.cboView_KeyPress);
             this.cboView.KeyUp += new System.Windows.Forms.KeyEventHandler(this.cboView_KeyUp);
             this.cboView.Leave += new System.EventHandler(this.cboView_Leave);
             // 
@@ -956,9 +922,7 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.ComboBox cboNumbers;
         private System.Windows.Forms.Label lblNumbers;
         private System.Windows.Forms.GroupBox grpConvertCase;
-        private System.Windows.Forms.RadioButton rdoLowerAll;
         private System.Windows.Forms.RadioButton rdoUpperKeywords;
-        private System.Windows.Forms.RadioButton rdoUpperAll;
         private System.Windows.Forms.CheckBox chkColumnTypeInfo;
         private System.Windows.Forms.CheckBox chkPKInfo;
         private System.Windows.Forms.GroupBox grpPreview;

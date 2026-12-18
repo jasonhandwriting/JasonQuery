@@ -13,9 +13,12 @@ using JasonQuery.Core.Data.DataTables;
 using JasonQuery.Core.Data.Schema;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
 using JasonQuery.Core.Schema;
+using JasonQuery.Core.SchemaExplorer.LazyLoading;
+using JasonQuery.Core.SchemaExplorer.Selection;
 using JasonQuery.Core.Text;
 using JasonQuery.Database.Internal.Repositories;
 using JasonQuery.Editor.FindAndReplace;
@@ -43,12 +46,7 @@ namespace JasonQuery.UI.Forms
         private ContextMenuStrip _sqlPaneContextMenu = new ContextMenuStrip(); //Editor's menu
         private ContextMenuStrip _sqlPreviewContextMenu = new ContextMenuStrip(); //Editor's menu
         private ContextMenuStrip _gridContextMenu = new ContextMenuStrip(); //C1TrueDBGrid's menu
-        private ContextMenuStrip _schemaBrowserContextMenu = new ContextMenuStrip(); //SchemaBrowser Grid 右鍵選單
         private bool _isFormLoadFinished = false; //表單是否載入完畢 (避免觸發事件)
-        private bool _isColumnResizing; //是否正在執行 c1TrueDBGrid1_ColResize 事件
-        private bool _isColumnAutoResizing; //是否正在「自動調整欄寬」？
-        private bool _isMouseDoubleClick = true; //是否由 MouseDoubleClick 觸發？初始值要設為 true，因為 Form_Load 會觸發一次
-        private bool _isExpandingOrCollapsing; //是否正在執行 Expand / Collapse ?
         private bool _shouldSaveSplitter; //判斷是否需要 SaveSplitter 寬／高度值
         private string _languageText = string.Empty;
         private string _confirmExitTableEditMessage = string.Empty;
@@ -99,9 +97,6 @@ namespace JasonQuery.UI.Forms
         private int _editingColumnIndex = -1;
         private bool _isInEditMode = false;
 
-        //20240714 使用者選中的物件行索引 (Row Index)
-        private int _userSelectedDisplayRowIndex = 0;
-
         private string _currentOperationObjectName = string.Empty;
 
         //20250708 記住雙擊 (Double Click) 取得的字串內容
@@ -112,13 +107,22 @@ namespace JasonQuery.UI.Forms
         private bool _isSqlPaneHighlightSelectionCopyMode;
         private bool _isSqlPreviewHighlightSelectionCopyMode;
 
-        public int DisplayRowIndex { get; set; } = 0;
         public string SchemaNode { get; set; }
         public string SchemaType { get; set; }
         public string SchemaName { get; set; }
         public string SchemaDbo { get; set; }
         public string ObjectId { get; set; }
-        public string AccessibleDescriptionString { get; set; }
+
+        //LR-S2b2b1: supplied only by MainForm before the targeted MDI child is shown.
+        internal SchemaExplorerSelectionInfo InitialSchemaBrowserSelection { get; set; }
+        internal bool IsInitialSchemaBrowserSelectionReady => _isFormLoadFinished && InitialSchemaBrowserSelection != null && ReferenceEquals(_currentSchemaBrowserSelection, InitialSchemaBrowserSelection);
+
+        internal bool CanProcessDatabaseSwitch => _isFormLoadFinished && !_isRefreshingTableData
+                                                  && !_isRestoringSchemaBrowserTab && _schemaBrowserLazyRequestedTab == SchemaBrowserLazyTab.None
+                                                  && !_isInEditMode && !IsDisposed && !Disposing && !InvokeRequired
+                                                  && !HasTableLocalEditsToPreserve()
+                                                  && !_tableAppliedEditsAwaitingCompletion
+                                                  && !_tableApplyLocked && !_tableApplyRequiresReload;
 
         private Dictionary<string, C1TrueDBGrid> _gridMap;
 
@@ -156,6 +160,13 @@ namespace JasonQuery.UI.Forms
         {
             InitializeComponent();
 
+            btnOK.Click += btnOK_Click;
+
+            pnlOutdated.SizeChanged += delegate
+            {
+                ArrangeOutdatedPanelControls();
+            };
+
             tsData.LayoutCompleted += delegate
             {
                 UpdateDataFindControlLayout();
@@ -179,6 +190,34 @@ namespace JasonQuery.UI.Forms
             };
         }
 
+        private void btnOK_Click(object sender, EventArgs e)
+        {
+            pnlOutdated.Visible = false;
+        }
+
+        private void ApplyOutdatedWarningColor()
+        {
+            lblOutdated1.ForeColor = MyLibrary.IsDarkMode ? Color.LightCoral : Color.Maroon;
+        }
+
+        private void ArrangeOutdatedPanelControls()
+        {
+            //Measure both labels even when the panel or the second label is hidden.
+            lblOutdated1.MaximumSize = Size.Empty;
+            lblOutdated2.MaximumSize = Size.Empty;
+
+            var right1 = lblOutdated1.Left + lblOutdated1.GetPreferredSize(Size.Empty).Width;
+            var right2 = lblOutdated2.Left + lblOutdated2.GetPreferredSize(Size.Empty).Width;
+            var desiredLeft = Math.Max(right1, right2) + 30;
+            var availableLeft = Math.Max(0, pnlOutdated.ClientSize.Width - btnOK.Width - 12);
+
+            btnOK.Left = Math.Min(desiredLeft, availableLeft);
+
+            //Keep OK reachable on narrow windows; allow the text to wrap instead of overlapping it.
+            lblOutdated1.MaximumSize = new Size(Math.Max(1, btnOK.Left - lblOutdated1.Left - 10), 0);
+            lblOutdated2.MaximumSize = new Size(Math.Max(1, btnOK.Left - lblOutdated2.Left - 10), 0);
+        }
+
         private void ShowExceptionMessage(Exception ex)
         {
             ExceptionDialogService.Show(this, ex);
@@ -195,11 +234,8 @@ namespace JasonQuery.UI.Forms
                 btnSelectAllData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
                 btnSelectAllSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
 
-                if (DisplayRowIndex != -1)
-                {
-                    //載入左右分割的百分比
-                    LoadSplitterData("LL/RR");
-                }
+                //載入左右分割的百分比
+                LoadSplitterData("LL/RR");
 
                 //篩選功能
                 c1GridData.AllowFilter = false;
@@ -214,16 +250,12 @@ namespace JasonQuery.UI.Forms
                 splitContainer3.Panel1Collapsed = true;
 
                 //強制改為 3 (預設會強制等於 4)
-                splitContainer1.SplitterWidth = 3;
                 splitContainer3.SplitterWidth = 3;
 
                 //no delay for showing, very long time to hide
                 c1SuperTooltip1.AutomaticDelay = 0;
                 c1SuperTooltip1.AutoPopDelay = int.MaxValue;
                 c1SuperTooltip1.IsBalloon = true;
-
-                //20240525 隱藏左半側的上半部，跨 Schema 先不處理！
-                splitContainer2.Panel1Collapsed = true; //左半側全部隱藏
 
                 btnFilterData.Tag = string.Empty;
                 lblFindData.Tag = string.Empty;
@@ -273,33 +305,16 @@ namespace JasonQuery.UI.Forms
                 var space35 = new string(' ', 35);
 
                 _confirmExitTableEditMessage = $"{confirmExitTableEdit}{space35}"; //後面加上空白，避免資料表名稱較長，顯示不完全
-                lblFilter.Font = new Font("Microsoft JhengHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point, 136);
 
-                btnCommitData.Enabled = AppConfigHelper.IsNotCommitYet;
-                btnRollbackData.Enabled = AppConfigHelper.IsNotCommitYet;
+                SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
 
-                if (DisplayRowIndex == -1)
+                if (InitialSchemaBrowserSelection != null)
                 {
-                    splitContainer1.Panel1Collapsed = true; //左半側全部隱藏
-                    DisplaySchemaInfo(DisplayRowIndex); //單獨開啟 SchemaBrowser
-
-                    var tableNamePrefix = lblTableOrViewName.Text.EndsWith(":", StringComparison.Ordinal) ? $"{lblTableOrViewName.Text} " : lblTableOrViewName.Text; //判斷冒號後面是否要帶一個空白 (減少壓迫感)
-
-                    Text += $" - {tableNamePrefix}{lblTableName02.Text}";
+                    DisplaySchemaInfo(-1, InitialSchemaBrowserSelection);
                 }
                 else
                 {
-                    //載入左右分割的百分比
-                    LoadSplitterData("L/R");
-
-                    if (AppConfigHelper.HasMultiOpenSchemaBrowser)
-                    {
-                        GridHelper.UpdateSchemaData(c1GridSchemaBrowser);
-                    }
-                    else
-                    {
-                        RefreshSchema();
-                    }
+                    ClearSchemaObjectDisplayPane();
                 }
 
                 var iconSuffix = (MyLibrary.CommitRollbackIcon >= 2 && MyLibrary.CommitRollbackIcon <= 6) ? $"{MyLibrary.CommitRollbackIcon} " : string.Empty;
@@ -318,6 +333,7 @@ namespace JasonQuery.UI.Forms
 
 
                 _isFormLoadFinished = true;
+                tabSchemaBrowser.SelectedTabChanged += tabSchemaBrowser_SelectedTabChanged;
             }
             catch (Exception ex)
             {
@@ -332,7 +348,7 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            if (_modifiedCells.Count == 0 && _deletedRows.Count == 0 && _newRows.Count == 0)
+            if (!HasPendingTableEditChanges())
             {
                 return true;
             }
@@ -349,33 +365,8 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            _modifiedCells.Clear();
-            _deletedRows.Clear();
-            _newRows.Clear();
-            _searchResultCells.Clear();
-
+            //Consent is not a data mutation. The tab host may still abort the close.
             return true;
-        }
-
-        private void Form_FormClosing(object sender, FormClosingEventArgs e)
-        {
-            if (DisplayRowIndex == -1 && (_modifiedCells.Count > 0 || _deletedRows.Count > 0 || _newRows.Count > 0))
-            {
-                var result = MessageBox.Show(_confirmExitTableEditMessage, tabData.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-
-                switch (result)
-                {
-                    case DialogResult.Yes: //使用者選擇「放棄修改」
-                        {
-                            break;
-                        }
-                    case DialogResult.No: //使用者選擇「保留修改」
-                        {
-                            e.Cancel = true;
-                            break;
-                        }
-                }
-            }
         }
 
         private void ApplyLocalizationSetting()
@@ -392,11 +383,11 @@ namespace JasonQuery.UI.Forms
             tsSqlPreview.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
             chkCopyAsHTML.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
             chkShowFilterRowData.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
-            tsSchemaBrowser.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
-            btnExpandCollapse.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
-            lblFilter.BackColor = tsSchemaBrowser.BackColor;
+
+            tabData.Text = "Data";
 
             LocalizationHelper.ApplyLanguageInfo(this);
+            ArrangeOutdatedPanelControls();
 
             _sqlPreviewHint1 = LocalizationHelper.GetLanguageString("-- This change script was automatically generated by JasonQuery. After clicking the \"Apply\" button, it is recommended to verify the result first.", "form", GetType().Name, "msg", "SqlPreviewHint1", "Text");
             _sqlPreviewHint2 = LocalizationHelper.GetLanguageString("-- Finally, press the \"Commit\" or \"Rollback\" button as needed.", "form", GetType().Name, "msg", "SqlPreviewHint2", "Text");
@@ -411,30 +402,24 @@ namespace JasonQuery.UI.Forms
 
             Tag = Text;
             tabData.Tag = tabData.Text;
+
+            if (tabData.TabVisible && _currentSchemaBrowserSelection != null)
+            {
+                tabData.Text = $"{tabData.Tag} - {_currentSchemaBrowserSelection.SchemaName}";
+            }
+
+            _viewDataTabCaption = tabView100RowsTop.Text;
             lblPosition2.Text = lblColumnFilterData.Text;
             txtColumnFilter.Location = new Point(lblPosition2.Left + lblPosition2.Width + 3, txtColumnFilter.Top);
             txtColumnFilter.Size = new Size(c1GridColumns.Width - lblPosition2.Width - 4, 21);
-            ApplyLocalizedGridColumnCaptions(c1GridColumns, "gridheader"); //20241031
 
+            ApplyLocalizedGridColumnCaptions(c1GridColumns, "gridheader");
             AutoResizeGridColumnWidthForColumns();
             ArrangeDataFindControls();
 
-            txtSchemaFilter.Location = new Point(lblFilter.Left + lblFilter.Width + 1, txtSchemaFilter.Top);
-            txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblFilter.Left - lblFilter.Width - 1, 21);
-            AutoResizeGridColumnWidth();
-            cboSchema.Location = new Point(lblSchema.Left + lblSchema.Width + 2, cboSchema.Top);
-            splitContainer2.IsSplitterFixed = true;
-
-            if (!MyLibrary.IsDarkMode)
-            {
-                lblFilter.ForeColor = ColorTranslator.FromHtml("#000000");
-            }
-            else
+            if (MyLibrary.IsDarkMode)
             {
                 C1ThemeController.ApplicationTheme = "VS2013Dark";
-                c1ThemeController1.SetTheme(c1GridSchemaBrowser, "VS2013Dark");
-                c1GridSchemaBrowser.BackColor = ColorTranslator.FromHtml("#2D2D30");
-
                 c1ThemeController1.SetTheme(c1GridStructure, "VS2013Dark");
                 c1GridStructure.BackColor = ColorTranslator.FromHtml("#2D2D30");
 
@@ -447,21 +432,12 @@ namespace JasonQuery.UI.Forms
                 c1ThemeController1.SetTheme(c1GridColumns, "VS2013Dark");
                 c1GridColumns.BackColor = ColorTranslator.FromHtml("#2D2D30");
 
-                lblFilter.ForeColor = ColorTranslator.FromHtml("#FFFFFF");
-                lblFilter.BackColor = ColorTranslator.FromHtml("#3F3F3f");
-
                 //以下顏色要重新指定
                 tsSqlPane.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
                 chkCopyAsHTML.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
-                tsSchemaBrowser.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorToolstripBackground);
-
-                txtSchemaFilter.BackColor = ColorTranslator.FromHtml("#2D2D30");
 
                 lblTableName01.ForeColor = Color.Yellow;
                 lblTableName02.ForeColor = Color.Yellow;
-
-                txtSchemaFilter.Location = new Point(131, 1);
-                lblFilter.Location = new Point(90, 4);
             }
 
             _sqlPaneContextMenu = new ContextMenuStrip();
@@ -605,13 +581,12 @@ namespace JasonQuery.UI.Forms
             editorSqlPane.ViewWhitespace = WhitespaceMode.Invisible;
 
             ApplyEditorSetting();
-            GridHelper.SetGridVisualStyle(c1GridSchemaBrowser, 10);
+
             GridHelper.SetGridVisualStyle(c1GridStructure, 10);
             GridHelper.SetGridVisualStyle(c1Grid100RowsTop, 10);
             GridHelper.SetGridVisualStyle(c1GridData, 10); //20231003
             GridHelper.SetGridVisualStyle(c1GridColumns, 10); //20240530
 
-            GridHelper.SetGridVisualStyle(c1GridSchemaBrowser);
             GridHelper.SetGridVisualStyle(c1GridStructure);
             GridHelper.SetGridVisualStyle(c1Grid100RowsTop);
             GridHelper.SetGridVisualStyle(c1GridData);
@@ -629,6 +604,9 @@ namespace JasonQuery.UI.Forms
             RefreshGridDataColumnCaptionsAndHeight();
             GridHelper.SetGridHeaderLine(c1GridData);
             GridHelper.ApplyGridHeadingStyle(_columnInfoCollector, c1GridData);
+
+            ApplyOutdatedWarningColor();
+            ArrangeColumnNameHelpButton();
 
             Cursor = Cursors.Default;
         }
@@ -676,6 +654,11 @@ namespace JasonQuery.UI.Forms
 
         private void ConnectToDatabase()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return;
+            }
+
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:
@@ -703,11 +686,6 @@ namespace JasonQuery.UI.Forms
 
         private void TransferValueToMainForm(string value)
         {
-            if (DisplayRowIndex == -1) //20231004 如果是從 SQL Editor 觸發而開啟的，此處無法傳遞訊息給 Main Form (會引發例外錯誤)
-            {
-                return;
-            }
-
             var valueArgs = new ValueUpdatedEventArgs(value);
 
             ValueUpdated(this, valueArgs);
@@ -715,6 +693,12 @@ namespace JasonQuery.UI.Forms
 
         private void tmrMother2Child_Tick(object sender, EventArgs e)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                SetCommitRollbackButtonsEnabled(false);
+                InvalidateBrowserWriteTargetForTransactionRecovery();
+            }
+
             var temp = string.Empty;
 
             //是否為主表單通知要自動中斷連線？
@@ -749,33 +733,12 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    _modifiedCells.Clear();
-                    _deletedRows.Clear();
-                    _newRows.Clear();
-
-                    ClearDirectBinaryChanges();
-
-                    _searchResultCells.Clear();
-
-                    //20240717 更新資料！
-                    DisplaySchemaInfo2();
-
-                    MarkTransactionAsCompleted();
-
-                    btnApplyEditData.Enabled = false;
-                    btnApplyEditSqlPreview.Enabled = false;
-
-                    if (tabSqlPreview.TabVisible)
+                    if (TransactionRecoveryState.Current.IsRequired)
                     {
-                        tabSqlPreview.TabVisible = false;
+                        return;
                     }
 
-                    if (tabData.TabVisible)
-                    {
-                        tabSchemaBrowser.SelectedTab = tabData;
-                    }
-
-                    DisconnectDatabase(); //共用同一個 Connection，所以，Commit/Rollback 之後，每一個 Query Editor 的 lblNotCommitYet.Text 都要清空
+                    HandleBrowserTransactionCompleted();
                 }
             }
             else if (!string.IsNullOrEmpty(MyGlobal.InfoFromMDIForm) && MyGlobal.InfoFromMDIForm.StartsWith("UpdateCommitRollbackButton`", StringComparison.Ordinal)) //如果是 nonquery, 執行無錯誤, 更新 Commit / Rollback 按鈕
@@ -792,7 +755,13 @@ namespace JasonQuery.UI.Forms
                         MyGlobal.InfoFromMDIForm = string.Empty;
                     }
 
-                    MarkTransactionAsPending();
+                    //MainForm has already set the shared pending state. An older queued message cannot reopen it.
+                    SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
+
+                    if (!TransactionRecoveryState.Current.IsRequired && AppConfigHelper.IsNotCommitYet && !_tableApplyRequiresReload)
+                    {
+                        MarkBrowserDataPossiblyStale();
+                    }
                 }
             }
             else if (!string.IsNullOrEmpty(MyGlobal.GlobalTemp) && MyGlobal.GlobalTemp.StartsWith("CloseSchemaBrowserForm`", StringComparison.Ordinal)) //由 TabControl 關閉 SchemaBrowser Form (關閉單一 Form)
@@ -806,7 +775,7 @@ namespace JasonQuery.UI.Forms
                 }
 
                 //20240801 檢查是否有編輯資料？
-                if (_modifiedCells.Count > 0 || _deletedRows.Count > 0 || _newRows.Count > 0)
+                if (HasPendingTableEditChanges())
                 {
                     //處理過程中：先把關鍵字串重新命名，以免重複觸發！
                     MyGlobal.GlobalTemp = MyGlobal.GlobalTemp.Replace($"{AccessibleDescription};", $"+{AccessibleDescription}+;");
@@ -817,26 +786,13 @@ namespace JasonQuery.UI.Forms
                     {
                         case DialogResult.Yes: //使用者選擇「放棄修改」，直接關閉
                             {
-                                _modifiedCells.Clear();
-                                _deletedRows.Clear();
-                                _newRows.Clear();
-                                _searchResultCells.Clear();
+                                //Application close may still be declined by another tab or a later Save As.
+                                //Keep local edits and acknowledge only this browser, never the remaining browsers.
+                                MyGlobal.GlobalTemp = MyGlobal.GlobalTemp.Replace($"+{AccessibleDescription}+;", string.Empty);
 
-                                //20240823 判斷是主畫面觸發關閉
-                                if (MyGlobal.CommitRollbackCheck == 0)
+                                if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
                                 {
-                                    //等於 0，主畫面要求關閉(關閉整個 JasonQuery)，回答 YES，就直接關閉了
                                     MyGlobal.GlobalTemp = string.Empty;
-                                }
-                                else
-                                {
-                                    //此處有可能是關閉右側所有視窗，故需要逐一詢問
-                                    MyGlobal.GlobalTemp = MyGlobal.GlobalTemp.Replace($"+{AccessibleDescription}+;", $"{AccessibleDescription};").Replace($"{AccessibleDescription};", string.Empty);
-
-                                    if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
-                                    {
-                                        MyGlobal.GlobalTemp = string.Empty;
-                                    }
                                 }
 
                                 break;
@@ -854,42 +810,6 @@ namespace JasonQuery.UI.Forms
                 }
 
                 return;
-            }
-            else if (!string.IsNullOrEmpty(MyGlobal.InfoFromMDIForm) && MyGlobal.InfoFromMDIForm.StartsWith("UpdateSchemaBrowserInformation`", StringComparison.Ordinal)) //20241011 按下 Refresh 更新 SchemaBrowser 資訊
-            {
-                temp = MyGlobal.InfoFromMDIForm.Replace("UpdateSchemaBrowserInformation`", string.Empty);
-                temp = temp.Split(';')[0];
-
-                if (temp == AccessibleDescription) //確認是否為指定的 Tab
-                {
-                    MyGlobal.InfoFromMDIForm = MyGlobal.InfoFromMDIForm.Replace($"{AccessibleDescription};", string.Empty);
-
-                    if (MyGlobal.InfoFromMDIForm == "UpdateSchemaBrowserInformation`")
-                    {
-                        MyGlobal.InfoFromMDIForm = string.Empty;
-                    }
-
-                    GridHelper.UpdateSchemaData(c1GridSchemaBrowser);
-                    txtSchemaFilter.Text = "*";
-                    txtSchemaFilter.Size = new Size(c1GridSchemaBrowser.Width - lblFilter.Left - lblFilter.Width - 1, 21);
-                    AutoResizeGridColumnWidth();
-                }
-                else if (MyGlobal.InfoFromMDIForm == "UpdateSchemaBrowserInformation`")
-                {
-                    MyGlobal.InfoFromMDIForm = string.Empty;
-                }
-            }
-            else if (!string.IsNullOrEmpty(MyGlobal.GlobalTemp6) && MyGlobal.GlobalTemp6.StartsWith("UpdateSchemaBrowserInformation`", StringComparison.Ordinal)) //20250204 在 QueryForm 更新 Schema 資訊
-            {
-                temp = MyGlobal.GlobalTemp6.Replace("UpdateSchemaBrowserInformation`", string.Empty);
-                temp = temp.Split(';')[0];
-
-                if (temp == AccessibleDescription) //確認是否為指定的 Tab
-                {
-                    MyGlobal.GlobalTemp6 = string.Empty; //觸發一次即可，後續再由「MyGlobal.sInfoFromMDIForm = "UpdateSchemaInformation`"」接手
-
-                    btnRefresh.PerformClick();
-                }
             }
 
             //是否為 Reload Localization 套用？
@@ -968,6 +888,11 @@ namespace JasonQuery.UI.Forms
 
         private void DisconnectDatabase()
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return;
+            }
+
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:
@@ -995,6 +920,11 @@ namespace JasonQuery.UI.Forms
 
         private string ExecuteQuery100Rows(string sql, int startRow, int pageLength, bool isTop100Rows = true, bool showAlertOnError = false)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return DatabaseTransactionActionHelper.GetRecoveryRequiredMessage();
+            }
+
             var errorMessage = string.Empty;
 
             var queryContext = new TraceLogContext
@@ -1018,6 +948,11 @@ namespace JasonQuery.UI.Forms
                             _dtTableData = oracleReader.ExecuteQueryPaged100Rows(sql, startRow, pageLength, out errorMessage, out _dtRawSchemaTable);
                             queryContext.ReturnedRows = _dtTableData?.Rows.Count;
                             queryContext.ColumnCount = _dtTableData?.Columns.Count;
+                        }
+
+                        if (!isTop100Rows && (_dtTableData == null || _dtRawSchemaTable == null) && string.IsNullOrEmpty(errorMessage))
+                        {
+                            errorMessage = "The table data or column metadata could not be loaded.";
                         }
 
                         if (_dtTableData != null && string.IsNullOrEmpty(errorMessage)) //20250304
@@ -1060,26 +995,26 @@ namespace JasonQuery.UI.Forms
                     {
                         var postgreSqlReader = MyGlobal.PostgreSqlReader ?? throw new InvalidOperationException("PostgreSqlReader has not been initialized.");
 
-                        postgreSqlReader.EnsureConnectionOpen();
-
-                        var errorCode = string.Empty;
-
-                        bool isRollback;
-                        bool isPermissionDenied;
-
                         using (TraceLogger.Time("SchemaBrowser", "Query.Total", queryContext))
                         {
-                            _dtTableData = postgreSqlReader.ExecuteQueryPaged100Rows(sql, startRow, pageLength, out isRollback, out isPermissionDenied, out errorMessage, out errorCode, out _dtRawSchemaTable);
-
-                            if (isRollback)
-                            {
-                                errorMessage = string.Empty;
-                                errorCode = string.Empty;
-                                _dtTableData = MyGlobal.PostgreSqlReader.ExecuteQueryPaged100Rows(sql, startRow, pageLength, out isRollback, out isPermissionDenied, out errorMessage, out errorCode, out _dtRawSchemaTable);
-                            }
+                            _dtTableData = postgreSqlReader.ExecuteBrowserQueryPaged100Rows(sql, startRow, pageLength, out errorMessage, out _dtRawSchemaTable);
 
                             queryContext.ReturnedRows = _dtTableData?.Rows.Count;
                             queryContext.ColumnCount = _dtTableData?.Columns.Count;
+                        }
+
+                        if (!isTop100Rows && (_dtTableData == null || _dtRawSchemaTable == null) && string.IsNullOrEmpty(errorMessage))
+                        {
+                            errorMessage = "The table data or column metadata could not be loaded.";
+                        }
+
+                        //KeyInfo preserves raw names; DataTable.Load may rename case-insensitive duplicates.
+                        //Structure-only reads do not publish a data Grid and retain their original metadata.
+                        if (pageLength > 0 && string.IsNullOrEmpty(errorMessage) && !HasExactPostgreSqlBrowserDataColumns(_dtRawSchemaTable, _dtTableData))
+                        {
+                            errorMessage = LocalizationHelper.GetLanguageString("The column names in this database object cannot be mapped reliably to the data grid. Data browsing and editing are unavailable for this object in Schema Browser.", "form", GetType().Name, "msg", "PostgreSqlBrowserColumnIdentityConflict", "Text");
+
+                            RejectPostgreSqlBrowserDataColumns(isTop100Rows);
                         }
 
                         if (_dtTableData != null && string.IsNullOrEmpty(errorMessage)) //20250304
@@ -1090,13 +1025,14 @@ namespace JasonQuery.UI.Forms
                                 {
                                     PrepareSchemaColumnInfoCollector(_dtRawSchemaTable);
                                 }
-                                else if (isPermissionDenied)
-                                {
-                                    ArrangeDataTable(isTop100Rows ? c1Grid100RowsTop : c1GridData, _dtRawSchemaTable, _dtRawSchemaTable, isTop100Rows);
-                                }
                                 else
                                 {
                                     ArrangeDataTable(isTop100Rows ? c1Grid100RowsTop : c1GridData, _dtTableData, _dtRawSchemaTable, isTop100Rows);
+
+                                    if (!isTop100Rows)
+                                    {
+                                        btnInsertNewRowData.Enabled = true;
+                                    }
                                 }
                             }
                             catch (ArgumentOutOfRangeException ex)
@@ -1107,19 +1043,10 @@ namespace JasonQuery.UI.Forms
                             {
                                 errorMessage = $"{MyGlobal.AnUnexpectedErrorHasOccurred}\r\n\r\n{ex.Message}\r\n\r\n{MyGlobal.PleaseTryAgain}";
                             }
-
-                            if (showAlertOnError && !string.IsNullOrEmpty(errorMessage))
-                            {
-                                MessageBox.Show(errorMessage, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-                            }
                         }
 
-                        var temp = string.IsNullOrEmpty(errorCode) ? string.Empty : $"{errorCode}: ";
-
-                        errorMessage = $"{temp}{errorMessage}";
-
                         //20231014
-                        if (showAlertOnError && !string.IsNullOrEmpty(errorMessage) && !errorMessage.StartsWith("42P01:", StringComparison.Ordinal))
+                        if (showAlertOnError && !string.IsNullOrEmpty(errorMessage))
                         {
                             MessageBox.Show(errorMessage, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                         }
@@ -1137,6 +1064,11 @@ namespace JasonQuery.UI.Forms
                             _dtTableData = sqlServerReader.ExecuteQueryPaged100Rows(sql, startRow, pageLength, out errorMessage, out _dtRawSchemaTable);
                             queryContext.ReturnedRows = _dtTableData?.Rows.Count;
                             queryContext.ColumnCount = _dtTableData?.Columns.Count;
+                        }
+
+                        if (!isTop100Rows && (_dtTableData == null || _dtRawSchemaTable == null) && string.IsNullOrEmpty(errorMessage))
+                        {
+                            errorMessage = "The table data or column metadata could not be loaded.";
                         }
 
                         if (_dtTableData != null && string.IsNullOrEmpty(errorMessage)) //20250304
@@ -1188,6 +1120,11 @@ namespace JasonQuery.UI.Forms
                             queryContext.ColumnCount = _dtTableData?.Columns.Count;
                         }
 
+                        if (!isTop100Rows && (_dtTableData == null || _dtRawSchemaTable == null) && string.IsNullOrEmpty(errorMessage))
+                        {
+                            errorMessage = "The table data or column metadata could not be loaded.";
+                        }
+
                         if (_dtTableData != null && string.IsNullOrEmpty(errorMessage)) //20250304
                         {
                             try
@@ -1230,7 +1167,69 @@ namespace JasonQuery.UI.Forms
             GridHelper.SetGridHeaderLine(c1GridStructure);
             GridHelper.SetGridHeaderLine(c1Grid100RowsTop);
             GridHelper.SetGridHeaderLine(c1GridData);
+
             return errorMessage;
+        }
+
+        //Compare the raw KeyInfo names with the materialized data by ordinal, before any schema preparation or binding.
+        private static bool HasExactPostgreSqlBrowserDataColumns(DataTable rawSchema, DataTable data)
+        {
+            if (rawSchema == null || data == null || rawSchema.Rows.Count == 0 || rawSchema.Rows.Count != data.Columns.Count
+                || !rawSchema.Columns.Contains("ColumnName") || !rawSchema.Columns.Contains("ColumnOrdinal"))
+            {
+                return false;
+            }
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordinals = new HashSet<int>();
+
+            foreach (DataRow row in rawSchema.Rows)
+            {
+                var name = row["ColumnName"] as string;
+
+                if (string.IsNullOrEmpty(name) || !names.Add(name)
+                    || !(row["ColumnOrdinal"] is int ordinal) || ordinal < 0 || ordinal >= data.Columns.Count || !ordinals.Add(ordinal)
+                    || !string.Equals(name, data.Columns[ordinal].ColumnName, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void RejectPostgreSqlBrowserDataColumns(bool isTop100Rows)
+        {
+            //Do not publish the rejected page, or keep it as a writable local baseline.
+            _dtTableData = null;
+
+            if (isTop100Rows)
+            {
+                c1Grid100RowsTop.DataSource = null;
+                return;
+            }
+
+            _tableApplyRequiresReload = true;
+            ClearPostgreSqlPreview();
+            SetApplyCancelButtonsEnabled(false);
+            btnSqlPreviewData.Enabled = false;
+
+            //RefreshTableData restores its previous, trusted baseline and edit tracking on failure.
+            //Never discard that snapshot or alter the transaction here.
+            if (_isRefreshingTableData)
+            {
+                return;
+            }
+
+            _dtOriginalTableData = null;
+            _columnInfoCollector = null;
+            c1GridData.DataSource = null;
+            c1GridColumns.DataSource = null;
+            ClearCurrentDataCellCommandStatus();
+            CheckButtonsStatus();
+            btnSqlPreviewData.Enabled = false;
+            SetApplyCancelButtonsEnabled(false);
+            btnInsertNewRowData.Enabled = false;
         }
 
         private void CopyDataFromDataGrid()
@@ -1564,6 +1563,7 @@ namespace JasonQuery.UI.Forms
                 {
                     _isInEditMode = false;
                     tsData.Enabled = true;
+
                     return;
                 }
             }
@@ -1627,6 +1627,7 @@ namespace JasonQuery.UI.Forms
                     c1Grid.SelectedCols.Clear();
                     c1Grid.SelectedRows.Clear();
                     c1Grid.Select();
+
                     return;
                 }
 
@@ -1639,6 +1640,7 @@ namespace JasonQuery.UI.Forms
                     c1Grid.Row = row;
                     c1Grid.Col = col;
                     c1Grid.Select();
+
                     return;
                 }
 
@@ -1656,6 +1658,7 @@ namespace JasonQuery.UI.Forms
                     {
                         tsData.Enabled = false;
                         chkShowFilterRowData.Enabled = false;
+
                         return;
                     }
                 }
@@ -1825,9 +1828,9 @@ namespace JasonQuery.UI.Forms
                     Commit();
                 };
 
-                var iconSuffix = (MyLibrary.CommitRollbackIcon >= 2 && MyLibrary.CommitRollbackIcon <= 6) ? MyLibrary.CommitRollbackIcon.ToString() : string.Empty;
-                var commitIconName = $"Commit {iconSuffix} 16x16.ico";
-                var rollbackIconName = $"Rollback {iconSuffix} 16x16.ico";
+                var iconSuffix = (MyLibrary.CommitRollbackIcon >= 2 && MyLibrary.CommitRollbackIcon <= 6) ? $" {MyLibrary.CommitRollbackIcon}" : string.Empty;
+                var commitIconName = $"Commit{iconSuffix} 16x16.ico";
+                var rollbackIconName = $"Rollback{iconSuffix} 16x16.ico";
 
                 _gridContextMenu.Items[GridColumn.Commit].Image = IconManager.GetImage(MyGlobal.IconLibrary, commitIconName);
                 _gridContextMenu.Items[GridColumn.Commit].Enabled = btnCommitData.Enabled;
@@ -1840,7 +1843,7 @@ namespace JasonQuery.UI.Forms
                     Rollback();
                 };
 
-                _gridContextMenu.Items[GridColumn.Commit].Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
+                _gridContextMenu.Items[GridColumn.Rollback].Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
                 _gridContextMenu.Items[GridColumn.Rollback].Enabled = btnRollbackData.Enabled;
 
                 _gridContextMenu.Items.Add("-");
@@ -1893,6 +1896,7 @@ namespace JasonQuery.UI.Forms
             {
                 _isInEditMode = false;
                 tsData.Enabled = true;
+
                 return;
             }
 
@@ -1954,15 +1958,27 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                if (!TryAuthorizeBrowserDataEdit())
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
                 _editingRowIndex = row;
                 _editingColumnIndex = col;
 
                 _isInEditMode = true;
                 tsData.Enabled = false;
+
                 ClearModifiedCellTip(c1GridData);
             }
             catch (Exception ex)
             {
+                if (IsSqlServer)
+                {
+                    e.Cancel = true;
+                }
+
                 ShowExceptionMessage(ex);
             }
         }
@@ -2003,6 +2019,9 @@ namespace JasonQuery.UI.Forms
 
         private void c1GridData_Filter(object sender, FilterEventArgs e)
         {
+            //Filter input must not be written back by a reused column editor when it loses focus.
+            ClearGridDataColumnEditorSessions();
+
             var dt = c1GridData.GetDataTableSourceOrNull();
 
             if (dt == null)
@@ -2019,6 +2038,11 @@ namespace JasonQuery.UI.Forms
             }
 
             dataView.RowFilter = condition;
+
+            if (HasHiddenPendingTableEditChanges())
+            {
+                InvalidateHiddenPendingSqlPreview();
+            }
 
             _isDataGridFilterBarEditing = false;
             _isInEditMode = false;
@@ -2137,7 +2161,9 @@ namespace JasonQuery.UI.Forms
             if (!IsVisibleDataGridDataRow(row))
             {
                 _isInEditMode = false;
+
                 UpdateDataCellEditCommandStatus(row, col);
+
                 return;
             }
 
@@ -2469,6 +2495,7 @@ namespace JasonQuery.UI.Forms
                 if (!IsVisibleDataGridDataRow(c1GridData.Row))
                 {
                     CheckButtonsStatus();
+
                     return;
                 }
 
@@ -2477,6 +2504,7 @@ namespace JasonQuery.UI.Forms
                 if (row == null)
                 {
                     CheckButtonsStatus();
+
                     return;
                 }
 
@@ -2692,14 +2720,6 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void txtSchemaFilter_KeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.KeyData == Keys.Enter)
-            {
-                QuerySchema();
-            }
-        }
-
         private void c1Grid100RowsTop_MouseDoubleClick(object sender, MouseEventArgs e)
         {
             var row = c1Grid100RowsTop.RowContaining(e.Y);
@@ -2708,12 +2728,6 @@ namespace JasonQuery.UI.Forms
             {
                 CellViewer(c1Grid100RowsTop);
             }
-        }
-
-        private void Form_ResizeEnd(object sender, EventArgs e)
-        {
-            JasonQueryRepository.UpdateSetting("GlobalConfig", "SchemaBrowserFormWidth", Size.Width.ToString());
-            JasonQueryRepository.UpdateSetting("GlobalConfig", "SchemaBrowserFormHeight", Size.Height.ToString());
         }
 
         private void UpdateSqlHistory(int rows, string result, string message, string sql, string seqNo = "")
@@ -2726,6 +2740,11 @@ namespace JasonQuery.UI.Forms
 
         private void btnFilter_Click(object sender, EventArgs e)
         {
+            if (_currentSourceType == DataSourceType.PostgreSql && (_dtTableData == null || _tableApplyRequiresReload))
+            {
+                return;
+            }
+
             using (var form = new SchemaFilterDialog())
             {
                 var schemaColumnTypes = new Dictionary<string, string>(StringComparer.InvariantCultureIgnoreCase);
@@ -2746,7 +2765,7 @@ namespace JasonQuery.UI.Forms
                 if (form.IsOKButton)
                 {
                     //20240714 若判斷使用者有異動資料，要詢問使用者
-                    if (_modifiedCells.Count > 0 || _deletedRows.Count > 0 || _newRows.Count > 0)
+                    if (HasPendingTableEditChanges() || (IsSqlServer && HasTableLocalEditsToPreserve()))
                     {
                         var result = MessageBox.Show(_confirmExitTableEditMessage, tabData.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
@@ -2806,11 +2825,17 @@ namespace JasonQuery.UI.Forms
 
         private void btnRefreshData_Click(object sender, EventArgs e)
         {
-            DisplaySchemaInfo2();
+            RefreshTableData();
         }
 
         private void RefreshData(string sqlCondition)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             var currentRow = c1GridData.Row;
             var currentCol = c1GridData.Col;
             var message = LocalizationHelper.GetLanguageString("Please wait...", "Global", "Global", "msg", "PleaseWait", "Text");
@@ -2833,12 +2858,48 @@ namespace JasonQuery.UI.Forms
             {
                 Cursor = Cursors.WaitCursor;
 
+                //A filter change is an explicit read request, not permission to reuse an obsolete Grid receipt.
+                if (IsSqlServer && (_browserDataNeedsReload || !IsSqlServerBrowserConnectionCurrent(_sqlServerLoadedTargetConnectionId)))
+                {
+                    DisplaySchemaInfo(-1, _currentSchemaBrowserSelection);
+                    return;
+                }
+
                 //查詢前 500筆資料
+                if (_currentSourceType == DataSourceType.SqlServer && !TryResolveSqlServerBrowserEditTarget(out _))
+                {
+                    MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    return;
+                }
+
                 var sql = BuildTableDataPreviewSql(SchemaNode, SchemaDbo, SchemaName, sqlCondition);
+
+                if (_currentSourceType == DataSourceType.SqlServer && (string.IsNullOrEmpty(sql) || !IsSqlServerBrowserConnectionCurrent(_sqlServerLoadedTargetConnectionId)))
+                {
+                    MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    return;
+                }
 
                 if (!string.IsNullOrEmpty(sql))
                 {
-                    ExecuteQuery100Rows(sql, 0, 500, false);
+                    var queryError = ExecuteQuery100Rows(sql, 0, 500, false);
+
+                    if (_currentSourceType == DataSourceType.PostgreSql && !string.IsNullOrEmpty(queryError))
+                    {
+                        _tableApplyRequiresReload = true;
+                        MessageBox.Show(queryError, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                        return;
+                    }
+
+                    if (_currentSourceType == DataSourceType.SqlServer && (!string.IsNullOrEmpty(queryError) || !IsSqlServerBrowserConnectionCurrent(_sqlServerLoadedTargetConnectionId)))
+                    {
+                        InvalidateSqlServerBrowserLoadedTarget();
+
+                        MessageBox.Show(string.IsNullOrEmpty(queryError) ? SqlServerBrowserTargetUnavailable : FormatSqlServerBrowserErrorForDisplay(queryError), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
+                        return;
+                    }
 
                     SetGridFormat();
 
@@ -3008,41 +3069,48 @@ namespace JasonQuery.UI.Forms
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_NewRowForeColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorNewRowForeColor = hexColor;
+
                             break;
                         }
                     case "pnlNewRowBackColor":
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_NewRowBackColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorNewRowBackColor = hexColor;
+
                             break;
                         }
                     case "pnlDeletedRowForeColor":
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_DeletedRowForeColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorDeletedRowForeColor = hexColor;
+
                             break;
                         }
                     case "pnlDeletedRowBackColor":
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_DeletedRowBackColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorDeletedRowBackColor = hexColor;
+
                             break;
                         }
                     case "pnlChangedCellForeColor":
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_ChangedCellForeColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorChangedCellForeColor = hexColor;
+
                             break;
                         }
                     case "pnlChangedCellBackColor":
                         {
                             JasonQueryRepository.UpdateSetting("GlobalConfig", "EditTableData_ChangedCellBackColor", TextHelper.GetSafeString(((Panel)t).Tag));
                             MyLibrary.ColorChangedCellBackColor = hexColor;
+
                             break;
                         }
                 }
 
                 RefreshTableEditStateMarkers();
+
                 break;
             }
         }
@@ -3289,6 +3357,7 @@ namespace JasonQuery.UI.Forms
             {
                 _languageText = LocalizationHelper.GetLanguageString("Can't find the text", "form", GetType().Name, "msg", "CantFindText", "Text");
                 MessageBoxHelper.ShowNearCursor($"{_languageText} \"{cboFind.Text}\"", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
                 return;
             }
 
@@ -3363,6 +3432,7 @@ namespace JasonQuery.UI.Forms
                                 findRow = row;
                                 findCol = col - 1;
                                 isFound = true;
+
                                 break;
                             }
                         }
@@ -3371,6 +3441,7 @@ namespace JasonQuery.UI.Forms
                             findRow = row;
                             findCol = col - 1;
                             isFound = true;
+
                             break;
                         }
                     }
@@ -3387,6 +3458,7 @@ namespace JasonQuery.UI.Forms
                 c1GridData.Row = findRow;
                 c1GridData.Col = findCol;
                 c1GridData.Select(); //Focus 切換到指定的 Cell
+
                 result = false;
             }
             else
@@ -3414,6 +3486,7 @@ namespace JasonQuery.UI.Forms
             {
                 _languageText = LocalizationHelper.GetLanguageString("Can't find the text", "form", GetType().Name, "msg", "CantFindText", "Text");
                 MessageBoxHelper.ShowNearCursor($"{_languageText} \"{cboFind.Text}\"", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
                 return;
             }
 
@@ -3486,12 +3559,14 @@ namespace JasonQuery.UI.Forms
                         findRow = row;
                         findCol = i;
                         isFound = true;
+
                         break;
                     }
 
                     findRow = row;
                     findCol = i;
                     isFound = true;
+
                     break;
                 }
 
@@ -3506,6 +3581,7 @@ namespace JasonQuery.UI.Forms
                 c1GridData.Row = findRow;
                 c1GridData.Col = findCol;
                 c1GridData.Select(); //Focus 切換到指定的 Cell
+
                 result = false;
             }
             else
@@ -3541,6 +3617,7 @@ namespace JasonQuery.UI.Forms
             {
                 _languageText = LocalizationHelper.GetLanguageString("Can't find the text", "form", GetType().Name, "msg", "CantFindText", "Text");
                 MessageBoxHelper.ShowNearCursor($"{_languageText} \"{cboFind.Text}\"", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+
                 return;
             }
 
@@ -3607,11 +3684,14 @@ namespace JasonQuery.UI.Forms
 
             btnHighlightData.Tag = "0";
             _searchResultCells.Clear();
+
             RefreshTableEditStateMarkers();
         }
 
         private string GetSetTableFilter(string tableName, string mode = "SELECT", string filter = "")
         {
+            tableName = (tableName ?? string.Empty).Replace("'", "''");
+
             var result = string.Empty;
             var sbSql = new StringBuilder();
 
@@ -3809,22 +3889,28 @@ namespace JasonQuery.UI.Forms
 
         private void HighlightSelection_SqlPane(bool isMouseClick = false)
         {
-            HighlightSqlEditorSelection(editorSqlPane, ClearSqlPaneHighlightSelectionCopyState,
-                                        word =>
-                                        {
-                                            _selectedTextOnDoubleClickSqlPane = word;
-                                            _isSqlPaneHighlightSelectionCopyMode = true;
-                                        });
+            HighlightSqlEditorSelection
+            (
+                editorSqlPane, ClearSqlPaneHighlightSelectionCopyState,
+                word =>
+                {
+                    _selectedTextOnDoubleClickSqlPane = word;
+                    _isSqlPaneHighlightSelectionCopyMode = true;
+                }
+            );
         }
 
         private void HighlightSelection_SqlPreview(bool isMouseClick = false)
         {
-            HighlightSqlEditorSelection(editorSqlPreview, ClearSqlPreviewHighlightSelectionCopyState,
-                                        word =>
-                                        {
-                                            _selectedTextOnDoubleClickSqlPreview = word;
-                                            _isSqlPreviewHighlightSelectionCopyMode = true;
-                                        });
+            HighlightSqlEditorSelection
+            (
+                editorSqlPreview, ClearSqlPreviewHighlightSelectionCopyState,
+                word =>
+                {
+                    _selectedTextOnDoubleClickSqlPreview = word;
+                    _isSqlPreviewHighlightSelectionCopyMode = true;
+                }
+            );
         }
 
         private C1TrueDBGrid GetCurrentGridOrNull()
@@ -3834,9 +3920,6 @@ namespace JasonQuery.UI.Forms
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            var isActiveCell = true; //是否為「只點選單一個 cell，並沒有『選取範圍』」?
-            var focusedControl = this.ActiveControl;
-
             switch (keyData)
             {
                 case Keys.Control | Keys.C: //Ctrl+C
@@ -3846,129 +3929,19 @@ namespace JasonQuery.UI.Forms
                         if (c1GridStructure.Focused || c1Grid100RowsTop.Focused || c1GridData.Focused)
                         {
                             CopyDataFromDataGrid();
-                            return true;
-                        }
-                        else if (c1GridSchemaBrowser.Focused)
-                        {
-                            var c1Grid = c1GridSchemaBrowser;
-                            var currentRow = c1Grid.Row;
-                            var i = 0;
-                            var selectedColsCount = c1Grid.SelectedCols.Count;
-                            var selectedRowsCount = c1Grid.SelectedRows.Count;
-                            var vr = c1Grid.Splits[0].Rows[currentRow];
-                            var temp = string.Empty;
 
-                            //判斷是不是節點
-                            if (selectedRowsCount == 0 && ((c1Grid.Splits[0].Rows[currentRow].RowType == RowTypeEnum.CollapsedGroupRow) || (c1Grid.Splits[0].Rows[currentRow].RowType == RowTypeEnum.ExpandedGroupRow)))
-                            {
-                                isActiveCell = false;
-                                temp = ((GroupRow)vr).GroupedText;
-
-                                var tempValue = temp.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                                if (tempValue >= 0)
-                                {
-                                    temp = temp.Substring(0, tempValue);
-                                }
-                            }
-                            else
-                            {
-                                foreach (int row in c1Grid.SelectedRows)
-                                {
-                                    if (selectedColsCount == 0) //整列選取
-                                    {
-                                        isActiveCell = false;
-
-                                        foreach (C1DataColumn column in c1Grid.Columns)
-                                        {
-                                            vr = c1Grid.Splits[0].Rows[row];
-
-                                            var caption = column.Caption;
-                                            var text = column.CellText(vr.DataRowIndex);
-
-                                            switch (i)
-                                            {
-                                                case 0 when caption == "SchemaType":
-                                                case 0 when caption == "SchemaName":
-                                                    {
-                                                        break;
-                                                    }
-                                                default:
-                                                    {
-                                                        if (caption != "SchemaObject" && caption != "SchemaNode" && caption != "SchemaType" && caption != "SchemaName")
-                                                        {
-                                                            temp += $"{text}, ";
-                                                        }
-
-                                                        break;
-                                                    }
-                                            }
-                                        }
-
-                                        i++;
-                                    }
-                                    else
-                                    {
-                                        vr = c1Grid.Splits[0].Rows[row];
-
-                                        //使用者可能會同時選取「節點」、「非節點」
-                                        if (c1Grid.Splits[0].Rows[row].RowType == RowTypeEnum.CollapsedGroupRow || c1Grid.Splits[0].Rows[row].RowType == RowTypeEnum.ExpandedGroupRow)
-                                        {
-                                            temp = $"{((GroupRow)vr).GroupedText}, ";
-                                        }
-                                        else
-                                        {
-                                            foreach (C1DataColumn column in c1Grid.SelectedCols)
-                                            {
-                                                isActiveCell = false;
-
-                                                if (string.IsNullOrWhiteSpace(column.ToString()))
-                                                {
-                                                    temp += $"{c1Grid[vr.DataRowIndex, column.DataField]}, ";
-                                                }
-                                                else
-                                                {
-                                                    temp += $"{c1Grid[vr.DataRowIndex, column.ToString()]}, ";
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (!string.IsNullOrEmpty(temp))
-                                    {
-                                        temp = $"{temp.TrimEnd(',', ' ')}\r\n";
-                                    }
-                                }
-                            }
-
-                            if (isActiveCell)
-                            {
-                                temp = c1Grid[c1Grid.Splits[0].Rows[c1Grid.Row].DataRowIndex, c1Grid.Col].ToString();
-
-                                if (c1GridSchemaBrowser.Focused)
-                                {
-                                    temp = lblSchemaName2.Text;
-                                }
-
-                                var tempValue = temp.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
-
-                                if (c1Grid == c1GridSchemaBrowser && tempValue >= 0)
-                                {
-                                    temp = temp.Substring(0, tempValue);
-                                }
-                            }
-
-                            Clipboard.SetDataObject(temp, false);
                             return true;
                         }
                         else if (editorSqlPane.Focused)
                         {
                             CopySqlPane();
+
                             return true;
                         }
                         else if (editorSqlPreview.Focused)
                         {
                             CopySqlPreview();
+
                             return true;
                         }
 
@@ -3977,12 +3950,14 @@ namespace JasonQuery.UI.Forms
                 case Keys.Control | Keys.N: //Ctrl+N
                     {
                         TransferValueToMainForm("CreateNewTab`");
+
                         return true;
                     }
                 case Keys.Control | Keys.O: //Ctrl+O
                     {
                         //20191005 按快速鍵，改為「在新的頁籤開啟」
                         TransferValueToMainForm("CreateNewTab`OPENFILE");
+
                         return true;
                     }
                 case Keys.Control | Keys.F: //Ctrl+F 尋找
@@ -3999,6 +3974,16 @@ namespace JasonQuery.UI.Forms
                     {
                         if (c1GridData.Focused)
                         {
+                            if (IsSqlServer && !HasBrowserWritableSnapshot()
+                                && IsVisibleDataGridDataRow(c1GridData.Row)
+                                && IsGridDataColumnUpdateSupported(c1GridData.Col)
+                                && !ShouldUseExternalCellDialog(c1GridData.Row, c1GridData.Col))
+                            {
+                                EditCell();
+
+                                return true;
+                            }
+
                             btnEditCellData.PerformClick();
                             return true;
                         }
@@ -4010,6 +3995,7 @@ namespace JasonQuery.UI.Forms
                         if (c1GridData.Focused)
                         {
                             EditCellWithEditForm();
+
                             return true;
                         }
 
@@ -4040,11 +4026,13 @@ namespace JasonQuery.UI.Forms
                         if (tabSchemaBrowser.SelectedTab.Name == nameof(tabSqlPane))
                         {
                             SaveAsSqlPane();
+
                             return true;
                         }
                         else if (tabSchemaBrowser.SelectedTab.Name == nameof(tabSqlPreview))
                         {
                             SaveAsSqlPreview();
+
                             return true;
                         }
 
@@ -4057,6 +4045,7 @@ namespace JasonQuery.UI.Forms
                             c1GridStructure.Row = 0;
                             c1GridStructure.Col = 0;
                             c1GridStructure.Select();
+
                             return true;
                         }
                         else if (c1Grid100RowsTop.Focused)
@@ -4064,6 +4053,7 @@ namespace JasonQuery.UI.Forms
                             c1Grid100RowsTop.Row = 0;
                             c1Grid100RowsTop.Col = 0;
                             c1Grid100RowsTop.Select();
+
                             return true;
                         }
                         else if (c1GridData.Focused)
@@ -4071,6 +4061,7 @@ namespace JasonQuery.UI.Forms
                             c1GridData.Row = 0;
                             c1GridData.Col = 0;
                             c1GridData.Select();
+
                             return true;
                         }
                         else if (c1GridColumns.Focused)
@@ -4078,6 +4069,7 @@ namespace JasonQuery.UI.Forms
                             c1GridColumns.Row = 0;
                             c1GridColumns.Col = 0;
                             c1GridColumns.Select();
+
                             return true;
                         }
 
@@ -4090,6 +4082,7 @@ namespace JasonQuery.UI.Forms
                             c1GridStructure.Row = c1GridStructure.Splits[0].Rows.Count - 1;
                             c1GridStructure.Col = c1GridStructure.Splits[0].DisplayColumns.Count - 1;
                             c1GridStructure.Select();
+
                             return true;
                         }
                         else if (c1Grid100RowsTop.Focused)
@@ -4097,6 +4090,7 @@ namespace JasonQuery.UI.Forms
                             c1Grid100RowsTop.Row = c1Grid100RowsTop.Splits[0].Rows.Count - 1;
                             c1Grid100RowsTop.Col = c1Grid100RowsTop.Splits[0].DisplayColumns.Count - 1;
                             c1Grid100RowsTop.Select();
+
                             return true;
                         }
                         else if (c1GridData.Focused)
@@ -4104,6 +4098,7 @@ namespace JasonQuery.UI.Forms
                             c1GridData.Row = c1GridData.Splits[0].Rows.Count - 1;
                             c1GridData.Col = c1GridData.Splits[0].DisplayColumns.Count - 1;
                             c1GridData.Select();
+
                             return true;
                         }
                         else if (c1GridColumns.Focused)
@@ -4111,6 +4106,7 @@ namespace JasonQuery.UI.Forms
                             c1GridColumns.Row = c1GridColumns.Splits[0].Rows.Count - 1;
                             c1GridColumns.Col = c1GridColumns.Splits[0].DisplayColumns.Count - 1;
                             c1GridColumns.Select();
+
                             return true;
                         }
 
@@ -4121,6 +4117,7 @@ namespace JasonQuery.UI.Forms
                         if (btnSetNullData.Enabled)
                         {
                             SetToNull();
+
                             return true;
                         }
 

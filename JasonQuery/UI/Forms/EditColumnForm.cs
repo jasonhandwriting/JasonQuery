@@ -904,17 +904,11 @@ namespace JasonQuery.UI.Forms
             try
             {
                 var hasValidRename = !string.IsNullOrWhiteSpace(txtNewColumnName.Text) && txtColumnName_Rename.Text != txtNewColumnName.Text;
+                var sql = hasValidRename ? BuildColumnDdlSql(ColumnDdlOperation.Rename) : string.Empty;
 
-                btnExecute.Enabled = !OfflineSqlPreviewOnly && !_ddlPendingTransactionLocked && hasValidRename;
+                btnExecute.Enabled = !OfflineSqlPreviewOnly && !_ddlPendingTransactionLocked && !string.IsNullOrWhiteSpace(sql);
 
-                if (!hasValidRename)
-                {
-                    UpdateSqlPreviewText("");
-                }
-                else
-                {
-                    UpdateSqlPreviewText(BuildColumnDdlSql(ColumnDdlOperation.Rename));
-                }
+                UpdateSqlPreviewText(sql);
             }
             catch (Exception ex)
             {
@@ -974,7 +968,9 @@ namespace JasonQuery.UI.Forms
                 OracleTargetIdentity = validatedTarget,
                 TableName = TableName,
                 ColumnName = columnName,
-                NewColumnName = txtNewColumnName.Text,
+                NewColumnName = IsSqlServer && RequireNonOracleF7ExistingColumnGate && operation == ColumnDdlOperation.Rename
+                                ? DdlIdentifierQuotingPolicy.EncodeSqlServerRawRenameName(txtNewColumnName.Text)
+                                : txtNewColumnName.Text,
                 ColumnType = ColumnType,
                 Comment = txtComment.Text,
                 HasExistingSqlServerComment = !TextHelper.IsNullOrEmptyTag(txtNewColumnName.Tag),
@@ -986,6 +982,7 @@ namespace JasonQuery.UI.Forms
             {
                 string verifiedSql;
                 var definition = NonOracleF7MySqlCompleteDefinitionPreview.CompleteDefinition;
+
                 var built = operation == ColumnDdlOperation.Comment
                     ? TryBuildMySqlVerifiedCommentPreview(request, NonOracleF7MySqlCompleteDefinitionPreview, out verifiedSql)
                     : MySqlCompleteColumnDefinitionSqlBuilder.TryBuildLegacyRename(request, definition, out verifiedSql);
@@ -1743,9 +1740,9 @@ namespace JasonQuery.UI.Forms
                     if (IsSqlServer)
                     {
                         //SQL Server ObjectID is part of the captured F7 identity; a dropped/recreated same-name table must not inherit permission.
-                        var quotedDatabase = DdlIdentifierQuotingPolicy.QuoteExistingIdentifier(DataSourceType.SqlServer, SchemaDatabase);
-                        var schemaValue = DdlIdentifierQuotingPolicy.GetExistingIdentifierValue(DataSourceType.SqlServer, SchemaName);
-                        var tableValue = DdlIdentifierQuotingPolicy.GetExistingIdentifierValue(DataSourceType.SqlServer, TableName);
+                        var quotedDatabase = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.SqlServer, SchemaDatabase);
+                        var schemaValue = SchemaName;
+                        var tableValue = TableName;
 
                         if (string.IsNullOrWhiteSpace(quotedDatabase) || string.IsNullOrWhiteSpace(schemaValue) || string.IsNullOrWhiteSpace(tableValue))
                         {

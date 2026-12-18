@@ -34,22 +34,5 @@ namespace JasonQuery.UI.Forms
 
             _editorAutoReplaceService.TryHandleSpaceKeyUp(context, e);
         }
-
-        private void InitializeAutoReplaceOnFormLoad()
-        {
-            tabAutoReplace.TabVisible = false;
-
-            if (MyLibrary.EnableAutoReplace)
-            {
-                splitContainer3.SplitterWidth = 2;
-            }
-        }
-
-        //Legacy designer event targets remain inert until the old UI is removed.
-        private void c1GridAutoReplaceInfo_AfterUpdate(object sender, EventArgs e) { }
-        private void c1GridAutoReplaceInfo_Enter(object sender, EventArgs e) { }
-        private void c1GridAutoReplaceInfo_Leave(object sender, EventArgs e) { }
-        private void c1GridAutoReplaceInfo_MouseMove(object sender, MouseEventArgs e) { }
-        private void btnHelp_AutoReplace_Click(object sender, EventArgs e) { }
     }
 }

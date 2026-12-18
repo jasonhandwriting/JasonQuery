@@ -96,10 +96,10 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var legacySql = BuildExpectedSql(NewRequest(ColumnDdlOperation.Rename));
             var commentSql = BuildExpectedSql(NewRequest(ColumnDdlOperation.Comment));
 
-            StringAssert.Contains(legacySql, " CHANGE COLUMN ");
-            StringAssert.Contains(legacySql, " COMMENT 'original';");
-            StringAssert.Contains(commentSql, " MODIFY COLUMN ");
-            StringAssert.Contains(commentSql, " COMMENT 'new comment';");
+            Assert.Contains(" CHANGE COLUMN ", legacySql);
+            Assert.Contains(" COMMENT 'original';", legacySql);
+            Assert.Contains(" MODIFY COLUMN ", commentSql);
+            Assert.Contains(" COMMENT 'new comment';", commentSql);
         }
 
         [TestMethod]

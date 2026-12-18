@@ -21,6 +21,94 @@ namespace JasonQuery.Core.Database.DdlPreview
         private static readonly Regex UnquotedIdentifierRegex =
                 new Regex(@"^[\p{L}_][\p{L}\p{Nd}_$#]*$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
+        //Raw catalog names are values, not pre-delimited SQL identifiers.
+        public static string QuoteRawIdentifier(DataSourceType dataSourceType, string identifier)
+        {
+            if (!IsSupportedDataSourceType(dataSourceType) || string.IsNullOrEmpty(identifier) || ContainsUnsupportedControlCharacter(identifier))
+            {
+                return string.Empty;
+            }
+
+            return QuoteIdentifierValue(dataSourceType, identifier);
+        }
+
+        //Build SQL-ready names from separate raw catalog values, never from pre-delimited SQL tokens.
+        public static string BuildQualifiedObjectName(DataSourceType source, string scope, string schema, string rawName)
+        {
+            if (!IsSupportedDataSourceType(source) || !IsValidQualifiedNamePart(scope) || !IsValidQualifiedNamePart(rawName))
+            {
+                return string.Empty;
+            }
+
+            if (source == DataSourceType.SqlServer)
+            {
+                if (!IsValidQualifiedNamePart(schema))
+                {
+                    return string.Empty;
+                }
+
+                return $"{QuoteRawIdentifier(source, scope)}.{QuoteRawIdentifier(source, schema)}.{QuoteRawIdentifier(source, rawName)}";
+            }
+
+            if (!string.IsNullOrEmpty(schema))
+            {
+                return string.Empty;
+            }
+
+            return $"{QuoteRawIdentifier(source, scope)}.{QuoteRawIdentifier(source, rawName)}";
+        }
+
+        private static bool IsValidQualifiedNamePart(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            foreach (var character in value)
+            {
+                if (char.IsControl(character))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        //Legacy DDL builders accept SQL-delimited names. A raw catalog value is safe for that interface only when decoding it leaves the original value unchanged.
+        public static bool IsUnambiguousSqlServerRawName(string name)
+        {
+            return !string.IsNullOrWhiteSpace(name)
+                   && TryGetExistingIdentifierValue(DataSourceType.SqlServer, name, out var value)
+                   && string.Equals(name, value, StringComparison.Ordinal);
+        }
+
+        //The shared SQL Server Rename form accepts raw text, not SQL tokens.
+        //Adapt it to the existing delimited-new-name contract without changing that API.
+        public static string EncodeSqlServerRawRenameName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Length > 128
+                || !string.Equals(name, name.Trim(), StringComparison.Ordinal)
+                || !IsUnambiguousSqlServerRawName(name))
+            {
+                return string.Empty;
+            }
+
+            foreach (var character in name)
+            {
+                if (char.IsControl(character))
+                {
+                    return string.Empty;
+                }
+            }
+
+            var quoted = QuoteRawIdentifier(DataSourceType.SqlServer, name);
+
+            return TryGetNewIdentifierValue(DataSourceType.SqlServer, quoted, out var decoded)
+                   && string.Equals(name, decoded, StringComparison.Ordinal) ? quoted : string.Empty;
+        }
+
         public static string QuoteExistingIdentifier(DataSourceType dataSourceType, string identifier)
         {
             return TryQuoteExistingIdentifier(dataSourceType, identifier, out string quotedIdentifier) ? quotedIdentifier : string.Empty;

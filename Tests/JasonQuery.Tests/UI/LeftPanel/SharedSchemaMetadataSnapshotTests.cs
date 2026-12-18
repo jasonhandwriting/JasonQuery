@@ -1,7 +1,6 @@
 ﻿using JasonQuery.Core.Database.Connection;
 using JasonQuery.UI.LeftPanel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using System;
 using System.Data;
 
 namespace JasonQuery.Tests.UI.LeftPanel
@@ -58,15 +57,14 @@ namespace JasonQuery.Tests.UI.LeftPanel
             }
 
             table.Rows.Add(row);
-
             return table;
         }
 
         private static SharedSchemaMetadataSnapshot Capture(DataSourceType type = DataSourceType.PostgreSql, bool columns = false, DataTable table = null, int revision = 1)
         {
             SharedSchemaMetadataSnapshot snapshot;
-            Assert.IsTrue(SharedSchemaMetadataSnapshotPolicy.TryCapture(table ?? Metadata(), type, columns, revision, out snapshot));
 
+            Assert.IsTrue(SharedSchemaMetadataSnapshotPolicy.TryCapture(table ?? Metadata(), type, columns, revision, out snapshot));
             return snapshot;
         }
 
@@ -95,6 +93,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void NullSource_IsRejected()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(null, DataSourceType.Oracle, false, 1, out result)); Assert.IsNull(result);
         }
 
@@ -102,6 +101,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void NoneSourceType_IsRejected()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(), DataSourceType.None, false, 1, out result));
         }
 
@@ -109,6 +109,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void UndefinedSourceType_IsRejected()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(), (DataSourceType)9999, false, 1, out result));
         }
 
@@ -116,6 +117,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void ZeroConnectionRevision_IsRejected()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(), DataSourceType.Oracle, false, 0, out result));
         }
 
@@ -123,6 +125,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void NegativeConnectionRevision_IsRejected()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(), DataSourceType.Oracle, false, -1, out result));
         }
 
@@ -132,7 +135,9 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var table = Metadata();
 
             table.Columns.Remove("SchemaObject");
+
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(table, DataSourceType.PostgreSql, false, 1, out result));
         }
 
@@ -142,7 +147,9 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var table = Metadata();
 
             table.Columns.Remove("SchemaType");
+
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(table, DataSourceType.Oracle, false, 1, out result));
         }
 
@@ -150,6 +157,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void MissingNode_IsRejectedForPostgreSql()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(includeNode: false), DataSourceType.PostgreSql, false, 1, out result));
         }
 
@@ -169,6 +177,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void MissingName_IsRejectedWithColumnGrouping()
         {
             SharedSchemaMetadataSnapshot result;
+
             Assert.IsFalse(SharedSchemaMetadataSnapshotPolicy.TryCapture(Metadata(includeName: false), DataSourceType.PostgreSql, true, 1, out result));
         }
 
@@ -230,6 +239,33 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
+        public void LegacyGridCopies_DoNotRenameOrMutatePublishedMetadata()
+        {
+            using (var source = Metadata())
+            using (var first = JasonQuery.UI.Helpers.GridHelper.CreateLegacySchemaBrowserGridTable(source))
+            using (var second = JasonQuery.UI.Helpers.GridHelper.CreateLegacySchemaBrowserGridTable(source))
+            {
+                Assert.AreNotSame(source, first);
+                Assert.AreNotSame(first, second);
+                Assert.IsTrue(source.Columns.Contains("ColumnInfo"));
+                Assert.IsFalse(source.Columns.Contains("Schema_Browser"));
+                Assert.IsTrue(first.Columns.Contains("SchemaName"));
+                Assert.IsTrue(second.Columns.Contains("SchemaName"));
+                Assert.AreEqual("order_id", first.Rows[0]["Schema_Browser"]);
+                Assert.AreEqual("order_id", second.Rows[0]["Schema_Browser"]);
+
+                first.Rows[0]["Schema_Browser"] = "changed";
+                first.DefaultView.RowFilter = "SchemaName = 'missing'";
+
+                Assert.AreEqual(0, first.DefaultView.Count);
+                Assert.AreEqual(1, source.DefaultView.Count);
+                Assert.AreEqual(1, second.DefaultView.Count);
+                Assert.AreEqual("order_id", source.Rows[0]["ColumnInfo"]);
+                Assert.AreEqual("order_id", second.Rows[0]["Schema_Browser"]);
+            }
+        }
+
+        [TestMethod]
         public void Snapshot_CopyAliasNoConflict()
         {
             var t = Metadata();
@@ -249,6 +285,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var snapshot = Capture(table: t);
 
             snapshot.Table.Rows[0]["SchemaType"] = "Views";
+
             Assert.AreEqual("Tables", t.Rows[0]["SchemaType"]);
         }
 
@@ -258,6 +295,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var t = Metadata();
 
             Capture(table: t);
+
             Assert.AreEqual("Schema", t.TableName);
         }
 
@@ -268,6 +306,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var group = snap.GroupColumns;
 
             group[0] = "corrupt";
+
             Assert.AreEqual("SchemaObject", snap.GroupColumns[0]);
         }
 
@@ -278,6 +317,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var hidden = snap.HiddenColumns;
 
             hidden[0] = "corrupt";
+
             Assert.AreEqual("SchemaDbo", snap.HiddenColumns[0]);
         }
 

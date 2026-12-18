@@ -133,6 +133,16 @@ namespace JasonQuery.UI.LeftPanel
                 hidden = nonOracleHidden.ToArray();
             }
 
+            var rawObjectColumn = sourceType == DataSourceType.SqlServer ? "SqlServerMetadataObjectName"
+                                  : sourceType == DataSourceType.MySql ? "MySqlMetadataObjectName" : string.Empty;
+
+            if (!string.IsNullOrEmpty(rawObjectColumn) && owned.Columns.Contains(rawObjectColumn))
+            {
+                var hiddenWithRawObject = new List<string>(hidden) { rawObjectColumn };
+
+                hidden = hiddenWithRawObject.ToArray();
+            }
+
             snapshot = new SharedSchemaMetadataSnapshot(sourceType, connectionRevision, owned, groups.ToArray(), hidden, oracleVerifiedSessionUser, oracleConnectionId, databaseScope);
             return true;
         }

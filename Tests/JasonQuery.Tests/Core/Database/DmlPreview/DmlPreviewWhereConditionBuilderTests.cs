@@ -389,7 +389,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("t1_charvery", 1, StringColumn("t1_charvery"))
             );
 
-            AssertSuccess(result, "t1_charvery = 'T1015'", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"t1_charvery\" = 'T1015'", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -445,7 +445,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("PK", 1, StringColumn("PK"))
             );
 
-            AssertSuccess(result, "PK IS NULL", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"PK\" IS NULL", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -464,7 +464,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("PK", 1, StringColumn("PK"))
             );
 
-            AssertSuccess(result, "PK is null", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"PK\" is null", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -554,7 +554,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("A", 1, NumberColumn("A"))
             );
 
-            AssertSuccess(result, "A = 10\r\n" + "   AND B = 20", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"A\" = 10\r\n" + "   AND \"B\" = 20", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -612,7 +612,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("K2", 2, NumberColumn("K2"))
             );
 
-            AssertSuccess(result, "K1 = 10\r\n" + "   and K2 = 20", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"K1\" = 10\r\n" + "   and \"K2\" = 20", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -632,7 +632,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("PK", 1, StringColumn("PK"))
             );
 
-            AssertSuccess(result, "PK IS NULL", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"PK\" IS NULL", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -650,7 +650,7 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
                 Key("PK", 1, StringColumn("PK"))
             );
 
-            AssertSuccess(result, "PK = 'old''value'", DmlPreviewWhereConditionSource.PrimaryKey);
+            AssertSuccess(result, "\"PK\" = 'old''value'", DmlPreviewWhereConditionSource.PrimaryKey);
         }
 
         [TestMethod]
@@ -742,6 +742,69 @@ namespace JasonQuery.Tests.Core.Database.DmlPreview
             Assert.IsFalse(result.Success);
             Assert.AreEqual(string.Empty, result.Condition);
             Assert.AreEqual(DmlPreviewWhereConditionSource.None, result.Source);
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A05_PostgreSqlCaseDistinctCompositeKeysUseBothOriginalValues()
+        {
+            var rows = CreateRows(new[] { "Amount", "amount" }, new object[] { 888, 999 }, new object[] { 100, 200 });
+
+            var result = Build
+            (
+                DataSourceType.PostgreSql,
+                rows.CurrentRow,
+                rows.OriginalTable,
+                true,
+                Key("Amount", 1, NumberColumn("Amount")),
+                Key("amount", 2, NumberColumn("amount"))
+            );
+
+            AssertSuccess(result, "\"Amount\" = 100\r\n   AND \"amount\" = 200", DmlPreviewWhereConditionSource.PrimaryKey);
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A06_PostgreSqlMissingExactCaseKeyFailsClosed()
+        {
+            var rows = CreateCurrentAndOriginalRows("amount", 888, 100, "(0,12)");
+
+            AssertFailure
+            (
+                Build(DataSourceType.PostgreSql, rows.CurrentRow, rows.OriginalTable, true, Key("Amount", 1, NumberColumn("Amount"))),
+                DmlPreviewWhereConditionFailureKind.PrimaryKeyValueColumnMissing
+            );
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A07_PostgreSqlPrimaryKeyDoesNotTrimRawName()
+        {
+            var rows = CreateRows(new[] { " Key ", "Key" }, new object[] { 888, 999 }, new object[] { 100, 200 });
+
+            var result = Build
+            (
+                DataSourceType.PostgreSql,
+                rows.CurrentRow,
+                rows.OriginalTable,
+                true,
+                Key(" Key ", 1, NumberColumn(" Key "))
+            );
+
+            AssertSuccess(result, "\" Key \" = 100", DmlPreviewWhereConditionSource.PrimaryKey);
+        }
+
+        [TestMethod]
+        [TestCategory("LRSV13a")]
+        public void V13a_A08_PostgreSqlExactDuplicateKeyRemainsRejected()
+        {
+            var rows = CreateCurrentAndOriginalRows("Amount", 888, 100, "(0,12)");
+
+            AssertFailure
+            (
+                Build(DataSourceType.PostgreSql, rows.CurrentRow, rows.OriginalTable, true, Key("Amount", 1, NumberColumn("Amount")), Key("Amount", 2, NumberColumn("Amount"))),
+                DmlPreviewWhereConditionFailureKind.DuplicatePrimaryKeyColumn
+            );
         }
 
         private static DmlPreviewWhereConditionResult Build(DataSourceType dataSourceType, DataRow currentRow, DataTable originalTable,

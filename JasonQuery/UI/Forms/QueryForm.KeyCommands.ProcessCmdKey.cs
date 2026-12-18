@@ -1,6 +1,6 @@
 ﻿using JasonLibrary.Core;
-using JasonQuery.Core.Text;
 using JasonQuery.Core.QueryEngine.Editor.AutoComplete.State;
+using JasonQuery.Core.Text;
 using JasonQuery.UI.QueryEditor.AutoComplete.Popup;
 using JasonQuery.UI.QueryEditor.KeyCommands;
 using System;
@@ -43,16 +43,6 @@ namespace JasonQuery.UI.Forms
             }
 
             if (TryHandleEditorDeleteKey(keyData))
-            {
-                return true;
-            }
-
-            if (TryHandleSchemaBrowserPasteShortcuts(keyData))
-            {
-                return true;
-            }
-
-            if (TryHandleExtendedSchemaBrowserPasteShortcuts(keyData))
             {
                 return true;
             }
@@ -196,58 +186,6 @@ namespace JasonQuery.UI.Forms
             return true;
         }
 
-        private bool TryHandleSchemaBrowserPasteShortcuts(Keys keyData)
-        {
-            if (!c1GridSchemaBrowser.Focused)
-            {
-                return false;
-            }
-
-            switch (keyData)
-            {
-                case Keys.Control | Keys.Alt | Keys.V:
-                    {
-                        ArrangeSchemaDataForCopyPaste("Paste3");
-                        return true;
-                    }
-                case Keys.Control | Keys.Shift | Keys.V:
-                    {
-                        ArrangeSchemaDataForCopyPaste("Paste4");
-                        return true;
-                    }
-                default:
-                    {
-                        return false;
-                    }
-            }
-        }
-
-        private bool TryHandleExtendedSchemaBrowserPasteShortcuts(Keys keyData)
-        {
-            if (!c1GridSchemaBrowser.Focused)
-            {
-                return false;
-            }
-
-            switch (keyData)
-            {
-                case Keys.Alt | Keys.Shift | Keys.V:
-                    {
-                        ArrangeSchemaDataForCopyPaste("Paste5");
-                        return true;
-                    }
-                case Keys.Control | Keys.Alt | Keys.Shift | Keys.V:
-                    {
-                        ArrangeSchemaDataForCopyPaste("Paste6");
-                        return true;
-                    }
-                default:
-                    {
-                        return false;
-                    }
-            }
-        }
-
         private bool TryHandleCopyShortcuts(Keys keyData)
         {
             switch (keyData)
@@ -258,12 +196,6 @@ namespace JasonQuery.UI.Forms
                         if (c1TrueDBGrid1.Focused)
                         {
                             ArrangeData(QueryResultCopyMode.Copy);
-                            return true;
-                        }
-
-                        if (c1GridSchemaBrowser.Focused)
-                        {
-                            ArrangeSchemaDataForCopyPaste("Copy");
                             return true;
                         }
 

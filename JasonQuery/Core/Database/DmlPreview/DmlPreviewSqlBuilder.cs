@@ -1,4 +1,5 @@
 ﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using System;
 
 namespace JasonQuery.Core.Database.DmlPreview
@@ -10,6 +11,12 @@ namespace JasonQuery.Core.Database.DmlPreview
             if (string.IsNullOrWhiteSpace(identifier))
             {
                 return string.Empty;
+            }
+
+            //PostgreSQL Browser names come from raw metadata, not SQL text.
+            if (dataSourceType == DataSourceType.PostgreSql)
+            {
+                return DdlIdentifierQuotingPolicy.QuoteRawIdentifier(dataSourceType, identifier);
             }
 
             identifier = identifier.Trim();
@@ -52,14 +59,14 @@ namespace JasonQuery.Core.Database.DmlPreview
 
             if (string.IsNullOrWhiteSpace(qualifierName))
             {
-                return quotedTableName;
+                return dataSourceType == DataSourceType.PostgreSql ? string.Empty : quotedTableName;
             }
 
             var quotedQualifierName = QuoteIdentifier(dataSourceType, qualifierName);
 
             if (string.IsNullOrEmpty(quotedQualifierName))
             {
-                return quotedTableName;
+                return dataSourceType == DataSourceType.PostgreSql ? string.Empty : quotedTableName;
             }
 
             return $"{quotedQualifierName}.{quotedTableName}";

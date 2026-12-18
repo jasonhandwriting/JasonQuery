@@ -191,6 +191,18 @@ namespace JasonQuery.Core.Database.Metadata.Oracle.View
                     row["SchemaName"] = viewName;
                 }
 
+                //Reuse the raw dictionary fields already created by the table organizer.
+                //View names are read-only here; Table DDL qualification still checks the object type.
+                if (schemaColumns.Contains("OracleMetadataTableName"))
+                {
+                    row["OracleMetadataTableName"] = viewName;
+                }
+
+                if (schemaColumns.Contains("OracleMetadataColumnName"))
+                {
+                    row["OracleMetadataColumnName"] = drViewColumnInfo.GetSafeString("ColumnName");
+                }
+
                 var columnInfo = BuildColumnInfo(drViewColumnInfo);
 
                 if (schemaColumns.Contains("ColumnInfo"))

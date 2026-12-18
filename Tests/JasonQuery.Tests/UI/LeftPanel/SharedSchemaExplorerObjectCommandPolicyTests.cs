@@ -49,13 +49,20 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void BrowserTable_OnlyGenerateSqlEnabled()
+        public void BrowserObject_ShowDdlAllowedWithRequiredScope()
         {
-            var s = Selection();
+            foreach (var sourceType in new[] { DataSourceType.Oracle, DataSourceType.PostgreSql, DataSourceType.SqlServer, DataSourceType.MySql })
+            {
+                foreach (var schemaType in new[] { "Tables", "Views", "Functions" })
+                {
+                    var s = Selection(sourceType, schemaType);
+                    var context = $"{sourceType}/{schemaType}";
 
-            Assert.IsFalse(Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.ShowDdl));
-            Assert.IsFalse(Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.OpenSchemaBrowser));
-            Assert.IsTrue(Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.GenerateSqlStatement));
+                    Assert.IsTrue(Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.ShowDdl), context);
+                    Assert.AreEqual(Allowed(LeftPanelTargetKind.QueryForm, s, SharedSchemaExplorerMenuCommand.OpenSchemaBrowser), Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.OpenSchemaBrowser), context);
+                    Assert.AreEqual(Allowed(LeftPanelTargetKind.QueryForm, s, SharedSchemaExplorerMenuCommand.GenerateSqlStatement), Allowed(LeftPanelTargetKind.SchemaBrowserForm, s, SharedSchemaExplorerMenuCommand.GenerateSqlStatement), context);
+                }
+            }
         }
 
         [TestMethod]

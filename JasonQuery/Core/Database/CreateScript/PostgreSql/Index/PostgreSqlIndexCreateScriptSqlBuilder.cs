@@ -1,4 +1,5 @@
 ﻿using JasonQuery.Core.Data;
+using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using System.Text;
 
 namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript.Index
@@ -7,6 +8,14 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript.Index
     {
         public static string BuildIndexDefinitionSql(string schemaNode, string schemaName)
         {
+            var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaNode);
+            var nameLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(nameLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Index Create Script");
@@ -17,15 +26,10 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript.Index
             sbSql.AppendLine("  FROM pg_class clsIndex");
             sbSql.AppendLine("       JOIN pg_namespace ns ON (ns.oid = clsIndex.relnamespace)");
             sbSql.AppendLine(" WHERE clsIndex.relkind = 'i'");
-            sbSql.AppendLine($"   AND ns.nspname = '{EscapeSql(schemaNode)}'");
-            sbSql.Append($"   AND clsIndex.relname = '{EscapeSql(schemaName)}'");
+            sbSql.AppendLine($"   AND ns.nspname = {schemaLiteral}");
+            sbSql.Append($"   AND clsIndex.relname = {nameLiteral}");
 
             return sbSql.ToString();
-        }
-
-        private static string EscapeSql(string value)
-        {
-            return (value ?? string.Empty).Replace("'", "''");
         }
     }
 }

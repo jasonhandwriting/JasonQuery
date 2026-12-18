@@ -5,9 +5,9 @@ using JasonLibrary.Core.Schema.Enums;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
-using JasonQuery.Core.Text;
 using JasonQuery.UI.Helpers;
 using System;
 using System.Data;
@@ -104,10 +104,16 @@ namespace JasonQuery.UI.Forms
 
                     if (shouldOpenForm)
                     {
+                        if (!TryAuthorizeBrowserDataEdit())
+                        {
+                            return false;
+                        }
+
                         CellEditor(c1GridData);
                     }
 
-                    return result;
+                    //Availability checks must not query the database or display a warning.
+                    return result && (!IsSqlServer || shouldOpenForm || HasBrowserWritableSnapshot());
                 }
 
                 //不可編輯的欄位仍可透過 CellViewerForm 檢視完整內容
@@ -167,9 +173,93 @@ namespace JasonQuery.UI.Forms
 
         private void ApplyEdit()
         {
-            if (tabSchemaBrowser.SelectedTab.Name != "tabSqlPreview") //選中的不是 SQL 預覽頁籤，呼叫 GenerateSqlPreview() 產生最新的 SQL 預覽內容
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (_tableApplyLocked || _isRefreshingTableData)
+            {
+                return;
+            }
+
+            if (!IsSqlServer && _tableApplyRequiresReload)
+            {
+                MessageBox.Show("Refresh the current table before applying changes.", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return;
+            }
+
+            if (RejectHiddenPendingTableEditBatch())
+            {
+                return;
+            }
+
+            //A batch must never acquire a replacement receipt halfway through Apply.
+            var isSqlServer = _currentSourceType == DataSourceType.SqlServer;
+            var sqlServerReader = isSqlServer ? MyGlobal.SqlServerReader : null;
+            var sqlServerConnectionId = _sqlServerLoadedTargetConnectionId;
+            var sqlServerSelection = _currentSchemaBrowserSelection;
+            var sqlServerTargetName = _sqlServerLoadedTargetName;
+            var sqlServerMayHaveExecuted = false;
+
+            bool IsCapturedSqlServerReceiptCurrent()
+            {
+                return sqlServerReader != null && ReferenceEquals(MyGlobal.SqlServerReader, sqlServerReader)
+                       && ReferenceEquals(_currentSchemaBrowserSelection, sqlServerSelection)
+                       && IsSqlServerBrowserLoadedEditTarget(sqlServerTargetName, sqlServerConnectionId);
+            }
+
+            bool IsCapturedSqlServerTargetCurrent()
+            {
+                return IsCapturedSqlServerReceiptCurrent()
+                       && TryResolveSqlServerBrowserEditTarget(out var currentTarget)
+                       && string.Equals(currentTarget, sqlServerTargetName, StringComparison.Ordinal)
+                       && IsCapturedSqlServerReceiptCurrent();
+            }
+
+            if (isSqlServer && (_tableApplyRequiresReload || !IsCapturedSqlServerReceiptCurrent()))
+            {
+                MessageBox.Show(SqlServerBrowserTargetUnavailable, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return;
+            }
+
+            if (isSqlServer && _browserDataNeedsReload)
+            {
+                var answer = MessageBox.Show
+                (
+                    LocalizationHelper.GetLanguageString("The displayed data may be outdated. Your local changes have been preserved. Continue applying these changes?", "form", nameof(SchemaBrowserForm), "msg", "BrowserConfirmApplyOutdatedData", "Text"),
+                    AppConfigHelper.MessageBoxCaption,
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2
+                );
+
+                if (answer != DialogResult.Yes || !IsCapturedSqlServerReceiptCurrent())
+                {
+                    return;
+                }
+            }
+
+            var isPostgreSql = _currentSourceType == DataSourceType.PostgreSql;
+            var verifyExistingSqlServerPreview = _currentSourceType == DataSourceType.SqlServer && tabSchemaBrowser.SelectedTab.Name == "tabSqlPreview";
+            var verifyExistingPostgreSqlPreview = isPostgreSql && tabSchemaBrowser.SelectedTab.Name == "tabSqlPreview";
+            var previousPreview = verifyExistingSqlServerPreview || verifyExistingPostgreSqlPreview ? editorSqlPreview.Text : string.Empty;
+
+            if (_currentSourceType == DataSourceType.SqlServer || isPostgreSql || tabSchemaBrowser.SelectedTab.Name != "tabSqlPreview") //選中的不是 SQL 預覽頁籤，呼叫 GenerateSqlPreview() 產生最新的 SQL 預覽內容
             {
                 GenerateSqlPreview();
+            }
+
+            if (isPostgreSql && _postgreSqlPreviewStatements == null)
+            {
+                return;
+            }
+
+            if ((verifyExistingSqlServerPreview || verifyExistingPostgreSqlPreview) && !string.Equals(previousPreview, editorSqlPreview.Text, StringComparison.Ordinal))
+            {
+                MessageBox.Show("The SQL preview has changed. Review the new preview before applying changes.", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return;
             }
 
             if (string.IsNullOrEmpty(editorSqlPreview.Text))
@@ -193,7 +283,25 @@ namespace JasonQuery.UI.Forms
             var executablePreviewText = RemoveDirectBinaryPreviewNotes(editorSqlPreview.Text);
 
             //20260704 去除提示文字後逐一處理 SQL Statement
-            var parts = executablePreviewText.Replace(_sqlPreviewHint1, string.Empty).Replace(_sqlPreviewHint2, string.Empty).Trim('\r', '\n').Split(new[] { "\r\n\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+            var parts = isPostgreSql ? _postgreSqlPreviewStatements.ToArray()
+                        : executablePreviewText.Replace(_sqlPreviewHint1, string.Empty).Replace(_sqlPreviewHint2, string.Empty).Trim('\r', '\n').Split(new[] { "\r\n\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+
+            if (parts.Length == 0 || (isSqlServer && !IsCapturedSqlServerTargetCurrent()))
+            {
+                return;
+            }
+
+            //Recheck after Preview and any intervening UI notifications, before database execution.
+            if (RejectHiddenPendingTableEditBatch())
+            {
+                return;
+            }
+
+            if (isSqlServer && !sqlServerReader.TryVerifyBrowserDatabaseWritable(sqlServerConnectionId, out var writableError))
+            {
+                MessageBox.Show(writableError, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
 
             var shouldCreateSavePoint = ShouldCreateApplyEditSavePoint(parts.Length);
 
@@ -216,8 +324,22 @@ namespace JasonQuery.UI.Forms
                         }
                     case DataSourceType.SqlServer:
                         {
+                            if (!IsCapturedSqlServerReceiptCurrent())
+                            {
+                                savePointResult = SqlServerBrowserTargetUnavailable;
+                                break;
+                            }
+
                             sql = $"save transaction {savePointName}";
-                            savePointResult = MyGlobal.SqlServerReader.SavePoint(savePointName);
+                            savePointResult = sqlServerReader.SaveBrowserPointOnVerifiedConnection(savePointName, sqlServerConnectionId);
+
+                            if (IsSqlServerBrowserExecutionOutcomeUnknown(savePointResult))
+                            {
+                                LockTableApplyUntilTransactionCompletion();
+                                MarkTransactionAsPending();
+                                NotifyMainFormTransactionStateChanged();
+                            }
+
                             break;
                         }
                     case DataSourceType.MySql:
@@ -236,7 +358,7 @@ namespace JasonQuery.UI.Forms
 
                     MessageBox.Show
                     (
-                        $"{createSavePoint}\r\n\r\n{savePointResult}",
+                        $"{createSavePoint}\r\n\r\n{FormatSqlServerBrowserErrorForDisplay(savePointResult)}",
                         AppConfigHelper.MessageBoxCaption,
                         MessageBoxButtons.OK,
                         MessageBoxIcon.Exclamation
@@ -251,7 +373,7 @@ namespace JasonQuery.UI.Forms
 
             for (var i = 0; i < parts.Length; i++)
             {
-                var parts2 = parts[i].Split(new[] { ";\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+                var parts2 = isPostgreSql ? new[] { parts[i] } : parts[i].Split(new[] { ";\r\n" }, StringSplitOptions.RemoveEmptyEntries);
 
                 sql = parts2[0];
 
@@ -276,7 +398,21 @@ namespace JasonQuery.UI.Forms
                         }
                     case DataSourceType.SqlServer:
                         {
-                            affectedRows = MyGlobal.SqlServerReader.ExecuteSingleNonQuery(sql, out errorMessage);
+                            if (!IsCapturedSqlServerReceiptCurrent())
+                            {
+                                errorMessage = SqlServerBrowserTargetUnavailable;
+                                break;
+                            }
+
+                            affectedRows = sqlServerReader.ExecuteBrowserDmlOnVerifiedConnection(sql, sqlServerConnectionId, out errorMessage);
+
+                            if (string.IsNullOrEmpty(errorMessage) || affectedRows > 0 || IsSqlServerBrowserExecutionOutcomeUnknown(errorMessage))
+                            {
+                                //Even a transport failure may have executed the statement.
+                                sqlServerMayHaveExecuted = true;
+                                MarkTransactionAsPending();
+                            }
+
                             break;
                         }
                     case DataSourceType.MySql:
@@ -291,7 +427,7 @@ namespace JasonQuery.UI.Forms
                 var tempErrorMessage = string.IsNullOrEmpty(errorMessage) ? string.Empty : $"{errorMessage}\r\n\r\n";
 
                 //儲存 SQL 歷史記錄
-                UpdateSqlHistory(affectedRows, "Complete", $"{tempErrorMessage}{remark}", sql, seqNo);
+                UpdateSqlHistory(affectedRows, isSqlServer && !string.IsNullOrEmpty(errorMessage) ? "Error" : "Complete", $"{tempErrorMessage}{remark}", sql, seqNo);
 
                 //有錯誤，不再繼續執行 SQL！
                 if (!string.IsNullOrEmpty(errorMessage))
@@ -300,16 +436,26 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
-            //按下「套用」後，無論成功或失敗，把「取消」按鈕停用，使用者後續只選擇「Rollback」或「Commit」
-            btnCancelEditData.Enabled = false;
-            btnCancelEditSqlPreview.Enabled = false;
+            if (!isSqlServer || sqlServerMayHaveExecuted)
+            {
+                LockTableApplyUntilTransactionCompletion();
+
+                //With a grid filter active, keep the conservative dirty-state path.
+                _tableAppliedEditsAwaitingCompletion = string.IsNullOrEmpty(errorMessage) && _dtTableData != null && GetVisibleDataGridRowCount() == _dtTableData.Rows.Count;
+
+                //Publish pending state before presenting any error dialog.
+                if (isSqlServer)
+                {
+                    NotifyMainFormTransactionStateChanged();
+                }
+            }
 
             errorMessageFinal = errorMessageFinal.TrimEnd('\r', '\n');
 
             //有錯誤！
             if (!string.IsNullOrEmpty(errorMessage))
             {
-                MessageBox.Show($"{MyGlobal.AnErrorHasOccurred}\r\n\r\n{errorMessageFinal}", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                MessageBox.Show($"{MyGlobal.AnErrorHasOccurred}\r\n\r\n{FormatSqlServerBrowserErrorForDisplay(errorMessageFinal)}", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 
                 if (hasSavePoint) //20260705 有成功建立 Save Point，才執行 Rollback To Save Point
                 {
@@ -323,24 +469,44 @@ namespace JasonQuery.UI.Forms
                             {
                                 rollbackSql = $"ROLLBACK TO SAVEPOINT {savePointName}";
                                 rollbackPointResult = MyGlobal.OracleReader.RollbackPoint(savePointName);
+
                                 break;
                             }
                         case DataSourceType.PostgreSql:
                             {
                                 rollbackSql = $"rollback to savepoint {savePointName}";
                                 rollbackPointResult = MyGlobal.PostgreSqlReader.RollbackPoint(savePointName);
+
                                 break;
                             }
                         case DataSourceType.SqlServer:
                             {
                                 rollbackSql = $"rollback transaction {savePointName}";
-                                rollbackPointResult = MyGlobal.SqlServerReader.RollbackPoint(savePointName);
+
+                                //Never restore a savepoint on a replacement or revoked receipt.
+                                if (!IsCapturedSqlServerReceiptCurrent())
+                                {
+                                    rollbackPointResult = SqlServerBrowserTargetUnavailable;
+                                    break;
+                                }
+
+                                rollbackPointResult = sqlServerReader.RollbackBrowserPointOnVerifiedConnection(savePointName, sqlServerConnectionId);
+
+                                if (IsSqlServerBrowserExecutionOutcomeUnknown(rollbackPointResult))
+                                {
+                                    sqlServerMayHaveExecuted = true;
+                                    LockTableApplyUntilTransactionCompletion();
+                                    MarkTransactionAsPending();
+                                    NotifyMainFormTransactionStateChanged();
+                                }
+
                                 break;
                             }
                         case DataSourceType.MySql:
                             {
                                 rollbackSql = $"rollback to savepoint {savePointName}";
                                 rollbackPointResult = MyGlobal.MySqlReader.RollbackPoint(savePointName);
+
                                 break;
                             }
                     }
@@ -351,6 +517,13 @@ namespace JasonQuery.UI.Forms
                         var rollbackPointMessage = string.IsNullOrEmpty(rollbackPointResult) ? restoreSavePoint : $"{restoreSavePoint}\r\n{rollbackPointResult}";
 
                         UpdateSqlHistory(0, string.IsNullOrEmpty(rollbackPointResult) ? "Complete" : "Error", $"{rollbackPointMessage}\r\n{applyEditMsg}", rollbackSql, seqNo);
+
+                        if (isSqlServer && !string.IsNullOrEmpty(rollbackPointResult))
+                        {
+                            var rollbackWarning = LocalizationHelper.GetLanguageString("Rollback to the savepoint could not be verified. Check the current transaction state before continuing.", "form", nameof(SchemaBrowserForm), "msg", "BrowserSavepointRollbackUnverified", "Text");
+
+                            MessageBox.Show($"{rollbackWarning}\r\n\r\n{FormatSqlServerBrowserErrorForDisplay(rollbackPointResult)}", AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                        }
                     }
                 }
             }
@@ -361,11 +534,20 @@ namespace JasonQuery.UI.Forms
                 MarkTransactionAsPending();
             }
 
-            btnApplyEditData.Enabled = false;
-            btnApplyEditSqlPreview.Enabled = false;
-
             //20240724 由 Main Form 控制每個表單的 btnCommit/btnRollback 按鈕狀態
-            TransferValueToMainForm("UpdateCommitRollbackButton`");
+            if (!isSqlServer)
+            {
+                TransferValueToMainForm("UpdateCommitRollbackButton`");
+            }
+        }
+
+        private void LockTableApplyUntilTransactionCompletion()
+        {
+            _tableApplyLocked = true;
+            _tableApplyRequiresReload = true;
+            _tableAppliedEditsAwaitingCompletion = false;
+
+            SetApplyCancelButtonsEnabled(false);
         }
 
         private bool ShouldCreateApplyEditSavePoint(int statementCount)
@@ -380,7 +562,7 @@ namespace JasonQuery.UI.Forms
 
         private void CancelPendingTableEditChanges()
         {
-            if (_dtOriginalTableData == null)
+            if (_tableApplyRequiresReload || _dtOriginalTableData == null)
             {
                 return;
             }
@@ -406,6 +588,7 @@ namespace JasonQuery.UI.Forms
                 _deletedRows.Clear();
                 _newRows.Clear();
                 _searchResultCells.Clear();
+                _tableLocalEditsObserved = false;
 
                 ClearSqlPreviewAfterCancelEdit();
 
@@ -444,102 +627,7 @@ namespace JasonQuery.UI.Forms
 
         private void Commit()
         {
-            var hadDirectBinaryChanges = HasDirectBinaryChanges();
-            var message = string.Empty;
-
-            switch (_currentSourceType)
-            {
-                case DataSourceType.Oracle:
-                    {
-                        message = DatabaseTransactionActionHelper.TryCommitAndDisconnect
-                        (
-                            MyGlobal.OracleReader,
-                            reader => reader.GetState(),
-                            reader => reader.Commit(),
-                            reader => reader.Disconnect()
-                        );
-
-                        break;
-                    }
-
-                case DataSourceType.PostgreSql:
-                    {
-                        message = DatabaseTransactionActionHelper.TryCommitAndDisconnect
-                        (
-                            MyGlobal.PostgreSqlReader,
-                            reader => reader.GetState(),
-                            reader => reader.Commit(),
-                            reader => reader.Disconnect()
-                        );
-
-                        break;
-                    }
-
-                case DataSourceType.SqlServer:
-                    {
-                        message = DatabaseTransactionActionHelper.TryCommitAndDisconnect
-                        (
-                            MyGlobal.SqlServerReader,
-                            reader => reader.GetState(),
-                            reader => reader.Commit(),
-                            reader => reader.Disconnect()
-                        );
-
-                        break;
-                    }
-
-                case DataSourceType.MySql:
-                    {
-                        message = DatabaseTransactionActionHelper.TryCommitAndDisconnect
-                        (
-                            MyGlobal.MySqlReader,
-                            reader => reader.GetState(),
-                            reader => reader.Commit(),
-                            reader => reader.Disconnect()
-                        );
-
-                        break;
-                    }
-            }
-
-            message += MyGlobal.CommitRollbackCheck == -1 ? string.Empty : "\r\n(when user closes JasonQuery)";
-
-            UpdateSqlHistory(0, "Complete", message, string.Empty);
-
-            ClearDirectBinaryChanges();
-            MarkTransactionAsCompleted();
-
-            btnApplyEditData.Enabled = false;
-            btnApplyEditSqlPreview.Enabled = false;
-            tabSqlPreview.TabVisible = false;
-            tabSchemaBrowser.SelectedTab = tabData;
-
-            //Binary 的 UPDATE 已經不屬於一般 staged edit；Commit 後要明確重查資料。
-            if (hadDirectBinaryChanges)
-            {
-                DisplaySchemaInfo2();
-            }
-            else
-            {
-                btnCancelEditData.PerformClick();
-            }
-
-            //btnCancelEditData.PerformClick() 可能重刷 Grid / 狀態，這裡再保險設一次
-            MarkTransactionAsCompleted();
-
-            //傳遞資訊至 MainForm，更新所有 QueryForm 的 Commit/Rollbak 按鈕狀態
-            if (DisplayRowIndex == -1) //獨立開啟的 SchemaBrowser
-            {
-                MyGlobal.GlobalExecuteCommitRollback = "ExecuteCommitRollback`";
-            }
-            else //在 Main Form 內開啟的 SchemaBrowser
-            {
-                //由 Main Form 控制每個表單的 btnCommit/btnRollback 按鈕狀態
-                TransferValueToMainForm("ExecuteCommitRollback`");
-            }
-
-            btnApplyEditData.Enabled = false;
-            btnApplyEditSqlPreview.Enabled = false;
+            CompleteBrowserTransaction(DatabaseTransactionActionKind.Commit);
         }
 
         private void btnRollback_Click(object sender, EventArgs e)
@@ -549,101 +637,136 @@ namespace JasonQuery.UI.Forms
 
         private void Rollback()
         {
-            var hadDirectBinaryChanges = HasDirectBinaryChanges();
-            var message = string.Empty;
+            CompleteBrowserTransaction(DatabaseTransactionActionKind.Rollback);
+        }
 
+        private void CompleteBrowserTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            if (IsSqlServer)
+            {
+                CompleteSqlServerBrowserTransaction(actionKind);
+                return;
+            }
+
+            var result = TransactionRecoveryState.Current.Execute(actionKind, () => ExecuteNonSqlServerBrowserTransactionAction(actionKind));
+
+            PublishBrowserTransactionResult(result);
+        }
+
+        private DatabaseTransactionActionResult ExecuteNonSqlServerBrowserTransactionAction(DatabaseTransactionActionKind actionKind)
+        {
             switch (_currentSourceType)
             {
                 case DataSourceType.Oracle:
                     {
-                        message = DatabaseTransactionActionHelper.TryRollbackAndDisconnect
+                        return DatabaseTransactionActionHelper.ExecuteVerified
                         (
-                            MyGlobal.OracleReader,
+                            actionKind, MyGlobal.OracleReader,
                             reader => reader.GetState(),
-                            reader => reader.Rollback(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
                             reader => reader.Disconnect()
                         );
-
-                        break;
                     }
-
                 case DataSourceType.PostgreSql:
                     {
-                        message = DatabaseTransactionActionHelper.TryRollbackAndDisconnect
+                        return DatabaseTransactionActionHelper.ExecuteVerified
                         (
-                            MyGlobal.PostgreSqlReader,
+                            actionKind, MyGlobal.PostgreSqlReader,
                             reader => reader.GetState(),
-                            reader => reader.Rollback(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
                             reader => reader.Disconnect()
                         );
-
-                        break;
                     }
-
-                case DataSourceType.SqlServer:
-                    {
-                        message = DatabaseTransactionActionHelper.TryRollbackAndDisconnect
-                        (
-                            MyGlobal.SqlServerReader,
-                            reader => reader.GetState(),
-                            reader => reader.Rollback(),
-                            reader => reader.Disconnect()
-                        );
-
-                        break;
-                    }
-
                 case DataSourceType.MySql:
                     {
-                        message = DatabaseTransactionActionHelper.TryRollbackAndDisconnect
+                        return DatabaseTransactionActionHelper.ExecuteVerified
                         (
-                            MyGlobal.MySqlReader,
+                            actionKind, MyGlobal.MySqlReader,
                             reader => reader.GetState(),
-                            reader => reader.Rollback(),
+                            reader => reader.ExecuteVerifiedTransaction(actionKind),
                             reader => reader.Disconnect()
                         );
-
-                        break;
+                    }
+                default:
+                    {
+                        return new DatabaseTransactionActionResult
+                        {
+                            ActionKind = actionKind,
+                            Message = "No supported database connection is selected."
+                        };
                     }
             }
+        }
 
-            message += MyGlobal.CommitRollbackCheck == -1 ? string.Empty : "\r\n(when user closes JasonQuery)";
+        private void CompleteSqlServerBrowserTransaction(DatabaseTransactionActionKind actionKind)
+        {
+            var reader = MyGlobal.SqlServerReader;
 
-            UpdateSqlHistory(0, "Complete", message, string.Empty);
+            //Explicit transaction completion uses verified transaction evidence, not the Browser DML target receipt.
+            var result = TransactionRecoveryState.Current.Execute(actionKind, () => DatabaseTransactionActionHelper.ExecuteVerified
+            (
+                actionKind, reader,
+                r => r.GetState(),
+                r => r.ExecuteVerifiedTransaction(actionKind),
+                r => r.Disconnect()
+            ));
 
-            ClearDirectBinaryChanges();
+            PublishBrowserTransactionResult(result);
+        }
+
+        private void ReportTransactionRecovery(DatabaseTransactionActionResult result)
+        {
+            TransferValueToMainForm("TransactionRecoveryRequired`");
+
+            MessageBox.Show(DatabaseTransactionActionHelper.ReportTransactionRecovery(result), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private void PublishBrowserTransactionResult(DatabaseTransactionActionResult result)
+        {
+            var message = DatabaseTransactionActionHelper.GetDisplayMessage(result);
+            var closeSuffix = MyGlobal.CommitRollbackCheck == -1 ? string.Empty : "\r\n(when user closes JasonQuery)";
+
+            UpdateSqlHistory(0, result.TransactionSucceeded ? "Complete" : "Error", message + closeSuffix, string.Empty);
+
+            if (result.RequiresRecovery)
+            {
+                ReportTransactionRecovery(result);
+
+                return;
+            }
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!result.ShouldClearPendingState)
+            {
+                MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                return;
+            }
+
             MarkTransactionAsCompleted();
 
-            btnApplyEditData.Enabled = false;
-            btnApplyEditSqlPreview.Enabled = false;
-            tabSqlPreview.TabVisible = false;
+            var action = result.ActionKind == DatabaseTransactionActionKind.Commit ? "COMMIT" : "ROLLBACK";
 
-            if (tabData.TabVisible)
+            //MDI initiator is also a recipient. Process it once, via the existing broadcast.
+            TransferValueToMainForm("ExecuteCommitRollback`" + action);
+        }
+
+        internal void InvalidateBrowserWriteTargetForTransactionRecovery()
+        {
+            //Revoke the old write baseline, but do not discard local edits or mark them completed.
+            _tableApplyRequiresReload = true;
+
+            if (IsSqlServer)
             {
-                tabSchemaBrowser.SelectedTab = tabData;
+                InvalidateSqlServerBrowserLoadedTarget();
             }
 
-            if (hadDirectBinaryChanges)
-            {
-                DisplaySchemaInfo2();
-            }
-
-            //傳遞資訊至 MainForm，更新所有 QueryForm 的 Commit/Rollbak 按鈕狀態
-            if (DisplayRowIndex == -1) //獨立開啟的 SchemaBrowser
-            {
-                MyGlobal.InfoFromMDIForm = $"ExecuteCommitRollback`{AccessibleDescription};";
-            }
-            else //在 Main Form 內開啟的 SchemaBrowser
-            {
-                //由 Main Form 控制每個表單的 btnCommit/btnRollback 按鈕狀態
-                TransferValueToMainForm("ExecuteCommitRollback`");
-            }
-
-            btnApplyEditData.Enabled = false;
-            btnApplyEditSqlPreview.Enabled = false;
-
-            //保險再設一次
-            MarkTransactionAsCompleted();
+            SetApplyCancelButtonsEnabled(false);
+            SetCommitRollbackButtonsEnabled(false);
         }
 
         private void btnEditCell_Click(object sender, EventArgs e)
@@ -673,8 +796,18 @@ namespace JasonQuery.UI.Forms
             }
             else
             {
+                if (!TryAuthorizeBrowserDataEdit())
+                {
+                    return;
+                }
+
                 c1GridData.Focus();
                 c1GridData.EditActive = true;
+
+                if (!c1GridData.EditActive)
+                {
+                    return;
+                }
 
                 _editingRowIndex = c1GridData.Row;
                 _editingColumnIndex = c1GridData.Col;
@@ -742,6 +875,11 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            if (!TryAuthorizeBrowserDataEdit())
+            {
+                return;
+            }
+
             var nullDisplayText = string.Equals(MyLibrary.GridNullShowAs, "NONE", StringComparison.OrdinalIgnoreCase) ? string.Empty : MyLibrary.GridNullShowAs;
 
             currentRow[columnName] = nullDisplayText;
@@ -783,6 +921,11 @@ namespace JasonQuery.UI.Forms
                 var rowId = sourceRow.GetSafeString(0);
 
                 if (string.IsNullOrEmpty(rowId))
+                {
+                    return;
+                }
+
+                if (!TryAuthorizeBrowserDataEdit())
                 {
                     return;
                 }
@@ -928,6 +1071,11 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                if (!TryAuthorizeBrowserDataEdit())
+                {
+                    return;
+                }
+
                 var operationMode = currentRow.GetSafeString(_identifyColumnName);
 
                 if (_operationModeNewClone.Contains(operationMode))
@@ -1054,24 +1202,35 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private bool HasPendingTableEditChanges()
+        private bool HasVisibleTableEditMarkers()
         {
             return _modifiedCells.Count > 0 || _deletedRows.Count > 0 || _newRows.Count > 0;
         }
 
+        private bool HasPendingTableEditChanges()
+        {
+            return HasVisibleTableEditMarkers() || HasHiddenPendingTableEditChanges();
+        }
+
         private void SetApplyCancelButtonsEnabled(bool enabled)
         {
-            btnApplyEditData.Enabled = enabled;
-            btnApplyEditSqlPreview.Enabled = enabled;
-            btnCancelEditData.Enabled = enabled;
-            btnCancelEditSqlPreview.Enabled = enabled;
+            btnApplyEditData.Enabled = enabled && !TransactionRecoveryState.Current.IsRequired && !_tableApplyLocked && !_tableApplyRequiresReload && !HasHiddenPendingTableEditChanges();
+            btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
+            btnCancelEditData.Enabled = enabled && !_tableApplyRequiresReload;
+            btnCancelEditSqlPreview.Enabled = btnCancelEditData.Enabled;
+        }
+
+        private void ClearStagedSqlPreview()
+        {
+            _postgreSqlPreviewStatements = null;
+            editorSqlPreview.ReadOnly = false;
+            editorSqlPreview.Text = string.Empty;
+            editorSqlPreview.ReadOnly = true;
         }
 
         private void ClearSqlPreviewAfterCancelEdit()
         {
-            editorSqlPreview.ReadOnly = false;
-            editorSqlPreview.Text = string.Empty;
-            editorSqlPreview.ReadOnly = true;
+            ClearStagedSqlPreview();
 
             tabSqlPreview.TabVisible = false;
 

@@ -58,7 +58,7 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.QueryEditor
             sbSql.AppendLine("  FROM Information_Schema.Tables");
             sbSql.AppendLine(" WHERE Table_Type = 'BASE TABLE'");
             sbSql.AppendLine("   AND Table_Schema NOT IN ('pg_catalog', 'information_schema')");
-            sbSql.Append(string.IsNullOrWhiteSpace(schemaNode) ? string.Empty : $"   AND Table_Schema = '{schemaNode}'\r\n");
+            sbSql.Append(string.IsNullOrWhiteSpace(schemaNode) ? string.Empty : $"   AND Table_Schema = {QuoteSchemaLiteral(schemaNode)}\r\n");
             sbSql.Append(" ORDER BY Table_Name");
 
             return sbSql.ToString();
@@ -73,9 +73,24 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.QueryEditor
             sbSql.AppendLine("SELECT ViewName AS SchemaName");
             sbSql.AppendLine("  FROM pg_catalog.pg_views");
             sbSql.AppendLine(" WHERE SchemaName NOT IN ('pg_catalog', 'information_schema')");
+            sbSql.Append(string.IsNullOrWhiteSpace(schemaNode) ? string.Empty : $"   AND SchemaName = {QuoteSchemaLiteral(schemaNode)}\r\n");
             sbSql.Append(" ORDER BY ViewName");
 
             return sbSql.ToString();
+        }
+
+        private static string QuoteSchemaLiteral(string schemaNode)
+        {
+            var escaped = schemaNode.Replace("'", "''");
+
+            //Use an explicit escape string when backslashes are present, regardless of session settings.
+            if (escaped.Contains("\\"))
+            {
+                escaped = escaped.Replace("\\", "\\\\");
+                return $"E'{escaped}'";
+            }
+
+            return $"'{escaped}'";
         }
     }
 }

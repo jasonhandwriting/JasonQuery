@@ -7,6 +7,14 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
     {
         public static string BuildGetTableConstraintsSql(string schemaNode, string schemaName)
         {
+            var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaNode);
+            var tableLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaName);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(tableLiteral))
+            {
+                return string.Empty;
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Table Constraints Info");
@@ -21,8 +29,8 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table
             sbSql.AppendLine("       JOIN pg_namespace n ON t.relnamespace = n.oid");
             sbSql.AppendLine("       JOIN UNNEST(con.conkey) AS cols(colnum) ON true");
             sbSql.AppendLine("       JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = cols.colnum");
-            sbSql.AppendLine($" WHERE n.nspname = '{schemaNode}'");
-            sbSql.AppendLine($"   AND t.relname = '{schemaName}'");
+            sbSql.AppendLine($" WHERE n.nspname = {schemaLiteral}");
+            sbSql.AppendLine($"   AND t.relname = {tableLiteral}");
             sbSql.AppendLine("   AND con.contype IN ('p', 'f', 'u', 'c')");
             sbSql.Append(" ORDER BY con.conname, cols.colnum;");
 

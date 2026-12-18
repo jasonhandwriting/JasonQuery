@@ -155,8 +155,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
             var oldTriggers = MyLibrary.KeywordsUserDefinedTriggers;
             var oldViews = MyLibrary.KeywordsUserDefinedViews;
             var oldSource = DatabaseSqlExecutor.CurrentDataSource;
-            var oldIsShow = MyGlobal.IsShowColumnInfo;
-            var oldShow = MyGlobal.ShowColumnInfo;
             var receiptField = typeof(DatabaseSqlExecutor).GetField("_lastOracleCompletedLoadReceipt", BindingFlags.NonPublic | BindingFlags.Static);
 
             Assert.IsNotNull(receiptField);
@@ -166,8 +164,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
             try
             {
                 DatabaseSqlExecutor.CurrentDataSource = DataSourceType.Oracle;
-                MyGlobal.IsShowColumnInfo = true;
-                MyGlobal.ShowColumnInfo = -1;
 
                 var scope = VerifiedScope(VerifiedConnectionId);
 
@@ -200,9 +196,6 @@ namespace JasonQuery.Tests.UI.LeftPanel
                 MyLibrary.KeywordsUserDefinedViews = oldViews;
 
                 DatabaseSqlExecutor.CurrentDataSource = oldSource;
-
-                MyGlobal.IsShowColumnInfo = oldIsShow;
-                MyGlobal.ShowColumnInfo = oldShow;
 
                 receiptField.SetValue(null, oldReceipt);
             }
@@ -415,6 +408,26 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
+        public void C18_MainFormSuccessNotificationMustUseStartupDecision()
+        {
+            //The real post-load callback must use the policy; a test-only policy is insufficient.
+            var assembly = typeof(DatabaseSqlExecutor).Assembly;
+            var policyType = assembly.GetType("JasonQuery.UI.LeftPanel.SharedSchemaExplorerStartupDecisionPolicy", false);
+
+            Assert.IsNotNull(policyType, "Startup policy is not yet implemented.");
+
+            var decision = policyType.GetMethod("MayAutoSelectF7", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+            Assert.IsNotNull(decision);
+
+            var mainForm = assembly.GetType("JasonQuery.UI.Forms.MainForm", true);
+            var callback = mainForm.GetMethod("TryBindSharedSchemaExplorerAfterLegacyReload", BindingFlags.NonPublic | BindingFlags.Instance);
+
+            Assert.IsNotNull(callback);
+            Assert.IsTrue(ContainsCallTo(callback, decision), "MainForm must apply the policy in the existing successful-load callback; no second SQL load.");
+        }
+
+        [TestMethod]
         public void C19_UntrustedMetadataMustNotAutoSelectF7()
         {
             Assert.IsFalse(AutoShow(Connected(), DataSourceType.Oracle, trusted: false));
@@ -445,23 +458,121 @@ namespace JasonQuery.Tests.UI.LeftPanel
         }
 
         [TestMethod]
-        public void C18_MainFormSuccessNotificationMustUseStartupDecision()
+        public void LRM2A01_ConnectionStartupOwnsInitialMetadataLoad()
         {
-            //The real post-load callback must use the policy; a test-only policy is insufficient.
-            var assembly = typeof(DatabaseSqlExecutor).Assembly;
-            var policyType = assembly.GetType("JasonQuery.UI.LeftPanel.SharedSchemaExplorerStartupDecisionPolicy", false);
-
-            Assert.IsNotNull(policyType, "Startup policy is not yet implemented.");
-
-            var decision = policyType.GetMethod("MayAutoSelectF7", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-
-            Assert.IsNotNull(decision);
-
+            var assembly = typeof(SharedSchemaMetadataSnapshot).Assembly;
             var mainForm = assembly.GetType("JasonQuery.UI.Forms.MainForm", true);
-            var callback = mainForm.GetMethod("TryBindSharedSchemaExplorerAfterLegacyReload", BindingFlags.NonPublic | BindingFlags.Instance);
+            var flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var load = mainForm.GetMethod("LoadConnectionForm", flags);
 
-            Assert.IsNotNull(callback);
-            Assert.IsTrue(ContainsCallTo(callback, decision), "MainForm must apply the policy in the existing successful-load callback; no second SQL load.");
+            var initialize = mainForm.GetMethod
+            (
+                "InitializeSharedSchemaExplorerMetadata",
+                flags
+            );
+
+            Assert.IsNotNull(load);
+
+            Assert.IsNotNull
+            (
+                initialize,
+                "Initial metadata loading must be owned by the connection startup."
+            );
+
+            Assert.IsTrue
+            (
+                ContainsCallTo(load, initialize),
+                "LoadConnectionForm must invoke the initial metadata entry."
+            );
+        }
+
+        [TestMethod]
+        public void LRM2A02_MetadataCanBindBeforeFirstQueryFormExists()
+        {
+            var state = SharedLeftPanelHostStatePolicy.Refresh
+            (
+                SharedLeftPanelHostStatePolicy.Empty,
+                true,
+                false,
+                null,
+                LeftPanelTargetKind.None
+            );
+
+            const string scope = "PostgreSql:initial-scope";
+
+            Assert.IsTrue(state.IsConnected);
+            Assert.IsFalse(state.HasActiveTab);
+
+            var source = new DataTable();
+
+            source.Columns.Add("SchemaObject");
+            source.Columns.Add("SchemaNode");
+            source.Columns.Add("SchemaType");
+            source.Columns.Add("SchemaName");
+            source.Columns.Add("ColumnInfo");
+
+            source.Rows.Add("DbA", "public", "Tables", "T1", "C1");
+
+            Assert.IsTrue
+            (
+                SharedSchemaMetadataSnapshotPolicy.TryCaptureForScope
+                (
+                    source,
+                    DataSourceType.PostgreSql,
+                    true,
+                    state.ConnectionRevision,
+                    scope,
+                    out var snapshot
+                )
+            );
+
+            Assert.IsTrue
+            (
+                SharedSchemaMetadataSnapshotPolicy.CanBindForScope
+                (
+                    state,
+                    snapshot,
+                    DataSourceType.PostgreSql,
+                    scope
+                )
+            );
+
+            CollectionAssert.Contains(snapshot.GroupColumns, "SchemaName");
+
+            //Metadata readiness must not force UI selection before an active workspace tab exists.
+            Assert.IsFalse(AutoShow(state, DataSourceType.PostgreSql));
+        }
+
+        [TestMethod]
+        public void LRM2B01_StartupAndManualRefreshShareOneMetadataCore()
+        {
+            var mainForm = typeof(SharedSchemaMetadataSnapshot).Assembly.GetType("JasonQuery.UI.Forms.MainForm", true);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var startup = mainForm.GetMethod("InitializeSharedSchemaExplorerMetadata", flags);
+            var refresh = mainForm.GetMethod("RefreshSharedSchemaExplorerPreviewMetadata", flags);
+            var core = mainForm.GetMethod("RefreshSharedSchemaExplorerMetadataCore", flags);
+
+            Assert.IsNotNull(startup);
+            Assert.IsNotNull(refresh);
+            Assert.IsNotNull(core);
+            Assert.IsTrue(ContainsCallTo(startup, core));
+            Assert.IsTrue(ContainsCallTo(refresh, core));
+        }
+
+        [TestMethod]
+        public void LRM2B02_QueryFormInitializationDoesNotDisconnectSharedSession()
+        {
+            var queryForm = typeof(SharedSchemaMetadataSnapshot).Assembly.GetType("JasonQuery.UI.Forms.QueryForm", true);
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var initialize = queryForm.GetMethod("InitializeFormLoadSchemaAndConnectionState", flags);
+            var disconnect = queryForm.GetMethod("DisconnectDatabase", flags);
+            var applyButtons = queryForm.GetMethod("ApplyCommitRollbackButtonState", flags);
+
+            Assert.IsNotNull(initialize);
+            Assert.IsNotNull(disconnect);
+            Assert.IsNotNull(applyButtons);
+            Assert.IsFalse(ContainsCallTo(initialize, disconnect));
+            Assert.IsTrue(ContainsCallTo(initialize, applyButtons));
         }
     }
 }

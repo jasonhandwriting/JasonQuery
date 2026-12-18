@@ -129,8 +129,10 @@ namespace JasonQuery.UI.Forms
 
         //C1TrueDBGrid may retain GroupBy definitions and hidden columns after a DataSource change.
         //Reset the old binding before assigning a different connection-scoped snapshot.
-        private static void ClearSharedSchemaExplorerGridBinding(C1TrueDBGrid grid)
+        private void ClearSharedSchemaExplorerGridBinding(C1TrueDBGrid grid)
         {
+            _sharedSchemaMouseGestureGate.Cancel();
+
             if (grid == null || grid.IsDisposed)
             {
                 return;
@@ -140,7 +142,7 @@ namespace JasonQuery.UI.Forms
             grid.DataSource = null;
         }
 
-        private static void BindSharedSchemaExplorerSnapshot(C1TrueDBGrid grid, SharedSchemaMetadataSnapshot snapshot)
+        private void BindSharedSchemaExplorerSnapshot(C1TrueDBGrid grid, SharedSchemaMetadataSnapshot snapshot)
         {
             ClearSharedSchemaExplorerGridBinding(grid);
             grid.DataSource = snapshot.Table;
@@ -314,9 +316,15 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        private void CompleteSharedSchemaExplorerStartup()
+        {
+            RefreshSharedLeftPanelHostState();
+            TryBindSharedSchemaExplorerAfterLegacyReload(true);
+        }
+
         //A successful legacy QueryForm Refresh has already queried the provider.
-        //Bind its published batch without issuing a second metadata SQL request.
-        private void TryBindSharedSchemaExplorerAfterLegacyReload()
+        //Startup has already bound its snapshot; reuse it without another bind or metadata SQL request.
+        private void TryBindSharedSchemaExplorerAfterLegacyReload(bool usePublishedStartupSnapshot = false)
         {
             if (!_sharedSchemaPreviewRequested || _sharedSchemaPreviewBinding || _sharedSchemaExplorerGrid == null
                 || _sharedSchemaExplorerGrid.IsDisposed || _sharedLeftPanelHostPanel == null || _sharedLeftPanelHostPanel.IsDisposed)
@@ -329,19 +337,28 @@ namespace JasonQuery.UI.Forms
             CaptureSharedLeftPanelHostState();
 
             var hadCurrentScopeSnapshot = IsSharedSchemaSnapshotInCurrentScope();
-            var includeColumns = MyGlobal.IsShowColumnInfo && MyGlobal.ShowColumnInfo != -1;
 
-            if (!TryBindSharedSchemaExplorerMetadata(DatabaseSqlExecutor.dtSchema, _currentSourceType, includeColumns, true))
+            if (usePublishedStartupSnapshot)
             {
-                return;
+                if (!hadCurrentScopeSnapshot || _sharedSchemaExplorerGrid.DataSource == null)
+                {
+                    return;
+                }
             }
+            else
+            {
+                if (!TryBindSharedSchemaExplorerMetadata(DatabaseSqlExecutor.dtSchema, _currentSourceType, true, true))
+                {
+                    return;
+                }
 
-            _sharedSchemaExplorerGrid.Visible = true;
+                _sharedSchemaExplorerGrid.Visible = true;
 
-            LayoutSharedSchemaExplorerPreviewGrid();
-            ExpandSharedSchemaExplorerPreviewDefaultGroups();
-            RestoreSchemaExplorerFocusAfterSuccessfulRebind();
-            SyncSharedSchemaExplorerPreviewUI();
+                LayoutSharedSchemaExplorerPreviewGrid();
+                ExpandSharedSchemaExplorerPreviewDefaultGroups();
+                RestoreSchemaExplorerFocusAfterSuccessfulRebind();
+                SyncSharedSchemaExplorerPreviewUI();
+            }
 
             var state = CaptureSharedLeftPanelHostState();
             var scope = GetSharedSchemaDatabaseScope();
@@ -357,7 +374,7 @@ namespace JasonQuery.UI.Forms
                 PublishedConnectionRevision = _sharedSchemaMetadataSnapshot?.ConnectionRevision ?? 0,
                 HasTrustedPublishedMetadata = IsSharedSchemaSnapshotInCurrentScope(),
                 HasPendingOrUnknownTransaction = AppConfigHelper.IsNotCommitYet,
-                IsInitialLoad = !hadCurrentScopeSnapshot,
+                IsInitialLoad = usePublishedStartupSnapshot || !hadCurrentScopeSnapshot,
                 UserSelectedDifferentLeftTab = c1DockingTabLeftPanel.SelectedIndex != 1,
                 AlreadyAutoSelectedForConnection = _sharedF7StartupSelectedRevision == state.ConnectionRevision && string.Equals(_sharedF7StartupSelectedScope, scope, StringComparison.Ordinal)
             };
@@ -369,6 +386,13 @@ namespace JasonQuery.UI.Forms
                 c1DockingTabLeftPanel.SelectedIndex = 1;
                 _sharedF7StartupSelectedRevision = state.ConnectionRevision;
                 _sharedF7StartupSelectedScope = scope;
+
+                if (usePublishedStartupSnapshot)
+                {
+                    SyncSharedSchemaExplorerPreviewUI();
+                    LayoutSharedSchemaExplorerPreviewGrid();
+                    ExpandSharedSchemaExplorerPreviewDefaultGroups();
+                }
             }
         }
 

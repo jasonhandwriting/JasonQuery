@@ -362,34 +362,23 @@ namespace JasonQuery.UI.Helpers
             return count;
         }
 
+        //Temporary legacy view adapter. Never rename columns on the published metadata table.
+        internal static DataTable CreateLegacySchemaBrowserGridTable(DataTable source)
+        {
+            var table = source.Copy();
+
+            if (table.Columns.Contains("ColumnInfo") && !table.Columns.Contains("Schema_Browser"))
+            {
+                table.Columns["ColumnInfo"].ColumnName = "Schema_Browser";
+            }
+
+            return table;
+        }
+
         public static void UpdateSchemaData(C1TrueDBGrid c1Grid, bool isRename = false, bool isFromSchemaBrowser = false)
         {
             var i = 0;
-            var columns = DatabaseSqlExecutor.dtSchema.Columns;
-
-            switch (isRename)
-            {
-                case true when MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser):
-                    {
-                        if (columns.Contains("ColumnInfo"))
-                        {
-                            DatabaseSqlExecutor.dtSchema.Columns["ColumnInfo"].ColumnName = "Schema_Browser";
-                        }
-
-                        break;
-                    }
-                case true:
-                    {
-                        if (columns.Contains("SchemaName"))
-                        {
-                            DatabaseSqlExecutor.dtSchema.Columns["SchemaName"].ColumnName = "Schema_Browser";
-                        }
-
-                        break;
-                    }
-            }
-
-            var _dtSchemaTable = DatabaseSqlExecutor.dtSchema.Copy();
+            var _dtSchemaTable = CreateLegacySchemaBrowserGridTable(DatabaseSqlExecutor.dtSchema);
 
             c1Grid.DataSource = _dtSchemaTable;
 
@@ -397,7 +386,7 @@ namespace JasonQuery.UI.Helpers
             {
                 case DataSourceType.Oracle:
                     {
-                        if (DatabaseSqlExecutor.dtSchema.Columns.Contains("OracleMetadataOwner"))
+                        if (_dtSchemaTable.Columns.Contains("OracleMetadataOwner"))
                         {
                             c1Grid.Splits[0].DisplayColumns["OracleMetadataOwner"].Visible = false;
                         }
@@ -407,11 +396,8 @@ namespace JasonQuery.UI.Helpers
                         c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaType"]);
                         c1Grid.GroupedColumns[1].GroupInfo.HeaderText = "{0}";
 
-                        if (MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser))
-                        {
-                            c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
-                            c1Grid.GroupedColumns[2].GroupInfo.HeaderText = "{0}";
-                        }
+                        c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
+                        c1Grid.GroupedColumns[2].GroupInfo.HeaderText = "{0}";
 
                         break;
                     }
@@ -424,11 +410,8 @@ namespace JasonQuery.UI.Helpers
                         c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaType"]);
                         c1Grid.GroupedColumns[2].GroupInfo.HeaderText = "{0}";
 
-                        if (MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser))
-                        {
-                            c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
-                            c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
-                        }
+                        c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
+                        c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
 
                         break;
                     }
@@ -441,11 +424,8 @@ namespace JasonQuery.UI.Helpers
                         c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaType"]);
                         c1Grid.GroupedColumns[2].GroupInfo.HeaderText = "{0}";
 
-                        if (MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser))
-                        {
-                            c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
-                            c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
-                        }
+                        c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
+                        c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
 
                         i = 1;
                         c1Grid.Splits[0].DisplayColumns["SchemaDbo"].Visible = false;
@@ -464,11 +444,8 @@ namespace JasonQuery.UI.Helpers
                         c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaType"]);
                         c1Grid.GroupedColumns[2].GroupInfo.HeaderText = "{0}";
 
-                        if (MyGlobal.IsShowColumnInfo && (MyGlobal.ShowColumnInfo != -1 || isFromSchemaBrowser))
-                        {
-                            c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
-                            c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
-                        }
+                        c1Grid.GroupedColumns.Add(c1Grid.Columns["SchemaName"]);
+                        c1Grid.GroupedColumns[3].GroupInfo.HeaderText = "{0}";
 
                         i = 1;
                         c1Grid.Splits[0].DisplayColumns["CreateDate"].Visible = false;
@@ -476,6 +453,15 @@ namespace JasonQuery.UI.Helpers
 
                         break;
                     }
+            }
+
+            //Internal metadata must not become a visible column in the legacy grid either.
+            foreach (var name in new[] { "SqlServerMetadataObjectName", "MySqlMetadataObjectName" })
+            {
+                if (_dtSchemaTable.Columns.Contains(name))
+                {
+                    c1Grid.Splits[0].DisplayColumns[name].Visible = false;
+                }
             }
 
             //展開指定的節點 (-1:標題列，所以，從 0 開始算，要展開哪一個)

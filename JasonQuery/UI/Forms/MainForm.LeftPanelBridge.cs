@@ -3,7 +3,6 @@ using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.UI.LeftPanel;
 using System.Collections.Generic;
-using System.Windows.Forms;
 using TabPage = Crownwood.Magic.Controls.TabPage;
 
 namespace JasonQuery.UI.Forms
@@ -41,7 +40,9 @@ namespace JasonQuery.UI.Forms
         //Must be recaptured when the tab, connection or schema changes.
         internal LeftPanelContext CaptureLeftPanelContext()
         {
-            var isConnected = tabControl1.Visible && _currentSourceType != DataSourceType.None;
+            //A hidden or not-yet-shown Form does not end a logical database workspace.
+            var isConnected = _hasLogicalWorkspaceConnection && _currentSourceType != DataSourceType.None;
+
             var activeControl = tabControl1.SelectedTab?.Control;
             var activeQuery = activeControl as QueryForm;
             var target = LeftPanelTargetKind.None;

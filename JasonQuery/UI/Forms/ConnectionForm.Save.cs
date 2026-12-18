@@ -475,15 +475,12 @@ namespace JasonQuery.UI.Forms
             {
                 _password1 = _password2;
 
-                var showColumnInfoChecked = chkShowColumnInfo.Checked;
-
                 if (SaveConnectData(true))
                 {
                     btnCopy.Enabled = true;
                 }
 
                 _password2 = _password1;
-                chkShowColumnInfo.Checked = showColumnInfoChecked;
             }
             catch (Exception ex)
             {
