@@ -18,7 +18,6 @@ using JasonQuery.Core.Text;
 using JasonQuery.Database.Internal.Repositories;
 using JasonQuery.UI.Helpers;
 using JasonQuery.UI.Services;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -185,8 +184,6 @@ namespace JasonQuery.UI.Forms
             try
             {
                 lblPrompt4NewConnection.ForeColor = Color.FromArgb(192, 0, 0);
-
-                SystemEvents.SessionEnding += SystemEvents_SessionEnding;
 
                 var dbFilePath = Path.Combine(Application.StartupPath, "JasonQuery.db");
                 var wasDatabaseMissingAtStartup = !File.Exists(dbFilePath); //啟動時 JasonQuery.db 是否不存在；僅用於決定第一次主畫面的起始位置
@@ -2483,19 +2480,58 @@ namespace JasonQuery.UI.Forms
             MyLibrary.KeywordsOperatorKeywords = operatorKeywords;
         }
 
+        //A Windows close query is not an interactive application exit.
+        //Inspect existing state only; do not process queued notifications or perform DB work.
+        private bool CanAcceptWindowsSessionEnding()
+        {
+            if (!_isFormLoadFinished || _isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress
+                || IsDisposed || Disposing || InvokeRequired || _sharedSchemaPreviewBinding
+                || AppConfigHelper.IsNotCommitYet || TransactionRecoveryState.Current.IsRequired
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp) || !string.IsNullOrEmpty(MyGlobal.GlobalTemp2)
+                || !string.IsNullOrEmpty(MyGlobal.GlobalTemp3) || !string.IsNullOrEmpty(MyGlobal.InfoFromMDIForm))
+            {
+                return false;
+            }
+
+            foreach (TabPage page in tabControl1.TabPages)
+            {
+                if (page.Control is QueryForm query && (query.IsEditorDirty || !query.CanProcessDatabaseSwitch))
+                {
+                    return false;
+                }
+
+                if (page.Control is SchemaBrowserForm browser && !browser.CanProcessDatabaseSwitch)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private void MainForm_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.WindowsShutDown && !CanAcceptWindowsSessionEnding())
+            {
+                e.Cancel = true;
+            }
+        }
+
+        private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
         {
             DisposeSharedAutoReplace();
             DisposeSharedSqlNavigator();
             DisposeSharedTabList();
             DisposeSharedLeftPanelHost();
 
-            SystemEvents.SessionEnding -= SystemEvents_SessionEnding;
             MessageBoxManager.Unregister();
-        }
 
-        private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
-        {
+            //Skip nonessential local DB writes after Windows has confirmed session ending.
+            if (e.CloseReason == CloseReason.WindowsShutDown)
+            {
+                return;
+            }
+
             //記錄位置
             if (Location.X > 0)
             {
@@ -4995,20 +5031,6 @@ namespace JasonQuery.UI.Forms
             //form.TopLevel = true; //只在 JasonQuery 最上層顯示
             //form.Show(this); //20250227 此處要加上 this，TopLevel 才會有效果
             //form.Refresh();
-        }
-
-        private void SystemEvents_SessionEnding(object sender, SessionEndingEventArgs e)
-        {
-            //if (e.Reason == SessionEndReasons.SystemShutdown) //重新開機
-            //if (e.Reason == SessionEndReasons.Logoff) //登出或關機
-
-            using (TraceLogger.Time("BeforeCloseApplication - SystemEvents_SessionEnding"))
-            {
-                if (TryPrepareApplicationClose())
-                {
-                    Close();
-                }
-            }
         }
 
         protected override void WndProc(ref Message m)

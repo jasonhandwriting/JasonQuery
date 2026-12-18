@@ -850,16 +850,17 @@ namespace JasonQuery.Tests.UI.Forms
         {
             var main = ReadSource("JasonQuery", "UI", "Forms", "MainForm.cs");
             var connection = M2Member(main, "private bool LoadConnectionForm()");
-            var session = M2Member(main, "private void SystemEvents_SessionEnding(");
             var window = M2Member(main, "protected override void WndProc(");
             var menu = M2Member(main, "private void mnuExit_Click(");
 
             Assert.IsTrue(connection.Contains("if(!_isFormLoadFinished||TryPrepareApplicationClose()){Close();}"), "M3B_EXPECT_RED: ConnectionForm startup must still exit directly; only the already-loaded case uses the common close result boundary.");
-            Assert.IsTrue(session.Contains("if(TryPrepareApplicationClose()){Close();}"));
+
+            //M3-F2 moves Windows Session Ending out of the interactive application-close contract.
+            //M3F201-M3F207 protect that entry separately; the three normal entries still share one boundary.
             Assert.IsTrue(window.Contains("if(!TryPrepareApplicationClose()){return;}"));
             Assert.IsTrue(menu.Contains("if(TryPrepareApplicationClose()){Close();}"));
 
-            foreach (var entry in new[] { connection, session, window, menu })
+            foreach (var entry in new[] { connection, window, menu })
             {
                 Assert.IsFalse(entry.Contains("BeforeCloseApplication()"), "No close entry may bypass deferred result handling.");
                 Assert.IsFalse(entry.Contains("RefreshSharedSchemaExplorerPreviewMetadata()"), "Entry points do not own Metadata Reload.");
@@ -951,6 +952,139 @@ namespace JasonQuery.Tests.UI.Forms
             Assert.IsFalse(Regex.IsMatch(complete + defer, @"RefreshF7MetadataAfterTransactionClosed\(|ExecuteCommitRollback|SetPendingTransactionStatus\(|BroadcastCommitRollbackButtonState\(|ExecuteAndApplyTransactionAction\(|\.(?:Commit|Rollback|Disconnect)\(|DatabaseSqlExecutor\.|BeginTransaction\(|TransactionRecoveryState\.Current\.(?:Clear|Reset)\("), "Replay is only F7 Metadata Reload, never a new transaction, receipt, recovery reset or provider route.");
             Assert.IsTrue(mdi.Contains("SetPendingTransactionStatus(false);BroadcastCommitRollbackButtonState(false);RefreshF7MetadataAfterTransactionClosed("), "Confirmed MDI transactions must still publish once through the existing lifecycle.");
             Assert.AreEqual(1, Regex.Matches(mdi, @"RefreshF7MetadataAfterTransactionClosed\(").Count);
+        }
+
+        //M3-F2: Windows asks whether it may end the session before it actually commits the close.
+        //Keep the query read-only; ordinary application exit still owns interactive close work.
+        private static string M3F2SessionEligibility()
+        {
+            var main = ReadSource("JasonQuery", "UI", "Forms", "MainForm.cs");
+
+            const string signature = "private bool CanAcceptWindowsSessionEnding(";
+
+            Assert.IsTrue(main.Contains(signature), "M3F2_EXPECT_RED: missing read-only Windows Session Ending eligibility check.");
+            return M2Member(main, signature);
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F201_WindowsSessionQueryUsesFormClosingWithoutInteractiveClose()
+        {
+            var main = ReadSource("JasonQuery", "UI", "Forms", "MainForm.cs");
+            var closing = M2Member(main, "private void MainForm_FormClosing(");
+
+            Assert.IsTrue(Regex.IsMatch(closing, @"if\(e\.CloseReason==CloseReason\.WindowsShutDown&&!CanAcceptWindowsSessionEnding\(\)\)\{e\.Cancel=true;\}"), "M3F2_EXPECT_RED: WinForms must reject an ineligible Windows close query without closing the application.");
+            Assert.IsFalse(closing.Contains("e.Cancel=false;"), "Never override cancellation already requested by another close participant.");
+            Assert.IsFalse(main.Contains("SystemEvents.SessionEnding") || main.Contains("SystemEvents_SessionEnding"), "Retire the competing SystemEvents close route.");
+            Assert.IsFalse(Regex.IsMatch(closing, @"TryPrepareApplicationClose\(|BeforeCloseApplication\(|\bClose\(|MessageBox\.|Application\.DoEvents\("), "The session query is not the normal interactive close flow.");
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F202_PendingRecoveryOrInFlightWorkRejectsSessionQuery()
+        {
+            var gate = M3F2SessionEligibility();
+            var guards = Regex.Matches(gate, @"if\((?<condition>[^{}]*)\)\{returnfalse;\}");
+            var rejectingConditions = string.Empty;
+
+            foreach (Match guard in guards)
+            {
+                rejectingConditions += "|" + guard.Groups["condition"].Value;
+            }
+
+            foreach (var required in new[]
+            {
+                "!_isFormLoadFinished", "_isClosingApplication", "_isClosingTabPages", "_isFileWatchCheckInProgress",
+                "IsDisposed", "Disposing", "InvokeRequired", "_sharedSchemaPreviewBinding",
+                "AppConfigHelper.IsNotCommitYet", GAState + ".IsRequired",
+                "!string.IsNullOrEmpty(MyGlobal.GlobalTemp)", "!string.IsNullOrEmpty(MyGlobal.GlobalTemp2)",
+                "!string.IsNullOrEmpty(MyGlobal.GlobalTemp3)", "!string.IsNullOrEmpty(MyGlobal.InfoFromMDIForm)"
+            })
+            {
+                Assert.IsTrue(Regex.IsMatch(rejectingConditions, @"(?:\||\|\|)" + Regex.Escape(required) + @"(?=\||$)"), "M3F2: reject before allowing Windows shutdown: " + required);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F203_EveryDirtyOrBusyQueryEditorBlocksRegardlessOfBackupSetting()
+        {
+            var gate = M3F2SessionEligibility();
+
+            Assert.IsTrue(gate.Contains("foreach(TabPagepageintabControl1.TabPages)"), "Check every page, not only the active editor.");
+            Assert.IsTrue(Regex.IsMatch(gate, @"if\(page\.ControlisQueryFormquery&&\(query\.IsEditorDirty\|\|!query\.CanProcessDatabaseSwitch\)\)\{returnfalse;\}"), "Dirty SQL, loading or active execution must reject the session query.");
+            Assert.IsFalse(Regex.IsMatch(gate, @"IsBackupFile|TryPersistEditorBackup\(|CloseTabBeforeCloseApplication\("), "A backup setting is not permission to close or write during the Windows query.");
+
+            var query = ReadSource("JasonQuery", "UI", "Forms", "QueryForm.cs");
+
+            Assert.IsTrue(M2Member(query, "internal bool CanProcessDatabaseSwitch").Contains("CanProcessEditorTabClose&&!btnCancelQuery.Enabled"));
+            Assert.IsTrue(M2Member(query, "internal bool CanProcessEditorTabClose").Contains("!_isBusy"));
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F204_EverySchemaBrowserMustBeLocallySafeBeforeSessionQueryAllows()
+        {
+            var gate = M3F2SessionEligibility();
+            var browser = ReadSource("JasonQuery", "UI", "Forms", "SchemaBrowserForm.cs");
+            var existing = M2Member(browser, "internal bool CanProcessDatabaseSwitch");
+
+            Assert.IsTrue(gate.Contains("foreach(TabPagepageintabControl1.TabPages)"));
+            Assert.IsTrue(Regex.IsMatch(gate, @"if\(page\.ControlisSchemaBrowserFormbrowser&&!browser\.CanProcessDatabaseSwitch\)\{returnfalse;\}"), "Reuse the browser's existing local edit and in-flight work eligibility instead of opening a dialog.");
+
+            foreach (var required in new[] { "!_isInEditMode", "!HasTableLocalEditsToPreserve()", "!_tableAppliedEditsAwaitingCompletion", "!_tableApplyLocked", "!_tableApplyRequiresReload", "!_isRefreshingTableData" })
+            {
+                Assert.IsTrue(existing.Contains(required), required);
+            }
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F205_SessionEligibilityAllowsCleanWorkspaceAndDoesNotMutateOrDispatchWork()
+        {
+            var gate = M3F2SessionEligibility();
+
+            Assert.IsTrue(gate.Contains("returntrue;}"), "An idle clean workspace must be able to allow the Windows session query.");
+            Assert.IsFalse(Regex.IsMatch(gate, @"TryPrepareApplicationClose\(|BeforeCloseApplication\(|TryConfirm(?:TabClose|RecoveryClose|Close)\(|TryPersist|Save\(|MessageBox\.|ShowDialog\(|Application\.DoEvents\(|JasonQueryRepository\.|ModernDatabaseRuntime|DatabaseSqlExecutor\.|ExecuteAndApplyTransactionAction\(|\.(?:Commit|Rollback|Disconnect|Dispose|Close)\(|RefreshSharedSchemaExplorer|HasPendingBrowserTransactionCompletionNotification\(|CanProcessDatabaseSwitchRequest\("), "Eligibility must not prompt, persist, start a runtime, mutate transaction state, refresh metadata, or invoke the message-pruning database-switch helper.");
+            Assert.IsFalse(Regex.IsMatch(gate, @"(?:MyGlobal|AppConfigHelper)\.\w+=(?!=)|(?:MyGlobal|AppConfigHelper)\.\w+\+=|TransactionRecoveryState\.Current\.(?:Clear|Reset)\("), "Eligibility must not consume a queued notification, clear pending state, or reset Recovery.");
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F206_UiCleanupOccursOnlyAfterFormClosed()
+        {
+            var main = ReadSource("JasonQuery", "UI", "Forms", "MainForm.cs");
+            var closing = M2Member(main, "private void MainForm_FormClosing(");
+            var closed = M2Member(main, "private void MainForm_FormClosed(");
+
+            foreach (var cleanup in new[] { "DisposeSharedAutoReplace();", "DisposeSharedSqlNavigator();", "DisposeSharedTabList();", "DisposeSharedLeftPanelHost();", "MessageBoxManager.Unregister();" })
+            {
+                Assert.IsFalse(closing.Contains(cleanup), "M3F2_EXPECT_RED: a canceled Windows close query must not tear down " + cleanup);
+                Assert.AreEqual(1, Regex.Matches(closed, Regex.Escape(cleanup)).Count, "Committed close retains cleanup: " + cleanup);
+            }
+
+            Assert.IsFalse(Regex.IsMatch(closing, @"JasonQueryRepository\.|DisposeShared|MessageBoxManager\.Unregister|TryPersist|\bClose\("));
+        }
+
+        [TestMethod]
+        [TestCategory("M3F2")]
+        public void M3F207_WindowsConfirmedCloseSkipsLocalSettingsWritesButNormalCloseKeepsThem()
+        {
+            var closed = GAForm("MainForm.cs", "private void MainForm_FormClosed(");
+            var skip = closed.IndexOf("if(e.CloseReason==CloseReason.WindowsShutDown){return;}", StringComparison.Ordinal);
+            var firstDb = closed.IndexOf("JasonQueryRepository.", StringComparison.Ordinal);
+
+            Assert.IsTrue(skip >= 0 && firstDb > skip, "M3F2_EXPECT_RED: do not start Modern DB Runtime solely to persist window coordinates during actual Windows shutdown.");
+
+            foreach (var cleanup in new[] { "DisposeSharedAutoReplace();", "DisposeSharedSqlNavigator();", "DisposeSharedTabList();", "DisposeSharedLeftPanelHost();", "MessageBoxManager.Unregister();" })
+            {
+                var position = closed.IndexOf(cleanup, StringComparison.Ordinal);
+
+                Assert.IsTrue(position >= 0 && position < skip, "The committed Windows close must still clean up: " + cleanup);
+            }
+
+            Assert.IsTrue(closed.Contains("if(Location.X>0){JasonQueryRepository.UpdateSetting(\"GlobalConfig\",\"MainFormLocationX\",Location.X.ToString());}"));
+            Assert.IsTrue(closed.Contains("if(Location.Y>0){JasonQueryRepository.UpdateSetting(\"GlobalConfig\",\"MainFormLocationY\",Location.Y.ToString());}"));
         }
 
         //LR-S4-B. UI retirement changes ownership, not transaction or persistent filter policy.
