@@ -294,6 +294,7 @@ Maintainer-authored pull requests are also used for change management and qualif
 | [CHANGELOG.md](CHANGELOG.md) | Release-level changes from v0.94 onward |
 | [EVOLUTION.md](EVOLUTION.md) | Project history and major evolution milestones |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Current architecture, runtime boundaries, projects, and invariants |
+| [Shared Left Workspace](docs/architecture/shared-left-workspace.md) | F6–F9 ownership, metadata publication, navigation, and transaction safety |
 | [PHILOSOPHY.md](PHILOSOPHY.md) | Engineering rationale behind JasonQuery's durable design choices |
 | [BUILD.md](BUILD.md) | Fresh-clone build environment and local dependency setup |
 | [FAQ.md](FAQ.md) | Frequently asked questions about use, releases, local data, builds, and reporting |
