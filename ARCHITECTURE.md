@@ -96,6 +96,12 @@ Important top-level areas include:
 
 The codebase continues to contain substantial WinForms-era code, but newer work is progressively factored into `Core`, `Database`, `Services`, and helper classes so behavior can be tested without requiring every path to remain embedded in a form.
 
+### Shared left workspace (F6–F9)
+
+MainForm owns the shared Auto Replace (F6), Schema Explorer (F7), Tab List (F8), and SQL Navigator (F9) UI and workspace shortcut routing. QueryForm and SchemaBrowserForm retain their editor, object-detail, data-editing, and execution responsibilities. The shared views use feature-specific publication contracts; cached metadata and a selected object are not execution authorization.
+
+See [Shared Left Workspace](docs/architecture/shared-left-workspace.md) for the current ownership, snapshot, metadata refresh, object identity, database switch, transaction recovery, and application-close boundaries.
+
 ## External database architecture
 
 JasonQuery supports four external database families:
