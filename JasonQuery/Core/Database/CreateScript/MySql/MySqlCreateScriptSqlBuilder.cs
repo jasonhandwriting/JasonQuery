@@ -67,6 +67,11 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
 
         public static string BuildIndexMetadataSql(MySqlCreateScriptRequest request)
         {
+            if (request.HasExactIndexIdentity)
+            {
+                return BuildExactIndexMetadataSql(request);
+            }
+
             var sbSql = new StringBuilder();
 
             SqlTraceHelper.AppendHeader(sbSql, "---Get Index Metadata");
@@ -87,6 +92,45 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
             sbSql.Append(" ORDER BY Seq_In_Index");
 
             return sbSql.ToString();
+        }
+
+        private static string BuildExactIndexMetadataSql(MySqlCreateScriptRequest request)
+        {
+            if (!request.SupportsExactIndexPreview)
+            {
+                return string.Empty;
+            }
+
+            var sbSql = new StringBuilder();
+
+            sbSql.Append("SELECT Table_Schema, Table_Name, Index_Name, Non_Unique, Index_Type, Seq_In_Index, Column_Name, Collation, Sub_Part, Index_Comment");
+
+            if (request.HasIndexVisibility)
+            {
+                sbSql.Append(", Is_Visible");
+            }
+
+            if (request.HasIndexExpression)
+            {
+                sbSql.Append(", Expression");
+            }
+
+            sbSql.AppendLine();
+            sbSql.AppendLine("  FROM Information_Schema.Statistics");
+            sbSql.AppendLine($" WHERE Table_Schema = {BuildCatalogLiteral(request.SchemaNode)}");
+            sbSql.AppendLine($"   AND Table_Name = {BuildCatalogLiteral(request.BaseTableName)}");
+            sbSql.AppendLine($"   AND Index_Name = {BuildCatalogLiteral(request.IndexName)}");
+            sbSql.Append(" ORDER BY Seq_In_Index");
+
+            return sbSql.ToString();
+        }
+
+        //A UTF-8 hex literal avoids both quote and backslash interpretation in any session SQL mode.
+        internal static string BuildCatalogLiteral(string value)
+        {
+            var hex = BitConverter.ToString(new UTF8Encoding(false, true).GetBytes(value ?? string.Empty)).Replace("-", string.Empty);
+
+            return $"CONVERT(X'{hex}' USING utf8mb4)";
         }
 
         public static string QuoteIdentifier(string identifier)

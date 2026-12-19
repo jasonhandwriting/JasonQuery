@@ -5,6 +5,8 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
 {
     internal sealed class MySqlQueryEditorMetadataSnapshot
     {
+        public DataTable IndexInfo { get; set; } = new DataTable();
+
         public DataTable FunctionInfo { get; set; } = new DataTable();
 
         public DataTable ProcedureInfo { get; set; } = new DataTable();

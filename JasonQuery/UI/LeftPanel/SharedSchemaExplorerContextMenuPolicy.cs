@@ -54,6 +54,11 @@ namespace JasonQuery.UI.LeftPanel
                 return commands;
             }
 
+            if (selection.SourceType == DataSourceType.MySql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes) && !TryGetCopyText(selection, out _))
+            {
+                return commands;
+            }
+
             //Only an exactly resolved PostgreSQL Procedure has a qualified raw name.
             if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Procedures) && !TryGetCopyText(selection, out _))
             {
@@ -147,6 +152,21 @@ namespace JasonQuery.UI.LeftPanel
             if ((selection.SourceType == DataSourceType.Oracle || selection.SourceType == DataSourceType.MySql) && (isColumn || isTableOrView))
             {
                 return TryGetQualifiedCopyPasteText(selection, isColumn, isTableOrView, out text);
+            }
+
+            if (selection.SourceType == DataSourceType.MySql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes))
+            {
+                if (isColumn || selection.Kind != SchemaExplorerSelectionKind.SchemaObject
+                    || string.IsNullOrWhiteSpace(selection.MySqlRawIndexName)
+                    || string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.MySql, selection.SchemaNode, string.Empty, selection.MySqlRawIndexTableName))
+                    || !string.Equals(selection.SchemaName, selection.MySqlRawIndexName + " on " + selection.MySqlRawIndexTableName, StringComparison.Ordinal)
+                    || string.Equals(selection.MySqlRawIndexName, "PRIMARY", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                text = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, selection.MySqlRawIndexName);
+                return !string.IsNullOrEmpty(text);
             }
 
             if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Procedures))

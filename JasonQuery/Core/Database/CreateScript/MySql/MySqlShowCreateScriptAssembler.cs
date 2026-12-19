@@ -2,7 +2,6 @@
 using JasonQuery.Core.Database.Metadata;
 using System;
 using System.Data;
-using System.Text;
 
 namespace JasonQuery.Core.Database.CreateScript.MySql
 {

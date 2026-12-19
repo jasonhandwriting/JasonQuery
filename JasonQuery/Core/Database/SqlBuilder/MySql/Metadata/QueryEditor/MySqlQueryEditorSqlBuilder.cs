@@ -1,4 +1,5 @@
 ﻿using JasonQuery.Core.Data;
+using JasonQuery.Core.Database.CreateScript.MySql;
 using JasonQuery.Core.Database.QueryEditor;
 using System.Text;
 
@@ -6,6 +7,21 @@ namespace JasonQuery.Core.Database.SqlBuilder.MySql.Metadata.QueryEditor
 {
     internal static class MySqlQueryEditorSqlBuilder
     {
+        public static string BuildIndexInfo(string databaseName)
+        {
+            var sbSql = new StringBuilder();
+
+            SqlTraceHelper.AppendHeader(sbSql, "---Get Index Information");
+            sbSql.AppendLine("SELECT Table_Schema AS DbName, Table_Name AS TableName, Index_Name AS IndexName, Index_Type AS IndexType");
+            sbSql.AppendLine("  FROM Information_Schema.Statistics");
+            sbSql.AppendLine($" WHERE Table_Schema = {MySqlCreateScriptSqlBuilder.BuildCatalogLiteral(databaseName)}");
+            sbSql.AppendLine("   AND Index_Type = 'BTREE'");
+            sbSql.AppendLine("   AND Index_Name <> 'PRIMARY'");
+            sbSql.Append(" ORDER BY Table_Name, Index_Name, Seq_In_Index");
+
+            return sbSql.ToString();
+        }
+
         public static string BuildTableInfo(string schemaName)
         {
             var sbSql = new StringBuilder();

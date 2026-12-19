@@ -300,6 +300,29 @@ namespace JasonQuery.Tests.UI.Forms
             }
         }
 
+
+        //MY-IDX-B: retain the existing verified completion and dirty lifecycle, not an Index-specific coordinator.
+        [TestMethod]
+        [TestCategory("MYIDX")]
+        [DataRow("CREATE INDEX ix_demo ON demo (id)")]
+        [DataRow("CREATE UNIQUE INDEX ux_demo ON demo (id)")]
+        [DataRow("DROP INDEX ix_demo ON demo")]
+        [DataRow("ALTER TABLE demo ADD INDEX ix_demo (id)")]
+        [DataRow("ALTER TABLE demo DROP INDEX ix_demo")]
+        [DataRow("ALTER TABLE demo RENAME INDEX ix_demo TO ix_new")]
+        public void MYIDX08_IndexDdlUsesExistingDirtyAndVerifiedCompletionLifecycle(string sql)
+        {
+            Assert.IsTrue(IsProviderStructuralDdl(sql, DataSourceType.MySql), sql);
+
+            var afterDdl = Evaluate(false, true, false, false);
+
+            Assert.IsTrue(afterDdl.IsDirty);
+            Assert.IsFalse(afterDdl.ShouldRefresh, "Do not infer a completion receipt from DDL intent.");
+
+            Expect(afterDdl.IsDirty, false, true, false, true, true);
+            Expect(afterDdl.IsDirty, false, true, true, false, false);
+        }
+
         [TestMethod]
         [DataRow("SELECT 'CREATE INDEX ix_demo ON demo (id)' AS sample")]
         [DataRow("UPDATE demo SET note = 'DROP INDEX ix_demo'")]

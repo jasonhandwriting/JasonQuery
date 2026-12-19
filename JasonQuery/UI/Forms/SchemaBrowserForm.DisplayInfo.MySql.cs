@@ -289,6 +289,11 @@ namespace JasonQuery.UI.Forms
                         script = script.Replace("CREATE DEFINER", "CREATE\r\n    DEFINER").Replace(" TRIGGER ", "\r\nTRIGGER ").Replace(" BEFORE INSERT ON ", "\r\n    BEFORE INSERT ON ").Replace(" AFTER INSERT ON ", "\r\n    AFTER INSERT ON ").Replace(" BEFORE UPDATE ON ", "\r\n    BEFORE UPDATE ON ").Replace(" AFTER UPDATE ON ", "\r\n    AFTER UPDATE ON ").Replace(" BEFORE DELETE ON ", "\r\n    BEFORE DELETE ON ").Replace(" AFTER DELETE ON ", "\r\n    AFTER DELETE ON ").Replace(" FOR EACH ROW BEGIN", "\r\n    FOR EACH ROW\r\n\r\n  BEGIN").Replace(" FOR EACH ROW SET", "\r\n    FOR EACH ROW\r\nSET");
                         break;
                     }
+                case SchemaObjectNames.Indexes:
+                    {
+                        script = DatabaseSqlExecutor.GetCreateScript_MySqlIndex(schemaNode, selection.MySqlRawIndexTableName, selection.MySqlRawIndexName);
+                        break;
+                    }
                 case SchemaObjectNames.Procedures:
                     {
                         SqlTraceHelper.AppendHeader(sbSql, "---Get Procedure Creation Script");

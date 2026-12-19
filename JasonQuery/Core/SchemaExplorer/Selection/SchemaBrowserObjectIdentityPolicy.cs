@@ -31,8 +31,12 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
                     {
                         return Same(left.SchemaDbo, right.SchemaDbo) && Same(left.ObjectId, right.ObjectId);
                     }
-                case DataSourceType.PostgreSql:
                 case DataSourceType.MySql:
+                    {
+                        return !Same(left.SchemaType, SchemaObjectNames.Indexes)
+                               || (Same(left.MySqlRawIndexTableName, right.MySqlRawIndexTableName) && Same(left.MySqlRawIndexName, right.MySqlRawIndexName));
+                    }
+                case DataSourceType.PostgreSql:
                     {
                         return true;
                     }
@@ -71,6 +75,11 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             if (selection.SourceType == DataSourceType.SqlServer && IsTableOrView(selection))
             {
                 return !string.IsNullOrWhiteSpace(selection.SchemaDbo) && !string.IsNullOrWhiteSpace(selection.ObjectId);
+            }
+
+            if (selection.SourceType == DataSourceType.MySql && Same(selection.SchemaType, SchemaObjectNames.Indexes))
+            {
+                return !string.IsNullOrWhiteSpace(selection.MySqlRawIndexTableName) && !string.IsNullOrWhiteSpace(selection.MySqlRawIndexName);
             }
 
             return selection.SourceType == DataSourceType.PostgreSql || selection.SourceType == DataSourceType.MySql || selection.SourceType == DataSourceType.SqlServer;

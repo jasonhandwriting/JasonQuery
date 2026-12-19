@@ -61,6 +61,8 @@ namespace JasonQuery.UI.LeftPanel
                 CreateDate = selection.CreateDate ?? string.Empty,
                 ModifyDate = selection.ModifyDate ?? string.Empty,
                 PackageSpecBody = selection.PackageSpecBody ?? string.Empty,
+                MySqlRawIndexTableName = selection.MySqlRawIndexTableName ?? string.Empty,
+                MySqlRawIndexName = selection.MySqlRawIndexName ?? string.Empty,
                 OracleSelectedOwner = selection.OracleSelectedOwner ?? string.Empty,
                 HasQualifiedOracleSelectedOwner = selection.HasQualifiedOracleSelectedOwner
             };

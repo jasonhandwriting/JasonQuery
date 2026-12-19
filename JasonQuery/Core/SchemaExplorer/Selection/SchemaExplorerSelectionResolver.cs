@@ -171,6 +171,27 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             var schemaType2 = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel);
             var schemaDataTable = rowReader.GetSchemaDataTable();
 
+            //MY-IDX: the display caption can contain " on " in either raw identifier.
+            //Only the current parent scope and a unique raw catalog row can identify an Index.
+            if (request.SourceType == DataSourceType.MySql
+                && (SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType), SchemaObjectNames.Indexes)
+                    || SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Indexes)))
+            {
+                selection.SchemaType = SchemaObjectNames.Indexes;
+                selection.SchemaName = schemaName;
+                selection.Kind = SchemaExplorerSelectionKind.Invalid;
+
+                var indexScope = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel - 1);
+
+                if (groupLevel == SchemaExplorerGroupLevelPolicy.GetMinimumObjectGroupLevel(request.SourceType)
+                    && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Indexes))
+                {
+                    TryQualifyMySqlIndex(schemaDataTable, indexScope, schemaName, selection);
+                }
+
+                return selection;
+            }
+
             //A Procedure caption contains its overload signature. Resolve only the exact parent and catalog row.
             if (request.SourceType == DataSourceType.PostgreSql && (SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType), SchemaObjectNames.Procedures) || SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Procedures)))
             {
@@ -254,6 +275,24 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
 
             FillSelectionFromDataRow(selection, row);
 
+            if (request.SourceType == DataSourceType.MySql && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(selection.SchemaType), SchemaObjectNames.Indexes))
+            {
+                selection.SchemaType = SchemaObjectNames.Indexes;
+                selection.SchemaName = GetSafeString(row, "SchemaName");
+
+                var indexScope = selection.SchemaNode;
+
+                selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                selection.SchemaNode = string.Empty;
+
+                if (!request.IsShowColumnInfo)
+                {
+                    TryQualifyMySqlIndex(rowReader.GetSchemaDataTable(), indexScope, selection.SchemaName, selection);
+                }
+
+                return selection;
+            }
+
             if (request.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(selection.SchemaType), SchemaObjectNames.Procedures))
             {
                 selection.SchemaType = SchemaObjectNames.Procedures;
@@ -303,6 +342,64 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             }
 
             return selection;
+        }
+
+        private static void TryQualifyMySqlIndex(DataTable metadata, string scope, string caption, SchemaExplorerSelectionInfo selection)
+        {
+            if (metadata == null || string.IsNullOrWhiteSpace(scope) || string.IsNullOrWhiteSpace(caption)
+                || scope.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0 || caption.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0)
+            {
+                return;
+            }
+
+            foreach (var column in new[] { "SchemaNode", "SchemaType", "SchemaName", "MySqlMetadataIndexTableName", "MySqlMetadataIndexName" })
+            {
+                if (!metadata.Columns.Contains(column))
+                {
+                    return;
+                }
+            }
+
+            DataRow match = null;
+
+            foreach (DataRow row in metadata.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted
+                    || !string.Equals(Convert.ToString(row["SchemaNode"]), scope, StringComparison.Ordinal)
+                    || !string.Equals(NormalizeBeforeSeparator(Convert.ToString(row["SchemaType"])), SchemaObjectNames.Indexes, StringComparison.Ordinal)
+                    || !string.Equals(Convert.ToString(row["SchemaName"]), caption, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (match != null)
+                {
+                    return;
+                }
+
+                match = row;
+            }
+
+            if (match == null)
+            {
+                return;
+            }
+
+            var table = Convert.ToString(match["MySqlMetadataIndexTableName"]);
+            var index = Convert.ToString(match["MySqlMetadataIndexName"]);
+
+            if (string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.MySql, scope, string.Empty, table))
+                || string.IsNullOrWhiteSpace(index) || string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, index))
+                || !string.Equals(caption, index + " on " + table, StringComparison.Ordinal)
+                || string.Equals(index, "PRIMARY", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            selection.SchemaNode = scope;
+            selection.MySqlRawIndexTableName = table;
+            selection.MySqlRawIndexName = index;
+            selection.Kind = SchemaExplorerSelectionKind.SchemaObject;
         }
 
         private static void TryQualifyPostgreSqlProcedure(DataTable metadata, string scope, string caption, SchemaExplorerSelectionInfo selection)

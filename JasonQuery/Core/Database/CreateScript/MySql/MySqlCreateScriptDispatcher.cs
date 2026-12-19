@@ -2,7 +2,6 @@
 using JasonQuery.Core.Database.Metadata;
 using System;
 using System.Data;
-using System.Text;
 
 namespace JasonQuery.Core.Database.CreateScript.MySql
 {
@@ -45,7 +44,8 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
                     }
             }
 
-            if (!string.IsNullOrWhiteSpace(script))
+            //Exact Index DDL is already formatted from raw catalog identifiers; do not tokenize or normalize quoted names again.
+            if (!request.HasExactIndexIdentity && !string.IsNullOrWhiteSpace(script))
             {
                 script = MySqlCreateScriptFormatterDispatcher.Format
                 (

@@ -1,6 +1,7 @@
 ﻿using JasonLibrary.Core;
 using JasonQuery.Core.Data.DataRows;
 using JasonQuery.Core.Database.Metadata.MySql.Function;
+using JasonQuery.Core.Database.SqlBuilder.MySql.Metadata.QueryEditor;
 using JasonQuery.Core.Database.Metadata.MySql.Procedure;
 using JasonQuery.Core.Database.Metadata.MySql.Table;
 using JasonQuery.Core.Database.Metadata.MySql.Trigger;
@@ -76,6 +77,11 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             snapshot.FunctionInfo = LoadMySqlFunctionMetadata(context, databaseName);
             snapshot.TriggerInfo = LoadMySqlTriggerMetadata(context, databaseName);
             snapshot.ProcedureInfo = LoadMySqlProcedureMetadata(context, databaseName);
+
+            using (TraceLogger.Time("SQL: Get Index Information"))
+            {
+                snapshot.IndexInfo = ExecuteMetadataQuery(context, MySqlQueryEditorSqlBuilder.BuildIndexInfo(GetSelectedDatabaseName(context)));
+            }
 
             snapshot.TableInfo = tableResult.TableInfo;
             snapshot.TableColumnInfo = tableResult.TableColumnInfo;
@@ -249,6 +255,8 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
                 MySqlProcedureSchemaOrganizer.Organize(procedureBuildContext);
                 #endregion
 
+                AddIndexRows(context, snapshot.IndexInfo, dtNewSchema, dbName);
+
                 if (onCollected != null)
                 {
                     onCollected(distinctNamesFunction, distinctNamesTable, distinctNamesTrigger, distinctNamesView);
@@ -260,6 +268,53 @@ namespace JasonQuery.Core.Database.Metadata.MySql.QueryEditor
             }
 
             return dtNewSchema;
+        }
+
+        private static void AddIndexRows(MySqlMetadataContext context, DataTable indexes, DataTable target, string databaseName)
+        {
+            //The catalog contains one row per key part. Keep one object per exact table/index identity.
+            var names = new HashSet<(string TableName, string IndexName)>();
+            var ordered = new List<(string TableName, string IndexName)>();
+
+            foreach (DataRow row in indexes.Rows)
+            {
+                var scope = Convert.ToString(row["DbName"]);
+                var table = Convert.ToString(row["TableName"]);
+                var index = Convert.ToString(row["IndexName"]);
+
+                if (!string.Equals(scope, databaseName, StringComparison.Ordinal)
+                    || !string.Equals(Convert.ToString(row["IndexType"]), "BTREE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(index, "PRIMARY", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(table) || string.IsNullOrEmpty(index))
+                {
+                    throw new InvalidOperationException("MySQL Index metadata has an empty identity.");
+                }
+
+                if (names.Add((table, index)))
+                {
+                    ordered.Add((table, index));
+                }
+            }
+
+            var schemaType = SchemaTypeTextBuilder.Build(SchemaObjectNames.Indexes, ordered.Count);
+
+            foreach (var identity in ordered)
+            {
+                var row = target.NewRow();
+
+                row["SchemaObject"] = context.ConnectionName;
+                row["SchemaNode"] = databaseName;
+                row["SchemaType"] = schemaType;
+                row["SchemaName"] = identity.IndexName + " on " + identity.TableName;
+                row["MySqlMetadataIndexTableName"] = identity.TableName;
+                row["MySqlMetadataIndexName"] = identity.IndexName;
+
+                target.Rows.Add(row);
+            }
         }
 
         private static HashSet<string> CollectCandidateNames(IEnumerable<DataRow> rows, string nameColumn, bool enabled)

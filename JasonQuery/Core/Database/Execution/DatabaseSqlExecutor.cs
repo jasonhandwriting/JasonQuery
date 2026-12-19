@@ -447,6 +447,11 @@ namespace JasonQuery.Core.Database.Execution
 
         public static string GetCreateScript_MySql(string schemaType, string schemaNode, string schemaName)
         {
+            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Indexes))
+            {
+                throw new InvalidOperationException("MYIDX_EXACT_INDEX_IDENTITY_REQUIRED");
+            }
+
             var mySqlReader = MyGlobal.MySqlReader ?? throw new InvalidOperationException("MySqlReader has not been initialized.");
 
             mySqlReader.EnsureConnectionOpen();
@@ -459,6 +464,33 @@ namespace JasonQuery.Core.Database.Execution
                 ExecuteMetadataQuery
             );
         }
+
+        public static string GetCreateScript_MySqlIndex(string database, string table, string index)
+        {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                throw new InvalidOperationException(TransactionRecoveryState.BlockedMessage);
+            }
+
+            if (GetEffectiveDataSourceType() != DataSourceType.MySql || !string.Equals(DatabaseName, database, StringComparison.Ordinal)
+                || string.IsNullOrWhiteSpace(database) || string.IsNullOrWhiteSpace(table) || string.IsNullOrWhiteSpace(index))
+            {
+                throw new InvalidOperationException("MYIDX_DATABASE_OR_INDEX_IDENTITY_UNVERIFIED");
+            }
+
+            var reader = MyGlobal.MySqlReader ?? throw new InvalidOperationException("MySqlReader has not been initialized.");
+
+            if (!reader.TryReadVerifiedIndexMetadataOnConnection(database, table, index, out var request, out var metadata, out var errorMessage))
+            {
+                throw new InvalidOperationException(errorMessage);
+            }
+
+            using (metadata)
+            {
+                return MySqlCreateScriptDispatcher.Build(request, sql => metadata);
+            }
+        }
+
 
         public static string GetDataTypeFormat_PostgreSql(DataRow row, out string dataType)
         {
@@ -1759,6 +1791,8 @@ namespace JasonQuery.Core.Database.Execution
                 case DataSourceType.MySql:
                     {
                         dtNewSchema.Columns.Add("MySqlMetadataObjectName");
+                        dtNewSchema.Columns.Add("MySqlMetadataIndexTableName");
+                        dtNewSchema.Columns.Add("MySqlMetadataIndexName");
                         dtNewSchema.Columns.Add("CreateDate");
                         dtNewSchema.Columns.Add("ModifyDate");
 
@@ -2503,7 +2537,7 @@ namespace JasonQuery.Core.Database.Execution
             }
         }
 
-        //MySQL: prepare all seven schema metadata queries plus both AutoComplete lookups before publishing any shared DataTable or keyword state.
+        //MySQL: prepare all eight schema metadata queries plus both AutoComplete lookups before publishing any shared DataTable or keyword state.
         private static void RunMySqlMetadataAtomicLoad(Func<string, DataTable> executeQuery, bool isFromSchemaBrowser)
         {
             DataTable candidateSchema = null;
@@ -2564,7 +2598,7 @@ namespace JasonQuery.Core.Database.Execution
 
                 candidateSchema = context.ResultSchemaTable ?? candidateSchema;
 
-                //Query 8: database names. The candidate tables are not globally visible yet.
+                //Query 9: database names. The candidate tables are not globally visible yet.
                 var databaseSql = MySqlQueryEditorSqlBuilder.BuildDatabaseInfoForAutoComplete();
 
                 using (var databaseInfo = RequireThreeProviderMetadataTable(executeQuery(databaseSql)))
@@ -2577,7 +2611,7 @@ namespace JasonQuery.Core.Database.Execution
                     );
                 }
 
-                //Query 9: current database table and view names.
+                //Query 10: current database table and view names.
                 var tableViewSql = MySqlQueryEditorSqlBuilder.BuildTableAndViewInfoForAutoComplete(DatabaseName);
 
                 using (var tableViewInfo = RequireThreeProviderMetadataTable(executeQuery(tableViewSql)))

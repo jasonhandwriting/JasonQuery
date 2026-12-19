@@ -1,6 +1,7 @@
 ﻿using Devart.Data.MySql;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.CreateScript.MySql;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Database.Transactions.LockingQueries;
@@ -50,6 +51,173 @@ namespace JasonQuery.Database.Providers.Readers
             }
         }
 
+
+        internal static bool CanOpenIndexMetadataConnection(bool recoveryRequired, bool pending, bool hasConnection, bool hasTransaction, Guid connectionId)
+        {
+            return !recoveryRequired && !pending && !hasConnection && !hasTransaction && connectionId == Guid.Empty;
+        }
+
+        //MY-IDX: read exact catalog identity on the verified session.
+        //A normally disconnected clean Reader may open a session; a pending transaction must retain its original session.
+        internal bool TryReadVerifiedIndexMetadataOnConnection(string database, string table, string index, out MySqlCreateScriptRequest request, out DataTable metadata, out string errorMessage)
+        {
+            request = null;
+            metadata = null;
+            errorMessage = "MYIDX_CONNECTION_UNVERIFIED";
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
+
+            if (CanOpenIndexMetadataConnection(TransactionRecoveryState.Current.IsRequired, AppConfigHelper.IsNotCommitYet, _conn != null, _transaction != null, _f7DdlConnectionId))
+            {
+                if (!TryEnsureConnectionOpen(out var openError))
+                {
+                    errorMessage = "MYIDX_CONNECTION_OPEN_FAILED: " + openError;
+                    return false;
+                }
+
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    errorMessage = TransactionRecoveryState.BlockedMessage;
+                    return false;
+                }
+
+                if (AppConfigHelper.IsNotCommitYet)
+                {
+                    return false;
+                }
+            }
+
+            var connection = _conn;
+            var transaction = _transaction;
+            var pending = AppConfigHelper.IsNotCommitYet;
+            var token = transaction == null ? _f7DdlConnectionId : CurrentOpenConnectionId;
+
+            bool IsSameConnection()
+            {
+                return connection != null && connection.State == ConnectionState.Open
+                       && token != Guid.Empty && ReferenceEquals(_conn, connection)
+                       && ReferenceEquals(_transaction, transaction)
+                       && (transaction == null ? !pending && _f7DdlConnectionId == token : CurrentOpenConnectionId == token && ReferenceEquals(transaction.Connection, connection))
+                       && AppConfigHelper.IsNotCommitYet == pending
+                       && !TransactionRecoveryState.Current.IsRequired;
+            }
+
+            bool TryReadSession(out long id, out string name, out string version)
+            {
+                id = 0;
+                name = string.Empty;
+                version = string.Empty;
+
+                if (!IsSameConnection())
+                {
+                    return false;
+                }
+
+                using (var command = new MySqlCommand())
+                {
+                    command.Connection = connection;
+                    command.Transaction = transaction;
+                    command.CommandType = CommandType.Text;
+                    command.CommandText = "SELECT CONNECTION_ID(), DATABASE(), VERSION()";
+                    command.CommandTimeout = QueryTimeout;
+
+                    using (var rows = command.ExecuteReader())
+                    {
+                        if (!rows.Read() || rows.IsDBNull(0) || rows.IsDBNull(1) || rows.IsDBNull(2))
+                        {
+                            return false;
+                        }
+
+                        id = Convert.ToInt64(rows.GetValue(0));
+                        name = Convert.ToString(rows.GetValue(1));
+                        version = Convert.ToString(rows.GetValue(2));
+                    }
+                }
+
+                return id > 0 && !string.IsNullOrWhiteSpace(version) && IsSameConnection();
+            }
+
+            DataTable candidate = null;
+
+            try
+            {
+                if (!IsSameConnection())
+                {
+                    return false;
+                }
+
+                if (!TryReadSession(out var initialId, out var initialDatabase, out var version)
+                    || !string.Equals(initialDatabase, database, StringComparison.Ordinal))
+                {
+                    errorMessage = "MYIDX_DATABASE_UNVERIFIED";
+                    return false;
+                }
+
+                var exactRequest = MySqlCreateScriptRequest.CreateIndex(database, table, index, version);
+
+                if (!exactRequest.SupportsExactIndexPreview)
+                {
+                    errorMessage = "MYIDX_UNSUPPORTED_SERVER_OR_IDENTITY";
+                    return false;
+                }
+
+                if (!IsSameConnection())
+                {
+                    return false;
+                }
+
+                candidate = new DataTable();
+
+                using (TraceLogger.Time("SQL: Get Index Definition"))
+                using (var command = new MySqlCommand())
+                {
+                    command.Connection = connection;
+                    command.Transaction = transaction;
+                    command.CommandType = CommandType.Text;
+                    command.CommandText = MySqlCreateScriptSqlBuilder.BuildIndexMetadataSql(exactRequest);
+                    command.CommandTimeout = QueryTimeout;
+
+                    using (var rows = command.ExecuteReader())
+                    {
+                        candidate.Load(rows);
+                    }
+                }
+
+                if (!TryReadSession(out var finalId, out var finalDatabase, out var finalVersion)
+                    || initialId != finalId
+                    || !string.Equals(initialDatabase, finalDatabase, StringComparison.Ordinal)
+                    || !string.Equals(version, finalVersion, StringComparison.Ordinal))
+                {
+                    if (pending && finalId > 0 && finalId != initialId)
+                    {
+                        TransactionRecoveryState.Current.Observe(DatabaseTransactionExecutionOutcome.TransactionUnavailable);
+                    }
+
+                    errorMessage = "MYIDX_SESSION_CHANGED";
+                    return false;
+                }
+
+                request = exactRequest;
+                metadata = candidate;
+                candidate = null;
+                errorMessage = string.Empty;
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "MYIDX_METADATA_READ_FAILED: " + ex.Message;
+                return false;
+            }
+            finally
+            {
+                candidate?.Dispose();
+            }
+        }
 
         //Read VERSION() on the already-verified physical MySQL transaction.
         //Never reconnect or infer server capabilities from the Devart client version.

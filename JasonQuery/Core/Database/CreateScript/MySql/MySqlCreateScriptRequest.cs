@@ -1,5 +1,8 @@
-﻿using JasonQuery.Core.Database.Metadata;
+﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
+using JasonQuery.Core.Database.Metadata;
 using System;
+using System.Text.RegularExpressions;
 
 namespace JasonQuery.Core.Database.CreateScript.MySql
 {
@@ -14,6 +17,47 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
         public string IndexName { get; private set; }
 
         public string BaseTableName { get; private set; }
+
+        public bool HasExactIndexIdentity { get; private set; }
+
+        public bool HasIndexVisibility { get; private set; }
+
+        public bool HasIndexExpression { get; private set; }
+
+        public bool SupportsExactIndexPreview { get; private set; }
+
+        //For the Shared F7 path, never derive identity from the display caption.
+        public static MySqlCreateScriptRequest CreateIndex(string database, string table, string index, string verifiedServerVersion)
+        {
+            var request = new MySqlCreateScriptRequest
+            {
+                SchemaType = SchemaObjectNames.Indexes,
+                SchemaNode = database ?? string.Empty,
+                SchemaName = (index ?? string.Empty) + " on " + (table ?? string.Empty),
+                IndexName = index ?? string.Empty,
+                BaseTableName = table ?? string.Empty,
+                HasExactIndexIdentity = true
+            };
+
+            var match = Regex.Match(verifiedServerVersion ?? string.Empty, @"^\d+\.\d+\.\d+", RegexOptions.CultureInvariant);
+
+            if (!match.Success || (verifiedServerVersion ?? string.Empty).IndexOf("MariaDB", StringComparison.OrdinalIgnoreCase) >= 0
+                || !Version.TryParse(match.Value, out var version))
+            {
+                return request;
+            }
+
+            request.HasIndexVisibility = version.Major == 8;
+            request.HasIndexExpression = version.Major == 8 && (version.Minor > 0 || version.Build >= 13);
+
+            request.SupportsExactIndexPreview = (version.Major == 5 && (version.Minor == 6 || version.Minor == 7) || version.Major == 8)
+                                                && !string.IsNullOrWhiteSpace(index)
+                                                && !string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, index))
+                                                && !string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.MySql, database, string.Empty, table))
+                                                && !string.Equals(index, "PRIMARY", StringComparison.OrdinalIgnoreCase);
+
+            return request;
+        }
 
         public bool IsIndexRequest
         {
