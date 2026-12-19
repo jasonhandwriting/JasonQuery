@@ -18,7 +18,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
 {
     //S1B2: require an actual production-wired metadata atomic core, not a test-only shim.
     //PostgreSQL = 1 names + 5 schema queries (<11) or + 6 schema queries (>=11, including Procedures).
-    //SQL Server = 9 schema + 2 lookup; MySQL = 7 schema + 2 lookup.
+    //SQL Server = 9 schema + 2 lookup; MySQL = 8 schema + 2 lookup (including Indexes).
     [TestClass]
     [DoNotParallelize]
     [TestCategory("L2S1B2")]
@@ -334,7 +334,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
         [TestMethod]
         public void S1B209_MySql_LookupNullPreservesOldBatch()
         {
-            AssertLateFailure(DataSourceType.MySql, 9, false);
+            AssertLateFailure(DataSourceType.MySql, 10, false);
         }
 
         [TestMethod]
@@ -352,7 +352,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
         [TestMethod]
         public void S1B212_MySql_LookupTimeoutPreservesOldBatch()
         {
-            AssertLateFailure(DataSourceType.MySql, 9, true);
+            AssertLateFailure(DataSourceType.MySql, 10, true);
         }
 
         [TestMethod]
@@ -576,6 +576,159 @@ namespace JasonQuery.Tests.Core.Database.Metadata
             AssertLateFailure(DataSourceType.PostgreSql, 7, timeout, ">=11");
         }
 
+
+        //MY-IDX-B: a single scoped Index catalog batch, published with every existing candidate.
+        [TestMethod]
+        [TestCategory("MYIDX")]
+        public void MYIDX01_MySqlIndexesPublishOnceWithExactRawTableIdentity()
+        {
+            WithOldBatch(DataSourceType.MySql, old =>
+            {
+                const string database = "S1B2_TestDatabase";
+                const string rawTable = "MySqlMetadataIndexTableName";
+                const string rawIndex = "MySqlMetadataIndexName";
+
+                var calls = 0;
+                var indexQueries = 0;
+
+                using (var indexes = new DataTable())
+                {
+                    foreach (var column in new[] { "DbName", "TableName", "IndexName", "IndexType" })
+                    {
+                        indexes.Columns.Add(column);
+                    }
+
+                    indexes.Rows.Add(database, "customers", "ix_customer", "BTREE");
+                    indexes.Rows.Add(database, "customers", "ix_customer", "BTREE"); //Composite catalog rows: one object.
+                    indexes.Rows.Add(database, "orders", "ix_customer", "BTREE");
+                    indexes.Rows.Add(database, "Order Items", "ix on date", "BTREE");
+                    indexes.Rows.Add(database, "customers", "PRIMARY", "BTREE");
+                    indexes.Rows.Add(database, "customers", "ix_fulltext", "FULLTEXT");
+                    indexes.Rows.Add("other_db", "customers", "ix_other", "BTREE");
+
+                    RunAtomic(DataSourceType.MySql, sql =>
+                    {
+                        AssertOldBatch(old);
+
+                        calls++;
+
+                        if (!IsMySqlIndexCatalogQuery(sql))
+                        {
+                            return new DataTable();
+                        }
+
+                        indexQueries++;
+
+                        Assert.IsTrue(sql.IndexOf("Table_Schema", StringComparison.OrdinalIgnoreCase) >= 0);
+                        Assert.IsTrue(sql.IndexOf("Table_Name", StringComparison.OrdinalIgnoreCase) >= 0);
+                        Assert.IsTrue(sql.IndexOf("Index_Name", StringComparison.OrdinalIgnoreCase) >= 0);
+                        Assert.IsTrue(sql.IndexOf("WHERE", StringComparison.OrdinalIgnoreCase) >= 0, "Limit the catalog query to the selected database.");
+
+                        return indexes.Copy();
+                    });
+
+                    Assert.AreEqual(10, calls, "No per-table Index query.");
+                    Assert.AreEqual(1, indexQueries);
+                    Assert.AreNotSame(old.Schema, DatabaseSqlExecutor.dtSchema);
+                    Assert.AreNotSame(old.Names, DatabaseSqlExecutor.dtTableAndViews);
+                    Assert.AreNotSame(old.DatabaseNames, DatabaseSqlExecutor.dtDatabaseName);
+                    Assert.AreNotSame(old.AutoComplete, MyGlobal.dtAutoCompleteForAll);
+                    Assert.AreEqual(3, DatabaseSqlExecutor.dtSchema.Rows.Count, "Only named secondary B-tree Indexes in the selected database.");
+                    Assert.AreEqual(0, DatabaseSqlExecutor.dtTableAndViews.Rows.Count);
+
+                    foreach (DataRow keyword in MyGlobal.dtAutoCompleteForAll.Rows)
+                    {
+                        var name = Convert.ToString(keyword["ObjectName"]);
+
+                        Assert.IsFalse(string.Equals(name, "ix_customer", StringComparison.OrdinalIgnoreCase)
+                                       || string.Equals(name, "ix on date", StringComparison.OrdinalIgnoreCase),
+                                       "Index names must not enter AutoComplete; unrelated built-in keywords are permitted.");
+                    }
+
+                    Assert.IsTrue(SharedSchemaMetadataSnapshotPolicy.TryCapture(DatabaseSqlExecutor.dtSchema, DataSourceType.MySql, true, 1, out var snapshot));
+
+                    using (snapshot.Table)
+                    {
+                        CollectionAssert.Contains(snapshot.HiddenColumns, rawTable);
+                        CollectionAssert.Contains(snapshot.HiddenColumns, rawIndex);
+
+                        foreach (var expected in new[] { (Table: "customers", Index: "ix_customer"), (Table: "orders", Index: "ix_customer"), (Table: "Order Items", Index: "ix on date") })
+                        {
+                            var matches = 0;
+
+                            foreach (DataRow row in snapshot.Table.Rows)
+                            {
+                                if (!string.Equals(Convert.ToString(row[rawTable]), expected.Table, StringComparison.Ordinal)
+                                    || !string.Equals(Convert.ToString(row[rawIndex]), expected.Index, StringComparison.Ordinal))
+                                {
+                                    continue;
+                                }
+
+                                matches++;
+
+                                Assert.AreEqual(database, Convert.ToString(row["SchemaNode"]));
+                                Assert.AreEqual("S1B2_TestConnection", Convert.ToString(row["SchemaObject"]));
+                                Assert.AreEqual("Indexes" + MyGlobal.Separator + "(3)", Convert.ToString(row["SchemaType"]));
+                                Assert.AreEqual(expected.Index + " on " + expected.Table, Convert.ToString(row["SchemaName"]));
+                            }
+
+                            Assert.AreEqual(1, matches, "Exact table and index, never just the Index name.");
+                        }
+                    }
+                }
+            });
+        }
+
+        [TestMethod]
+        [TestCategory("MYIDX")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void MYIDX02_IndexCatalogFailurePreservesTheEntirePreviouslyPublishedBatch(bool timeout)
+        {
+            WithOldBatch(DataSourceType.MySql, old =>
+            {
+                var indexQueries = 0;
+                Exception error = null;
+
+                try
+                {
+                    RunAtomic(DataSourceType.MySql, sql =>
+                    {
+                        AssertOldBatch(old);
+
+                        if (!IsMySqlIndexCatalogQuery(sql))
+                        {
+                            return new DataTable();
+                        }
+
+                        indexQueries++;
+
+                        if (timeout)
+                        {
+                            throw new TimeoutException("Injected MY-IDX catalog timeout");
+                        }
+
+                        return null;
+                    });
+                }
+                catch (Exception ex)
+                {
+                    error = ex;
+                }
+
+                Assert.AreEqual(1, indexQueries, "The injected failure must be reached through the production atomic loader.");
+                Assert.IsNotNull(error);
+                Assert.IsInstanceOfType(error, timeout ? typeof(TimeoutException) : typeof(InvalidOperationException));
+
+                AssertOldBatch(old);
+            });
+        }
+
+        private static bool IsMySqlIndexCatalogQuery(string sql)
+        {
+            return Regex.IsMatch(sql ?? string.Empty, @"\bFROM\s+Information_Schema\.Statistics\b", RegexOptions.IgnoreCase);
+        }
+
         [TestMethod]
         public void S1B214_SqlServer_ValidEmptyBatchPublishes()
         {
@@ -585,7 +738,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
         [TestMethod]
         public void S1B215_MySql_ValidEmptyBatchPublishes()
         {
-            AssertEmptySuccess(DataSourceType.MySql, 9, true);
+            AssertEmptySuccess(DataSourceType.MySql, 10, true);
         }
     }
 }

@@ -54,6 +54,10 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
         public string CopyPasteRawName { get; set; } = string.Empty;
         public string CopyPasteScope { get; set; } = string.Empty;
 
+        //MY-IDX: raw catalog identity; the caption is only presentation.
+        public string MySqlRawIndexTableName { get; set; } = string.Empty;
+        public string MySqlRawIndexName { get; set; } = string.Empty;
+
         public string SchemaNode { get; set; } = string.Empty;
 
         public string SchemaType { get; set; } = string.Empty;

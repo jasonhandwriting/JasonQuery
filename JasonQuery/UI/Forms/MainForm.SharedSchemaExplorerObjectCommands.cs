@@ -94,6 +94,8 @@ namespace JasonQuery.UI.Forms
                         || !string.Equals(current.SchemaNode, selection.SchemaNode, StringComparison.Ordinal)
                         || !string.Equals(current.SchemaDbo, selection.SchemaDbo, StringComparison.Ordinal)
                         || !string.Equals(current.ObjectId, selection.ObjectId, StringComparison.Ordinal)
+                        || !string.Equals(current.MySqlRawIndexTableName, selection.MySqlRawIndexTableName, StringComparison.Ordinal)
+                        || !string.Equals(current.MySqlRawIndexName, selection.MySqlRawIndexName, StringComparison.Ordinal)
                         || !string.Equals(current.OracleSelectedOwner, selection.OracleSelectedOwner, StringComparison.Ordinal)
                         || current.HasQualifiedOracleSelectedOwner != selection.HasQualifiedOracleSelectedOwner
                         || !string.Equals(current.PackageSpecBody, selection.PackageSpecBody, StringComparison.Ordinal)
@@ -753,7 +755,9 @@ namespace JasonQuery.UI.Forms
 
         private static void ShowSharedSchemaDdl(SchemaExplorerSelectionInfo selection)
         {
-            if (selection.SourceType != DataSourceType.SqlServer)
+            var isMySqlIndex = selection.SourceType == DataSourceType.MySql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes);
+
+            if (selection.SourceType != DataSourceType.SqlServer && !isMySqlIndex)
             {
                 UIHelper.ShowDDL(selection.SchemaType, selection.SchemaName, selection.SchemaNode, selection.SchemaDbo, selection.PackageSpecBody);
                 return;
@@ -766,7 +770,10 @@ namespace JasonQuery.UI.Forms
                 form.Title = LocalizationHelper.GetLanguageString("DDL Statement Viewer", "Global", "Global", "msg", "DDLViewer", "Text");
                 form.SchemaType = selection.SchemaType;
                 form.SchemaName = selection.SchemaName;
-                form.CellText = DatabaseSqlExecutor.GetCreateScript_SqlServer(selection.SchemaType, selection.SchemaNode, selection.SchemaDbo, selection.SchemaName, selection.ObjectId);
+
+                form.CellText = isMySqlIndex
+                                ? DatabaseSqlExecutor.GetCreateScript_MySqlIndex(selection.SchemaNode, selection.MySqlRawIndexTableName, selection.MySqlRawIndexName)
+                                : DatabaseSqlExecutor.GetCreateScript_SqlServer(selection.SchemaType, selection.SchemaNode, selection.SchemaDbo, selection.SchemaName, selection.ObjectId);
 
                 var size = UIHelper.GetFormWidthHeightSettings(MyGlobal.DomainUser, "SQLStatementViewerFormWidth", "SQLStatementViewerFormHeight", form.ClientSize.Width, form.ClientSize.Height);
 

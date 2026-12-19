@@ -1,9 +1,11 @@
-﻿using System;
-using System.Data;
-using System.Linq;
-using System.Text;
+﻿using JasonQuery.Core.Data.DataRows;
+using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
+using System;
 using System.Collections.Generic;
-using JasonQuery.Core.Data.DataRows;
+using System.Data;
+using System.Globalization;
+using System.Text;
 
 namespace JasonQuery.Core.Database.CreateScript.MySql
 {
@@ -21,6 +23,11 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
             if (request == null)
             {
                 return string.Empty;
+            }
+
+            if (request.HasExactIndexIdentity)
+            {
+                return BuildExactIndex(request, executeQuery);
             }
 
             if (string.IsNullOrWhiteSpace(request.IndexName))
@@ -119,6 +126,108 @@ namespace JasonQuery.Core.Database.CreateScript.MySql
             sb.Append(");");
 
             return sb.ToString().TrimEnd('\r', '\n');
+        }
+
+        private static string BuildExactIndex(MySqlCreateScriptRequest request, Func<string, DataTable> executeQuery)
+        {
+            const string unavailable = "-- Index definition is unavailable or is outside the supported ordinary B-tree subset. See the table DDL for the complete definition.";
+
+            if (!request.SupportsExactIndexPreview || executeQuery == null)
+            {
+                return unavailable;
+            }
+
+            var rows = executeQuery(MySqlCreateScriptSqlBuilder.BuildIndexMetadataSql(request));
+
+            if (rows == null || rows.Rows.Count == 0)
+            {
+                return unavailable;
+            }
+
+            foreach (var field in new[] { "TABLE_SCHEMA", "TABLE_NAME", "INDEX_NAME", "NON_UNIQUE", "INDEX_TYPE", "SEQ_IN_INDEX", "COLUMN_NAME", "COLLATION", "SUB_PART", "INDEX_COMMENT" })
+            {
+                if (!rows.Columns.Contains(field))
+                {
+                    return unavailable;
+                }
+            }
+
+            if ((request.HasIndexVisibility && !rows.Columns.Contains("IS_VISIBLE"))
+                || (request.HasIndexExpression && !rows.Columns.Contains("EXPRESSION")))
+            {
+                return unavailable;
+            }
+
+            var nonUnique = Convert.ToString(rows.Rows[0]["NON_UNIQUE"], CultureInfo.InvariantCulture);
+
+            if (nonUnique != "0" && nonUnique != "1")
+            {
+                return unavailable;
+            }
+
+            var definitions = new List<string>();
+            var sequence = 0;
+
+            foreach (DataRow row in rows.Rows)
+            {
+                sequence++;
+
+                if (!string.Equals(Convert.ToString(row["TABLE_SCHEMA"]), request.SchemaNode, StringComparison.Ordinal)
+                    || !string.Equals(Convert.ToString(row["TABLE_NAME"]), request.BaseTableName, StringComparison.Ordinal)
+                    || !string.Equals(Convert.ToString(row["INDEX_NAME"]), request.IndexName, StringComparison.Ordinal)
+                    || !string.Equals(Convert.ToString(row["INDEX_TYPE"]), "BTREE", StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(Convert.ToString(row["NON_UNIQUE"], CultureInfo.InvariantCulture), nonUnique, StringComparison.Ordinal)
+                    || !int.TryParse(Convert.ToString(row["SEQ_IN_INDEX"], CultureInfo.InvariantCulture), NumberStyles.None, CultureInfo.InvariantCulture, out var ordinal)
+                    || ordinal != sequence
+                    || (request.HasIndexVisibility && !string.Equals(Convert.ToString(row["IS_VISIBLE"]), "YES", StringComparison.OrdinalIgnoreCase))
+                    || (rows.Columns.Contains("EXPRESSION") && !row.IsNull("EXPRESSION") && !string.IsNullOrEmpty(Convert.ToString(row["EXPRESSION"])))
+                    || !string.IsNullOrEmpty(Convert.ToString(row["INDEX_COMMENT"])))
+                {
+                    return unavailable;
+                }
+
+                var column = Convert.ToString(row["COLUMN_NAME"]);
+                var quoted = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, column);
+                var direction = Convert.ToString(row["COLLATION"]);
+
+                if (string.IsNullOrWhiteSpace(column) || string.IsNullOrEmpty(quoted)
+                    || (direction != "A" && (direction != "D" || !request.HasIndexVisibility)))
+                {
+                    return unavailable;
+                }
+
+                if (!row.IsNull("SUB_PART"))
+                {
+                    if (!int.TryParse(Convert.ToString(row["SUB_PART"], CultureInfo.InvariantCulture), NumberStyles.None, CultureInfo.InvariantCulture, out var prefix) || prefix <= 0)
+                    {
+                        return unavailable;
+                    }
+
+                    quoted += $"({prefix.ToString(CultureInfo.InvariantCulture)})";
+                }
+
+                definitions.Add(direction == "D" ? quoted + " DESC" : quoted);
+            }
+
+            var sb = new StringBuilder();
+            var keyword = nonUnique == "0" ? "UNIQUE INDEX" : "INDEX";
+            var index = DdlIdentifierQuotingPolicy.QuoteRawIdentifier(DataSourceType.MySql, request.IndexName);
+            var table = DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.MySql, request.SchemaNode, string.Empty, request.BaseTableName);
+
+            sb.AppendLine("-- Ordinary Index definition from INFORMATION_SCHEMA.STATISTICS; see the table DDL for server-specific options.");
+            sb.AppendLine($"CREATE {keyword} {index}");
+            sb.AppendLine("USING BTREE");
+            sb.AppendLine($"ON {table}");
+            sb.AppendLine("(");
+
+            for (var i = 0; i < definitions.Count; i++)
+            {
+                sb.AppendLine($"    {definitions[i]}{(i == definitions.Count - 1 ? string.Empty : ",")}");
+            }
+
+            sb.Append(");");
+
+            return sb.ToString();
         }
 
         private static string BuildCreateIndexKeyword(string nonUnique, string indexType)

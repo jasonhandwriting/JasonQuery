@@ -124,6 +124,18 @@ namespace JasonQuery.UI.LeftPanel
             if (sourceType == DataSourceType.MySql)
             {
                 hidden = new[] { "CreateDate", "ModifyDate" };
+
+                var mySqlHidden = new List<string>(hidden);
+
+                foreach (var name in new[] { "MySqlMetadataIndexTableName", "MySqlMetadataIndexName" })
+                {
+                    if (owned.Columns.Contains(name))
+                    {
+                        mySqlHidden.Add(name);
+                    }
+                }
+
+                hidden = mySqlHidden.ToArray();
             }
 
             if (sourceType != DataSourceType.Oracle && owned.Columns.Contains("NonOracleMetadataColumnName"))
