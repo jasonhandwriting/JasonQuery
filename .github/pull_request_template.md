@@ -52,6 +52,20 @@ JasonQuery PR guide
 
 **Not run / N/A (with reason):**
 
+## Performance Evidence (if applicable)
+
+<!--
+For changes intended to improve performance or UI responsiveness,
+provide comparable before/after measurements and describe the
+test environment, workload, and measurement method.
+
+Include absolute values and relative improvements where meaningful.
+For visual rendering issues, provide recordings or frame-based
+evidence when timing alone is insufficient.
+
+Mark as N/A when performance measurement is not relevant.
+-->
+
 ## Repository Safety & Scope Check
 
 - [ ] No credentials, private/licensed dependencies, confidential data, or unintended database/release artifacts committed
