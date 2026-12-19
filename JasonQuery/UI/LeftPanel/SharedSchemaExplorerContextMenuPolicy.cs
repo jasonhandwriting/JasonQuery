@@ -144,7 +144,9 @@ namespace JasonQuery.UI.LeftPanel
             }
 
             //Quote SQL-ready names, not the menu heading or a decorated column caption.
-            if (selection.SourceType == DataSourceType.PostgreSql && (isColumn || isTableOrView))
+            var isPostgreSqlIndex = selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes);
+
+            if (selection.SourceType == DataSourceType.PostgreSql && (isColumn || isTableOrView || isPostgreSqlIndex))
             {
                 if (isColumn && (selection.Kind != SchemaExplorerSelectionKind.ColumnInfo || !selection.IsColumnInfoRow
                     || selection.IsGroupRow || !isTableOrView || !selection.HasQualifiedNonOracleColumnIdentity))

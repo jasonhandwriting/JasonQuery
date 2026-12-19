@@ -1,6 +1,7 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataTables;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.DdlPreview;
 using JasonQuery.Core.Database.Metadata;
 using System;
 using System.Data;
@@ -170,6 +171,29 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             var schemaType2 = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel);
             var schemaDataTable = rowReader.GetSchemaDataTable();
 
+            //PostgreSQL Index groups use the exact parent type, scope and raw catalog name.
+            //Never let the generic first-row lookup or caption normalization pick another Index.
+            if (request.SourceType == DataSourceType.PostgreSql
+                && (SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType), SchemaObjectNames.Indexes)
+                    || SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Indexes)))
+            {
+                selection.SchemaType = SchemaObjectNames.Indexes;
+                selection.SchemaName = schemaName;
+                selection.Kind = SchemaExplorerSelectionKind.Invalid;
+
+                var indexScope = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel - 1);
+
+                if (groupLevel == SchemaExplorerGroupLevelPolicy.GetMinimumObjectGroupLevel(request.SourceType)
+                    && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Indexes)
+                    && HasExactPostgreSqlIndex(schemaDataTable, indexScope, schemaName))
+                {
+                    selection.SchemaNode = indexScope;
+                    selection.Kind = SchemaExplorerSelectionKind.SchemaObject;
+                }
+
+                return selection;
+            }
+
             schemaType = ResolveSchemaType(schemaDataTable, schemaType, schemaType2, schemaName);
 
             selection.Kind = SchemaExplorerSelectionKind.SchemaObject;
@@ -212,6 +236,22 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             }
 
             FillSelectionFromDataRow(selection, row);
+
+            if (request.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(selection.SchemaType), SchemaObjectNames.Indexes))
+            {
+                selection.SchemaType = SchemaObjectNames.Indexes;
+                selection.SchemaName = GetSafeString(row, "SchemaName");
+
+                //Indexes have no column rows. Only an ungrouped object row can be selected directly.
+                if (request.IsShowColumnInfo || !HasExactPostgreSqlIndex(rowReader.GetSchemaDataTable(), selection.SchemaNode, selection.SchemaName))
+                {
+                    selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                    selection.SchemaNode = string.Empty;
+                }
+
+                return selection;
+            }
+
             NormalizeSelection(selection);
 
             if (string.IsNullOrWhiteSpace(selection.SchemaName))
@@ -228,6 +268,43 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             }
 
             return selection;
+        }
+
+        private static bool HasExactPostgreSqlIndex(DataTable metadata, string scope, string name)
+        {
+            if (metadata == null || !metadata.Columns.Contains("SchemaNode") || !metadata.Columns.Contains("SchemaType") || !metadata.Columns.Contains("SchemaName")
+                || !IsSupportedPostgreSqlIndexIdentity(scope, name))
+            {
+                return false;
+            }
+
+            var found = false;
+
+            foreach (DataRow row in metadata.Rows)
+            {
+                if (!string.Equals(GetSafeString(row, "SchemaNode"), scope, StringComparison.Ordinal)
+                    || !string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaType")), SchemaObjectNames.Indexes, StringComparison.Ordinal)
+                    || !string.Equals(GetSafeString(row, "SchemaName"), name, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (found)
+                {
+                    return false;
+                }
+
+                found = true;
+            }
+
+            return found;
+        }
+
+        private static bool IsSupportedPostgreSqlIndexIdentity(string scope, string name)
+        {
+            //The legacy caption separator is ambiguous for object navigation. Refuse instead of truncating.
+            return !string.IsNullOrEmpty(name) && name.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) < 0
+                   && !string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.PostgreSql, scope, string.Empty, name));
         }
 
         private static string ResolveSchemaType(DataTable schemaDataTable, string schemaType, string schemaType2, string schemaName)
@@ -489,6 +566,18 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             selection.SchemaType = NormalizeBeforeSeparator(selection.SchemaType);
 
             var schemaName = selection.SchemaName ?? string.Empty;
+
+            if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes))
+            {
+                if (!IsSupportedPostgreSqlIndexIdentity(selection.SchemaNode, schemaName))
+                {
+                    selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                    selection.SchemaNode = string.Empty;
+                }
+
+                return;
+            }
+
             var separatorIndex = schemaName.IndexOf(MyGlobal.Separator, StringComparison.Ordinal);
 
             if (separatorIndex >= 0)

@@ -386,7 +386,26 @@ namespace JasonQuery.Core.Database.Execution
 
         public static string GetCreateScript_PostgreSql(string schemaNode, string schemaType, string schemaName)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                throw new InvalidOperationException(TransactionRecoveryState.BlockedMessage);
+            }
+
             var postgreSqlReader = MyGlobal.PostgreSqlReader ?? throw new InvalidOperationException("PostgreSqlReader has not been initialized.");
+
+            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Indexes))
+            {
+                //Index preview must not recreate a missing pending transaction or roll back the user's work.
+                return PostgreSqlCreateScriptDispatcher.Build
+                (
+                    schemaNode,
+                    schemaType,
+                    schemaName,
+                    DatabaseName,
+                    DbServerVersion,
+                    postgreSqlReader.ExecuteBrowserMetadataQueryToDataTable
+                );
+            }
 
             postgreSqlReader.EnsureConnectionOpen();
 

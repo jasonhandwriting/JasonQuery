@@ -11,11 +11,12 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Data;
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace JasonQuery.Tests.Core.Database.Metadata
 {
     //S1B2: require an actual production-wired metadata atomic core, not a test-only shim.
-    //PostgreSQL = 1 names + 4 schema queries; SQL Server = 9 schema + 2 lookup; MySQL = 7 schema + 2 lookup. All query results here are intentionally empty but valid.
+    //PostgreSQL = 1 names + 5 schema queries (including Indexes); SQL Server = 9 schema + 2 lookup; MySQL = 7 schema + 2 lookup. All query results here are intentionally empty but valid.
     [TestClass]
     [DoNotParallelize]
     [TestCategory("L2S1B2")]
@@ -345,7 +346,89 @@ namespace JasonQuery.Tests.Core.Database.Metadata
         [TestMethod]
         public void S1B213_PostgreSql_ValidEmptyBatchPublishes()
         {
-            AssertEmptySuccess(DataSourceType.PostgreSql, 5, false);
+            AssertEmptySuccess(DataSourceType.PostgreSql, 6, false);
+        }
+
+        //PG-IDX-B: the sixth query is a single, batched read of ordinary Index names.
+        [TestMethod]
+        [TestCategory("PGIDX")]
+        public void PGIDX01_PostgreSqlIndexesLoadAsOneAtomicMetadataBatch()
+        {
+            WithOldBatch(DataSourceType.PostgreSql, old =>
+            {
+                var calls = 0;
+                var indexes = new DataTable();
+
+                indexes.Columns.Add("DbName");
+                indexes.Columns.Add("IndexName");
+                indexes.Rows.Add("sales", "ix_pgidx_demo");
+                indexes.Rows.Add("sales", "IX_pgidx_demo");
+                indexes.Rows.Add("Sales", "Index \"A\"");
+                indexes.Rows.Add("finance", "ix_pgidx_demo");
+
+                RunAtomic(DataSourceType.PostgreSql, sql =>
+                {
+                    AssertOldBatch(old);
+
+                    calls++;
+
+                    if (calls != 6)
+                    {
+                        return new DataTable();
+                    }
+
+                    Assert.IsTrue(Regex.IsMatch(sql, @"(?i:\brelkind\s*)=\s*'i'"), "Collect ordinary physical Indexes, not partitioned parent Indexes.");
+                    Assert.IsFalse(sql.Contains("'I'"), "Partitioned parent Indexes are intentionally out of scope.");
+                    Assert.IsTrue(sql.IndexOf("pg_class", StringComparison.OrdinalIgnoreCase) >= 0);
+                    Assert.IsTrue(sql.IndexOf("pg_namespace", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                    var excludedSchemas = Regex.Match(sql, @"(?is:\bnspname\s+NOT\s+IN\s*\(([^)]*)\))");
+
+                    Assert.IsTrue(excludedSchemas.Success && excludedSchemas.Groups[1].Value.Contains("'pg_catalog'") && excludedSchemas.Groups[1].Value.Contains("'information_schema'"), "Do not collect system schema indexes.");
+                    return indexes.Copy();
+                });
+
+                Assert.AreEqual(6, calls, "Exactly one Index query must extend the existing five-query PostgreSQL batch.");
+                Assert.AreNotSame(old.Schema, DatabaseSqlExecutor.dtSchema);
+                Assert.AreEqual(indexes.Rows.Count, DatabaseSqlExecutor.dtSchema.Rows.Count, "One selectable schema row per Index.");
+                Assert.AreEqual(0, DatabaseSqlExecutor.dtTableAndViews.Rows.Count, "Index names must not enter Table/View lookup.");
+
+                foreach (DataRow expected in indexes.Rows)
+                {
+                    var scope = Convert.ToString(expected["DbName"]);
+                    var name = Convert.ToString(expected["IndexName"]);
+                    var count = string.Equals(scope, "sales", StringComparison.Ordinal) ? 2 : 1;
+                    var matches = 0;
+
+                    foreach (DataRow actual in DatabaseSqlExecutor.dtSchema.Rows)
+                    {
+                        if (string.Equals(Convert.ToString(actual["SchemaNode"]), scope, StringComparison.Ordinal) &&
+                            string.Equals(Convert.ToString(actual["SchemaName"]), name, StringComparison.Ordinal))
+                        {
+                            matches++;
+                            Assert.AreEqual("S1B2_TestConnection", Convert.ToString(actual["SchemaObject"]));
+                            Assert.AreEqual("Indexes" + MyGlobal.Separator + "(" + count + ")", Convert.ToString(actual["SchemaType"]));
+                        }
+                    }
+
+                    Assert.AreEqual(1, matches, "Exact schema/index identity: " + scope + "." + name);
+
+                    foreach (DataRow keyword in MyGlobal.dtAutoCompleteForAll.Rows)
+                    {
+                        Assert.IsFalse(string.Equals(Convert.ToString(keyword["ObjectName"]), name, StringComparison.OrdinalIgnoreCase), "Index names are not new Query Editor AutoComplete candidates.");
+                    }
+                }
+            });
+        }
+
+        [TestMethod]
+        [TestCategory("PGIDX")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void PGIDX02_IndexQueryFailurePreservesTheEntirePreviouslyPublishedBatch(bool timeout)
+        {
+            //Keep the existing fifth-query S1B207/S1B210 cases as independent regression guards.
+            AssertLateFailure(DataSourceType.PostgreSql, 6, timeout);
         }
 
         [TestMethod]
