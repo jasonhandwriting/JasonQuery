@@ -393,9 +393,9 @@ namespace JasonQuery.Core.Database.Execution
 
             var postgreSqlReader = MyGlobal.PostgreSqlReader ?? throw new InvalidOperationException("PostgreSqlReader has not been initialized.");
 
-            if (SchemaObjectTypeHelper.Is(schemaType, SchemaObjectNames.Indexes))
+            if (SchemaObjectTypeHelper.IsAny(schemaType, SchemaObjectNames.Indexes, SchemaObjectNames.Procedures))
             {
-                //Index preview must not recreate a missing pending transaction or roll back the user's work.
+                //Index/Procedure preview must not recreate a missing pending transaction or roll back the user's work.
                 return PostgreSqlCreateScriptDispatcher.Build
                 (
                     schemaNode,
@@ -1739,6 +1739,13 @@ namespace JasonQuery.Core.Database.Execution
 
             switch (effectiveDataSourceType)
             {
+                case DataSourceType.PostgreSql:
+                    {
+                        dtNewSchema.Columns.Add("PostgreSqlMetadataProcedureName");
+                        dtNewSchema.Columns.Add("PostgreSqlMetadataProcedureIdentityArguments");
+
+                        break;
+                    }
                 case DataSourceType.SqlServer:
                     {
                         dtNewSchema.Columns.Add("SchemaDbo");
