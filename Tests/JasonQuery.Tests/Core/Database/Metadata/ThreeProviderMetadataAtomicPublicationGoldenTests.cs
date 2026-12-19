@@ -7,6 +7,7 @@ using JasonQuery.Core.Database.Metadata.MySql.QueryEditor;
 using JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor;
 using JasonQuery.Core.Database.Metadata.SqlServer;
 using JasonQuery.Core.Database.Metadata.SqlServer.QueryEditor;
+using JasonQuery.UI.LeftPanel;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Data;
@@ -16,7 +17,8 @@ using System.Text.RegularExpressions;
 namespace JasonQuery.Tests.Core.Database.Metadata
 {
     //S1B2: require an actual production-wired metadata atomic core, not a test-only shim.
-    //PostgreSQL = 1 names + 5 schema queries (including Indexes); SQL Server = 9 schema + 2 lookup; MySQL = 7 schema + 2 lookup. All query results here are intentionally empty but valid.
+    //PostgreSQL = 1 names + 5 schema queries (<11) or + 6 schema queries (>=11, including Procedures).
+    //SQL Server = 9 schema + 2 lookup; MySQL = 7 schema + 2 lookup.
     [TestClass]
     [DoNotParallelize]
     [TestCategory("L2S1B2")]
@@ -37,6 +39,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
             public DataSourceType SourceType;
             public string DatabaseName;
             public string ConnectionName;
+            public string ServerVersion;
         }
 
         private static Batch Capture()
@@ -53,7 +56,8 @@ namespace JasonQuery.Tests.Core.Database.Metadata
                 Views = MyLibrary.KeywordsUserDefinedViews,
                 SourceType = DatabaseSqlExecutor.CurrentDataSource,
                 DatabaseName = DatabaseSqlExecutor.DatabaseName,
-                ConnectionName = DatabaseSqlExecutor.DbConnectionName
+                ConnectionName = DatabaseSqlExecutor.DbConnectionName,
+                ServerVersion = DatabaseSqlExecutor.DbServerVersion
             };
         }
 
@@ -70,6 +74,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
             DatabaseSqlExecutor.CurrentDataSource = state.SourceType;
             DatabaseSqlExecutor.DatabaseName = state.DatabaseName;
             DatabaseSqlExecutor.DbConnectionName = state.ConnectionName;
+            DatabaseSqlExecutor.DbServerVersion = state.ServerVersion;
         }
 
         private static DataTable Marker(string label)
@@ -82,13 +87,20 @@ namespace JasonQuery.Tests.Core.Database.Metadata
             return table;
         }
 
-        private static void WithOldBatch(DataSourceType source, Action<Batch> action)
+        private static void WithOldBatch(DataSourceType source, Action<Batch> action, string postgreSqlVersion = "<11")
         {
             var original = Capture();
 
             try
             {
                 DatabaseSqlExecutor.CurrentDataSource = source;
+
+                if (source == DataSourceType.PostgreSql)
+                {
+                    //Keep existing six-query regressions deterministic; PG-PROC opts into >=11.
+                    DatabaseSqlExecutor.DbServerVersion = postgreSqlVersion;
+                }
+
                 DatabaseSqlExecutor.DatabaseName = "S1B2_TestDatabase";
                 DatabaseSqlExecutor.DbConnectionName = "S1B2_TestConnection";
                 DatabaseSqlExecutor.dtSchema = Marker("SCHEMA_OLD");
@@ -180,7 +192,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
             Assert.IsTrue(CallsMethod(entry, RequireAtomicCore()), methodName + " must call the same atomic core as the Golden tests.");
         }
 
-        private static void AssertLateFailure(DataSourceType source, int failAt, bool timeout)
+        private static void AssertLateFailure(DataSourceType source, int failAt, bool timeout, string postgreSqlVersion = "<11")
         {
             WithOldBatch(source, old =>
             {
@@ -225,7 +237,7 @@ namespace JasonQuery.Tests.Core.Database.Metadata
                 }
 
                 AssertOldBatch(old);
-            });
+            }, postgreSqlVersion);
         }
 
         private static void AssertEmptySuccess(DataSourceType source, int expectedCalls, bool hasDatabaseLookup)
@@ -429,6 +441,139 @@ namespace JasonQuery.Tests.Core.Database.Metadata
         {
             //Keep the existing fifth-query S1B207/S1B210 cases as independent regression guards.
             AssertLateFailure(DataSourceType.PostgreSql, 6, timeout);
+        }
+
+        //PG-PROC-B: one additional catalog query only on versions supporting native Procedures.
+        [TestMethod]
+        [TestCategory("PGPROC")]
+        [DataRow("<11", 6)]
+        [DataRow(">=11", 7)]
+        public void PGPROC01_ProceduresAreVersionGatedAndPublishedInTheSameBatch(string version, int expectedCalls)
+        {
+            WithOldBatch(DataSourceType.PostgreSql, old =>
+            {
+                var calls = 0;
+                var procedureQueries = 0;
+                var procedures = new DataTable();
+
+                procedures.Columns.Add("DbName");
+                procedures.Columns.Add("ProcedureName");
+                procedures.Columns.Add("IdentityArguments");
+                procedures.Rows.Add("sales", "jq_pgproc_demo", "");
+                procedures.Rows.Add("sales", "jq_pgproc_demo", "IN value integer");
+                procedures.Rows.Add("Sales", "jq_pgproc_demo", "IN value integer");
+                procedures.Rows.Add("finance", "Run(Work)", "IN x text");
+
+                RunAtomic(DataSourceType.PostgreSql, sql =>
+                {
+                    AssertOldBatch(old);
+
+                    calls++;
+
+                    if (!Regex.IsMatch(sql, @"(?i:\bprokind\s*)=\s*'p'"))
+                    {
+                        return new DataTable();
+                    }
+
+                    procedureQueries++;
+
+                    Assert.IsTrue(sql.IndexOf("pg_proc", StringComparison.OrdinalIgnoreCase) >= 0);
+                    Assert.IsTrue(sql.IndexOf("pg_namespace", StringComparison.OrdinalIgnoreCase) >= 0);
+                    Assert.IsTrue(sql.IndexOf("pg_get_function_identity_arguments", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                    var excluded = Regex.Match(sql, @"(?is:\bnspname\s+NOT\s+IN\s*\(([^)]*)\))");
+
+                    Assert.IsTrue(excluded.Success && excluded.Groups[1].Value.Contains("'pg_catalog'") && excluded.Groups[1].Value.Contains("'information_schema'"));
+                    return procedures.Copy();
+                });
+
+                Assert.AreEqual(expectedCalls, calls);
+                Assert.AreEqual(version == ">=11" ? 1 : 0, procedureQueries);
+                Assert.AreNotSame(old.Schema, DatabaseSqlExecutor.dtSchema);
+                Assert.AreNotSame(old.Names, DatabaseSqlExecutor.dtTableAndViews);
+                Assert.AreNotSame(old.AutoComplete, MyGlobal.dtAutoCompleteForAll);
+
+                if (version != ">=11")
+                {
+                    Assert.AreEqual(0, DatabaseSqlExecutor.dtSchema.Rows.Count);
+                    return;
+                }
+
+                Assert.AreEqual(procedures.Rows.Count, DatabaseSqlExecutor.dtSchema.Rows.Count);
+                Assert.AreEqual(0, DatabaseSqlExecutor.dtTableAndViews.Rows.Count);
+                Assert.IsTrue(SharedSchemaMetadataSnapshotPolicy.TryCapture(DatabaseSqlExecutor.dtSchema, DataSourceType.PostgreSql, true, 1, out var snapshot));
+
+                using (snapshot.Table)
+                {
+                    CollectionAssert.Contains(snapshot.HiddenColumns, "PostgreSqlMetadataProcedureName");
+                    CollectionAssert.Contains(snapshot.HiddenColumns, "PostgreSqlMetadataProcedureIdentityArguments");
+
+                    foreach (DataRow expected in procedures.Rows)
+                    {
+                        var scope = Convert.ToString(expected["DbName"]);
+                        var name = Convert.ToString(expected["ProcedureName"]);
+                        var arguments = Convert.ToString(expected["IdentityArguments"]);
+                        var matches = 0;
+
+                        foreach (DataRow actual in snapshot.Table.Rows)
+                        {
+                            if (!string.Equals(Convert.ToString(actual["SchemaNode"]), scope, StringComparison.Ordinal)
+                                || !string.Equals(Convert.ToString(actual["SchemaName"]), name + "(" + arguments + ")", StringComparison.Ordinal))
+                            {
+                                continue;
+                            }
+
+                            matches++;
+
+                            var count = string.Equals(scope, "sales", StringComparison.Ordinal) ? 2 : 1;
+
+                            Assert.AreEqual("Procedures" + MyGlobal.Separator + "(" + count + ")", Convert.ToString(actual["SchemaType"]));
+                            Assert.AreEqual("S1B2_TestConnection", Convert.ToString(actual["SchemaObject"]));
+                            Assert.AreEqual(name, Convert.ToString(actual["PostgreSqlMetadataProcedureName"]));
+                            Assert.AreEqual(arguments, Convert.ToString(actual["PostgreSqlMetadataProcedureIdentityArguments"]));
+                            Assert.IsFalse(actual.IsNull("PostgreSqlMetadataProcedureIdentityArguments"), "An empty signature is not an unknown signature.");
+                        }
+
+                        Assert.AreEqual(1, matches, "Every overload must retain its complete catalog identity.");
+
+                        foreach (DataRow keyword in MyGlobal.dtAutoCompleteForAll.Rows)
+                        {
+                            Assert.IsFalse(string.Equals(Convert.ToString(keyword["ObjectName"]), name, StringComparison.OrdinalIgnoreCase), "Procedure names are not new Query Editor AutoComplete candidates.");
+                        }
+                    }
+                }
+            }, version);
+        }
+
+        [TestMethod]
+        [TestCategory("PGPROC")]
+        public void PGPROC01_NoProceduresIsAValidCompleteModernBatch()
+        {
+            WithOldBatch(DataSourceType.PostgreSql, old =>
+            {
+                var calls = 0;
+
+                RunAtomic(DataSourceType.PostgreSql, sql =>
+                {
+                    AssertOldBatch(old);
+
+                    calls++;
+                    return new DataTable();
+                });
+
+                Assert.AreEqual(7, calls);
+                Assert.AreNotSame(old.Schema, DatabaseSqlExecutor.dtSchema);
+                Assert.AreEqual(0, DatabaseSqlExecutor.dtSchema.Rows.Count);
+            }, ">=11");
+        }
+
+        [TestMethod]
+        [TestCategory("PGPROC")]
+        [DataRow(false)]
+        [DataRow(true)]
+        public void PGPROC02_ProcedureQueryFailurePreservesTheEntirePreviouslyPublishedBatch(bool timeout)
+        {
+            AssertLateFailure(DataSourceType.PostgreSql, 7, timeout, ">=11");
         }
 
         [TestMethod]

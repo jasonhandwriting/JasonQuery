@@ -54,6 +54,12 @@ namespace JasonQuery.UI.LeftPanel
                 return commands;
             }
 
+            //Only an exactly resolved PostgreSQL Procedure has a qualified raw name.
+            if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Procedures) && !TryGetCopyText(selection, out _))
+            {
+                return commands;
+            }
+
             var canUseSqlEditor = target == LeftPanelTargetKind.QueryForm || target == LeftPanelTargetKind.SchemaBrowserForm || target == LeftPanelTargetKind.OtherForm;
             var isColumn = selection.Kind == SchemaExplorerSelectionKind.ColumnInfo || selection.IsColumnInfoRow;
             var isTable = SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Tables);
@@ -141,6 +147,17 @@ namespace JasonQuery.UI.LeftPanel
             if ((selection.SourceType == DataSourceType.Oracle || selection.SourceType == DataSourceType.MySql) && (isColumn || isTableOrView))
             {
                 return TryGetQualifiedCopyPasteText(selection, isColumn, isTableOrView, out text);
+            }
+
+            if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Procedures))
+            {
+                if (isColumn || selection.Kind != SchemaExplorerSelectionKind.SchemaObject || !string.Equals(selection.SchemaNode, selection.CopyPasteScope, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                text = DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.PostgreSql, selection.CopyPasteScope, string.Empty, selection.CopyPasteRawName);
+                return !string.IsNullOrEmpty(text);
             }
 
             //Quote SQL-ready names, not the menu heading or a decorated column caption.

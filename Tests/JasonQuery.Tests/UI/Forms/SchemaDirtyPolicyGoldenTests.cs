@@ -1,4 +1,5 @@
-﻿using JasonQuery.UI.Forms;
+﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.UI.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System.Reflection;
 
@@ -242,6 +243,61 @@ namespace JasonQuery.Tests.UI.Forms
 
             Expect(afterDdl.IsDirty, false, true, false, true, true);
             Expect(afterDdl.IsDirty, false, true, true, false, false);
+        }
+
+        //PG-PROC-B: extend only PostgreSQL structural DDL, preserving the existing receipt/dirty lifecycle.
+        private static bool IsProviderStructuralDdl(string sql, DataSourceType source)
+        {
+            var type = typeof(QueryForm).Assembly.GetType(ClassifierTypeName, false);
+
+            Assert.IsNotNull(type);
+
+            var method = type.GetMethod
+            (
+                "IsStructuralDdl",
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                null,
+                new[] { typeof(string), typeof(DataSourceType) },
+                null
+            );
+
+            Assert.IsNotNull(method, "PGPROC_EXPECT_RED: provider-aware structural DDL recognition is required.");
+            return (bool)method.Invoke(null, new object[] { sql, source });
+        }
+
+        [TestMethod]
+        [TestCategory("PGPROC")]
+        [DataRow("CREATE PROCEDURE public.jq_demo() LANGUAGE sql AS $$ SELECT 1 $$")]
+        [DataRow("CREATE OR REPLACE PROCEDURE public.jq_demo(IN x integer) LANGUAGE sql AS $$ SELECT x $$")]
+        [DataRow("ALTER PROCEDURE public.jq_demo(integer) RENAME TO jq_demo_new")]
+        [DataRow("  -- procedure change\r\nDROP /* overload */ PROCEDURE IF EXISTS public.jq_demo(integer)")]
+        public void PGPROC08_ProcedureDdlUsesExistingVerifiedDirtyAndTransactionLifecycle(string sql)
+        {
+            Assert.IsTrue(IsProviderStructuralDdl(sql, DataSourceType.PostgreSql));
+
+            var afterDdl = Evaluate(false, true, false, false);
+
+            Assert.IsTrue(afterDdl.IsDirty);
+            Assert.IsFalse(afterDdl.ShouldRefresh, "A pending transaction must not publish Procedure changes.");
+
+            Expect(afterDdl.IsDirty, false, true, false, true, true);
+            Expect(afterDdl.IsDirty, false, true, true, false, false);
+        }
+
+        [TestMethod]
+        [TestCategory("PGPROC")]
+        public void PGPROC08_CallQuotedKeywordsAndOtherProvidersDoNotWidenProcedureTracking()
+        {
+            foreach (var sql in new[] { "CALL public.jq_demo()", "SELECT 'DROP PROCEDURE public.jq_demo()'", "-- CREATE PROCEDURE fake()\r\nSELECT 1", "CREATE FUNCTION public.jq_demo() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$" })
+            {
+                Assert.IsFalse(IsProviderStructuralDdl(sql, DataSourceType.PostgreSql), sql);
+            }
+
+            foreach (var source in new[] { DataSourceType.Oracle, DataSourceType.SqlServer, DataSourceType.MySql })
+            {
+                Assert.IsFalse(IsProviderStructuralDdl("CREATE PROCEDURE jq_demo", source));
+                Assert.IsTrue(IsProviderStructuralDdl("CREATE TABLE jq_demo (id int)", source));
+            }
         }
 
         [TestMethod]

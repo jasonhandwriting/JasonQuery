@@ -46,7 +46,9 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
 
         private static void ResolveRoutineName(PostgreSqlCreateScriptRequest request)
         {
-            if (!SchemaObjectTypeHelper.IsAny(request.SchemaType, SchemaObjectNames.Functions, SchemaObjectNames.Procedures))
+            //Only Functions still use the legacy routine name splitter.
+            //Procedures are matched by the full catalog caption, including parentheses in identifiers.
+            if (!SchemaObjectTypeHelper.Is(request.SchemaType, SchemaObjectNames.Functions))
             {
                 return;
             }

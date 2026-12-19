@@ -2,11 +2,13 @@
 using JasonQuery.Core.Data.DataTables;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Function;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Index;
+using JasonQuery.Core.Database.Metadata.PostgreSql.Procedure;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Table;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Trigger;
 using JasonQuery.Core.Database.Metadata.PostgreSql.View;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Function;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Index;
+using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Procedure;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.QueryEditor;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Trigger;
@@ -82,6 +84,7 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
             DataTable dtTriggerInfo = null;
             DataTable dtViewSchemaInfo = null;
             DataTable dtIndexInfo = null;
+            DataTable dtProcedureInfo = null;
 
             try
             {
@@ -118,6 +121,16 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                     var sqlIndexInfo = PostgreSqlIndexMetadataSqlBuilder.Build();
 
                     dtIndexInfo = RequireMetadataTable(loadDataTable(sqlIndexInfo));
+                }
+
+                if (options.IsVersion11OrGreater)
+                {
+                    using (TraceLogger.Time("SQL: Get Procedure Information"))
+                    {
+                        var sqlProcedureInfo = PostgreSqlProcedureMetadataSqlBuilder.Build();
+
+                        dtProcedureInfo = RequireMetadataTable(loadDataTable(sqlProcedureInfo));
+                    }
                 }
 
                 var functionCountMap = PostgreSqlFunctionCountMapBuilder.Build(dtFunctionInfo);
@@ -189,6 +202,14 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                     PostgreSqlIndexSchemaOrganizer.Organize(dtIndexInfo, options.TargetSchemaTable, options.DbConnectionName);
                 }
 
+                if (options.IsVersion11OrGreater)
+                {
+                    using (TraceLogger.Time("Organize Procedure Info"))
+                    {
+                        PostgreSqlProcedureSchemaOrganizer.Organize(dtProcedureInfo, options.TargetSchemaTable, options.DbConnectionName);
+                    }
+                }
+
                 //Atomic callers receive candidates without changing shared keyword state.
                 if (onCollected != null)
                 {
@@ -235,6 +256,7 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                 DataTableLifecycleHelper.DisposeDataTable(ref dtTriggerInfo);
                 DataTableLifecycleHelper.DisposeDataTable(ref dtViewSchemaInfo);
                 DataTableLifecycleHelper.DisposeDataTable(ref dtIndexInfo);
+                DataTableLifecycleHelper.DisposeDataTable(ref dtProcedureInfo);
             }
         }
     }

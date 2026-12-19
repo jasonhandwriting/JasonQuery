@@ -596,7 +596,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
             const string trigger = "CREATE OR REPLACE FUNCTION \"Sales.Dept\".\"TriggerFn\"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$;";
 
             V13bAssertSql(V13bBuildScript(V13bScope, "Functions", "DoWork(integer)", V13bRows(new[] { "Definition", "IdentityArguments" }, function, "integer")), "-- DROP FUNCTION", "\"Sales.Dept\".\"DoWork\"(integer);");
-            V13bAssertSql(V13bBuildScript(V13bScope, "Procedures", "DoWork(integer)", V13bRows(new[] { "Definition", "IdentityArguments" }, procedure, "integer")), "-- DROP PROCEDURE", "\"Sales.Dept\".\"DoWork\"(integer);");
+            V13bAssertSql(V13bBuildScript(V13bScope, "Procedures", "DoWork(integer)", V13bRows(new[] { "RoutineDefinition", "IdentityArguments", "DbName", "ProcedureName" }, procedure, "integer", V13bScope, "DoWork")), "-- DROP PROCEDURE", "\"Sales.Dept\".\"DoWork\"(integer);");
             V13bAssertSql(V13bBuildScript(V13bScope, "Triggers", "TriggerFn", V13bRows(new[] { "Definition", "IdentityArguments" }, trigger, "")), "-- DROP FUNCTION", "\"Sales.Dept\".\"TriggerFn\"();");
         }
 

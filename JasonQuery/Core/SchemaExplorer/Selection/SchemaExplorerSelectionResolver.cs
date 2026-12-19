@@ -171,6 +171,23 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             var schemaType2 = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel);
             var schemaDataTable = rowReader.GetSchemaDataTable();
 
+            //A Procedure caption contains its overload signature. Resolve only the exact parent and catalog row.
+            if (request.SourceType == DataSourceType.PostgreSql && (SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType), SchemaObjectNames.Procedures) || SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Procedures)))
+            {
+                selection.SchemaType = SchemaObjectNames.Procedures;
+                selection.SchemaName = schemaName;
+                selection.Kind = SchemaExplorerSelectionKind.Invalid;
+
+                var procedureScope = rowReader.FindPreviousGroupText(request.DisplayRowIndex, schemaTypeGroupLevel - 1);
+
+                if (groupLevel == SchemaExplorerGroupLevelPolicy.GetMinimumObjectGroupLevel(request.SourceType) && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(schemaType2), SchemaObjectNames.Procedures))
+                {
+                    TryQualifyPostgreSqlProcedure(schemaDataTable, procedureScope, schemaName, selection);
+                }
+
+                return selection;
+            }
+
             //PostgreSQL Index groups use the exact parent type, scope and raw catalog name.
             //Never let the generic first-row lookup or caption normalization pick another Index.
             if (request.SourceType == DataSourceType.PostgreSql
@@ -237,6 +254,24 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
 
             FillSelectionFromDataRow(selection, row);
 
+            if (request.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(selection.SchemaType), SchemaObjectNames.Procedures))
+            {
+                selection.SchemaType = SchemaObjectNames.Procedures;
+                selection.SchemaName = GetSafeString(row, "SchemaName");
+                selection.Kind = SchemaExplorerSelectionKind.Invalid;
+
+                var procedureScope = selection.SchemaNode;
+
+                selection.SchemaNode = string.Empty;
+
+                if (!request.IsShowColumnInfo)
+                {
+                    TryQualifyPostgreSqlProcedure(rowReader.GetSchemaDataTable(), procedureScope, selection.SchemaName, selection);
+                }
+
+                return selection;
+            }
+
             if (request.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(NormalizeBeforeSeparator(selection.SchemaType), SchemaObjectNames.Indexes))
             {
                 selection.SchemaType = SchemaObjectNames.Indexes;
@@ -268,6 +303,57 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             }
 
             return selection;
+        }
+
+        private static void TryQualifyPostgreSqlProcedure(DataTable metadata, string scope, string caption, SchemaExplorerSelectionInfo selection)
+        {
+            if (metadata == null || string.IsNullOrEmpty(scope) || string.IsNullOrEmpty(caption) || caption.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0 || scope.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0)
+            {
+                return;
+            }
+
+            foreach (var column in new[] { "SchemaNode", "SchemaType", "SchemaName", "PostgreSqlMetadataProcedureName", "PostgreSqlMetadataProcedureIdentityArguments" })
+            {
+                if (!metadata.Columns.Contains(column))
+                {
+                    return;
+                }
+            }
+
+            DataRow match = null;
+
+            foreach (DataRow row in metadata.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted || !string.Equals(GetSafeString(row, "SchemaNode"), scope, StringComparison.Ordinal) || !string.Equals(NormalizeBeforeSeparator(GetSafeString(row, "SchemaType")), SchemaObjectNames.Procedures, StringComparison.Ordinal) || !string.Equals(GetSafeString(row, "SchemaName"), caption, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (match != null)
+                {
+                    return; //Ambiguous catalog identity; never choose the first match.
+                }
+
+                match = row;
+            }
+
+            if (match == null || match.IsNull("PostgreSqlMetadataProcedureIdentityArguments"))
+            {
+                return;
+            }
+
+            var rawName = GetSafeString(match, "PostgreSqlMetadataProcedureName");
+            var arguments = GetSafeString(match, "PostgreSqlMetadataProcedureIdentityArguments");
+
+            if (string.IsNullOrEmpty(DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.PostgreSql, scope, string.Empty, rawName)) || arguments.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0 || !string.Equals(caption, rawName + "(" + arguments + ")", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            selection.SchemaNode = scope;
+            selection.CopyPasteScope = scope;
+            selection.CopyPasteRawName = rawName;
+            selection.Kind = SchemaExplorerSelectionKind.SchemaObject;
         }
 
         private static bool HasExactPostgreSqlIndex(DataTable metadata, string scope, string name)
@@ -570,6 +656,17 @@ namespace JasonQuery.Core.SchemaExplorer.Selection
             if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Indexes))
             {
                 if (!IsSupportedPostgreSqlIndexIdentity(selection.SchemaNode, schemaName))
+                {
+                    selection.Kind = SchemaExplorerSelectionKind.Invalid;
+                    selection.SchemaNode = string.Empty;
+                }
+
+                return;
+            }
+
+            if (selection.SourceType == DataSourceType.PostgreSql && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Procedures))
+            {
+                if (string.IsNullOrWhiteSpace(selection.SchemaNode) || schemaName.IndexOf(MyGlobal.Separator, StringComparison.Ordinal) >= 0 || !schemaName.EndsWith(")", StringComparison.Ordinal))
                 {
                     selection.Kind = SchemaExplorerSelectionKind.Invalid;
                     selection.SchemaNode = string.Empty;

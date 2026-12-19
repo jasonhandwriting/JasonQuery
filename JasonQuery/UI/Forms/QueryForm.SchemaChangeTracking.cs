@@ -31,7 +31,7 @@ namespace JasonQuery.UI.Forms
                     {
                         for (var i = 0; i < script.Statements.Count; i++)
                         {
-                            if (SchemaChangeDdlClassifier.IsStructuralDdl(script.Statements[i].Text))
+                            if (SchemaChangeDdlClassifier.IsStructuralDdl(script.Statements[i].Text, _currentSourceType))
                             {
                                 _f7PendingEditorStructuralDdl = true;
                                 return;
@@ -45,7 +45,7 @@ namespace JasonQuery.UI.Forms
                     {
                         for (var i = 0; i < script.Statements.Count; i++)
                         {
-                            if (SchemaChangeDdlClassifier.IsStructuralDdl(script.Statements[i].Text))
+                            if (SchemaChangeDdlClassifier.IsStructuralDdl(script.Statements[i].Text, _currentSourceType))
                             {
                                 _f7PendingEditorStructuralDdl = true;
                                 return;

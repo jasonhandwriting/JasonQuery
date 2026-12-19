@@ -422,6 +422,7 @@
     <Compile Include="Core\Database\Metadata\PostgreSql\Function\PostgreSqlFunctionSchemaOrganizer.cs" />
     <Compile Include="Core\Database\Metadata\PostgreSql\Function\PostgreSqlFunctionSchemaRowBuilder.cs" />
     <Compile Include="Core\Database\Metadata\PostgreSql\Index\PostgreSqlIndexSchemaOrganizer.cs" />
+    <Compile Include="Core\Database\Metadata\PostgreSql\Procedure\PostgreSqlProcedureSchemaOrganizer.cs" />
     <Compile Include="Core\Database\Metadata\PostgreSql\QueryEditor\PostgreSqlQueryEditorMetadataLoader.cs" />
     <Compile Include="Core\Database\Metadata\PostgreSql\QueryEditor\PostgreSqlQueryEditorMetadataLoadOptions.cs" />
     <Compile Include="Core\Database\Metadata\PostgreSql\Table\PostgreSqlFallbackColumnTypeFormatter.cs" />
@@ -493,6 +494,7 @@
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\CreateScript\PostgreSqlViewCreateScriptSqlBuilder.cs" />
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\Function\PostgreSqlFunctionMetadataSqlBuilder.cs" />
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\Index\PostgreSqlIndexMetadataSqlBuilder.cs" />
+    <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\Procedure\PostgreSqlProcedureMetadataSqlBuilder.cs" />
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\QueryEditor\PostgreSqlQueryEditorSqlBuilder.cs" />
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\Table\PostgreSqlTableColumnCommentsSqlBuilder.cs" />
     <Compile Include="Core\Database\SqlBuilder\PostgreSql\Metadata\Table\PostgreSqlTableColumnInfoSqlBuilder.cs" />

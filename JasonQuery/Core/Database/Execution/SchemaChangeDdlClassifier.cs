@@ -1,12 +1,18 @@
-﻿using System;
+﻿using JasonQuery.Core.Database.Connection;
+using System;
 
 namespace JasonQuery.Core.Database.Execution
 {
-    //F2-C2/V19: table/view structural DDL and CREATE/DROP INDEX displayed by shared F7.
+    //F2-C2/V19/PG-PROC: table/view structural DDL, Index DDL and PostgreSQL Procedure DDL displayed by shared F7.
     //This is a lightweight first-keyword classifier, not a general SQL parser.
     internal static class SchemaChangeDdlClassifier
     {
         internal static bool IsStructuralDdl(string statementSql)
+        {
+            return IsStructuralDdl(statementSql, DataSourceType.None);
+        }
+
+        internal static bool IsStructuralDdl(string statementSql, DataSourceType sourceType)
         {
             if (string.IsNullOrWhiteSpace(statementSql))
             {
@@ -54,6 +60,11 @@ namespace JasonQuery.Core.Database.Execution
             {
                 //Oracle: RENAME old_name TO new_name; MySQL: RENAME TABLE ...
                 return string.Equals(objectType, "TABLE", StringComparison.Ordinal) || !string.IsNullOrEmpty(objectType);
+            }
+
+            if (sourceType == DataSourceType.PostgreSql && string.Equals(objectType, "PROCEDURE", StringComparison.Ordinal))
+            {
+                return string.Equals(action, "CREATE", StringComparison.Ordinal) || string.Equals(action, "ALTER", StringComparison.Ordinal) || string.Equals(action, "DROP", StringComparison.Ordinal);
             }
 
             if (!string.Equals(action, "CREATE", StringComparison.Ordinal) && !string.Equals(action, "ALTER", StringComparison.Ordinal) && !string.Equals(action, "DROP", StringComparison.Ordinal) && !string.Equals(action, "TRUNCATE", StringComparison.Ordinal))

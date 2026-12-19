@@ -133,6 +133,21 @@ namespace JasonQuery.UI.LeftPanel
                 hidden = nonOracleHidden.ToArray();
             }
 
+            if (sourceType == DataSourceType.PostgreSql)
+            {
+                var postgreSqlHidden = new List<string>(hidden);
+
+                foreach (var name in new[] { "PostgreSqlMetadataProcedureName", "PostgreSqlMetadataProcedureIdentityArguments" })
+                {
+                    if (owned.Columns.Contains(name))
+                    {
+                        postgreSqlHidden.Add(name);
+                    }
+                }
+
+                hidden = postgreSqlHidden.ToArray();
+            }
+
             var rawObjectColumn = sourceType == DataSourceType.SqlServer ? "SqlServerMetadataObjectName"
                                   : sourceType == DataSourceType.MySql ? "MySqlMetadataObjectName" : string.Empty;
 

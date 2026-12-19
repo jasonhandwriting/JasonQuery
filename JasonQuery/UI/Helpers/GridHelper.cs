@@ -456,7 +456,7 @@ namespace JasonQuery.UI.Helpers
             }
 
             //Internal metadata must not become a visible column in the legacy grid either.
-            foreach (var name in new[] { "SqlServerMetadataObjectName", "MySqlMetadataObjectName" })
+            foreach (var name in new[] { "SqlServerMetadataObjectName", "MySqlMetadataObjectName", "PostgreSqlMetadataProcedureName", "PostgreSqlMetadataProcedureIdentityArguments" })
             {
                 if (_dtSchemaTable.Columns.Contains(name))
                 {

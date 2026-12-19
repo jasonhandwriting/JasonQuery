@@ -101,6 +101,34 @@ namespace JasonQuery.Core.Database.SqlBuilder.PostgreSql.CreateScript
             return sbSql.ToString();
         }
 
+        //Match the entire catalog caption. A raw Procedure identifier can itself contain '(' or ')'.
+        //The dispatcher checks that exactly one returned catalog identity reconstructs this caption.
+        public static string BuildProcedureDefinitionByCaptionSql_Post11(string schemaNode, string caption)
+        {
+            var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaNode);
+            var captionLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(caption);
+
+            if (string.IsNullOrEmpty(schemaLiteral) || string.IsNullOrEmpty(captionLiteral))
+            {
+                return string.Empty;
+            }
+
+            var sbSql = new StringBuilder();
+
+            SqlTraceHelper.AppendHeader(sbSql, "---Get Specific Procedure Create Script");
+
+            sbSql.AppendLine("SELECT pg_catalog.pg_get_functiondef(p.oid) AS RoutineDefinition,");
+            sbSql.AppendLine("       pg_catalog.pg_get_function_identity_arguments(p.oid) AS IdentityArguments,");
+            sbSql.AppendLine("       n.nspname AS DbName, p.proname AS ProcedureName");
+            sbSql.AppendLine("  FROM pg_catalog.pg_proc p");
+            sbSql.AppendLine("       JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace");
+            sbSql.AppendLine(" WHERE p.prokind = 'p'");
+            sbSql.AppendLine($"   AND n.nspname = {schemaLiteral}");
+            sbSql.Append($"   AND (p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')') = {captionLiteral}");
+
+            return sbSql.ToString();
+        }
+
         public static string BuildProcedureDefinitionSql_Post11(string schemaNode, string schemaName)
         {
             var schemaLiteral = PostgreSqlTableColumnInfoSqlBuilder.QuoteCatalogLiteral(schemaNode);

@@ -384,27 +384,37 @@ namespace JasonQuery.Core.Database.CreateScript.PostgreSql
                 return "-- PostgreSQL 10 及更早版本沒有原生 PROCEDURE 物件。";
             }
 
-            string sql;
-
-            if (!request.HasRoutineSignature)
-            {
-                sql = PostgreSqlRoutineCreateScriptSqlBuilder.BuildProcedureDefinitionSql_Post11(request.SchemaNode, request.ObjectName);
-            }
-            else
-            {
-                sql = PostgreSqlRoutineCreateScriptSqlBuilder.BuildSpecificProcedureDefinitionSql_Post11(request.SchemaNode, request.ObjectName, request.RoutineArguments);
-            }
-
-            var dtProcedureDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
-            var scripts = SelectRoutineDefinition(dtProcedureDefinitionInfo, request, out var procedureSignature);
-
-            if (string.IsNullOrWhiteSpace(scripts))
+            //No name-only or first-overload fallback, including for a zero-argument Procedure.
+            if (!request.SchemaName.EndsWith(")", StringComparison.Ordinal) || request.SchemaName.IndexOf('(') < 0)
             {
                 return string.Empty;
             }
 
-            return $"-- Procedure: {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{procedureSignature}\r\n" +
-                   $"-- DROP PROCEDURE {QuoteName(request.SchemaNode)}.{QuoteName(request.ObjectName)}{procedureSignature};\r\n\r\n{scripts}";
+            var sql = PostgreSqlRoutineCreateScriptSqlBuilder.BuildProcedureDefinitionByCaptionSql_Post11(request.SchemaNode, request.SchemaName);
+            var dtProcedureDefinitionInfo = ExecuteQueryAndAppendLog(sql, executeQuery);
+
+            if (dtProcedureDefinitionInfo == null || dtProcedureDefinitionInfo.Rows.Count != 1)
+            {
+                return string.Empty;
+            }
+
+            var row = dtProcedureDefinitionInfo.Rows[0];
+            var schema = GetRawText(row, "DbName");
+            var name = GetRawText(row, "ProcedureName");
+            var arguments = GetRawText(row, "IdentityArguments");
+            var scripts = GetRawText(row, "RoutineDefinition");
+            var qualifiedName = DdlIdentifierQuotingPolicy.BuildQualifiedObjectName(DataSourceType.PostgreSql, schema, string.Empty, name);
+
+            //Trust only an exact catalog result and keep the single-line DROP template inert.
+            if (!string.Equals(schema, request.SchemaNode, StringComparison.Ordinal) || string.IsNullOrEmpty(qualifiedName) || arguments == null || arguments.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0 || !string.Equals(name + "(" + arguments + ")", request.SchemaName, StringComparison.Ordinal) || string.IsNullOrWhiteSpace(scripts))
+            {
+                return string.Empty;
+            }
+
+            var signature = "(" + arguments + ")";
+
+            return $"-- Procedure: {qualifiedName}{signature}\r\n" +
+                   $"-- DROP PROCEDURE {qualifiedName}{signature};\r\n\r\n{scripts}";
         }
         #endregion
 
