@@ -1,10 +1,12 @@
 ﻿using JasonLibrary.Core;
 using JasonQuery.Core.Data.DataTables;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Function;
+using JasonQuery.Core.Database.Metadata.PostgreSql.Index;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Table;
 using JasonQuery.Core.Database.Metadata.PostgreSql.Trigger;
 using JasonQuery.Core.Database.Metadata.PostgreSql.View;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Function;
+using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Index;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.QueryEditor;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Table;
 using JasonQuery.Core.Database.SqlBuilder.PostgreSql.Metadata.Trigger;
@@ -79,6 +81,7 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
             DataTable dtTableSchemaInfo = null;
             DataTable dtTriggerInfo = null;
             DataTable dtViewSchemaInfo = null;
+            DataTable dtIndexInfo = null;
 
             try
             {
@@ -108,6 +111,13 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                     var sqlViewSchemaInfo = PostgreSqlViewSchemaMetadataSqlBuilder.Build();
 
                     dtViewSchemaInfo = RequireMetadataTable(loadDataTable(sqlViewSchemaInfo));
+                }
+
+                using (TraceLogger.Time("SQL: Get Index Information"))
+                {
+                    var sqlIndexInfo = PostgreSqlIndexMetadataSqlBuilder.Build();
+
+                    dtIndexInfo = RequireMetadataTable(loadDataTable(sqlIndexInfo));
                 }
 
                 var functionCountMap = PostgreSqlFunctionCountMapBuilder.Build(dtFunctionInfo);
@@ -174,6 +184,11 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                     distinctViewNames = PostgreSqlViewSchemaOrganizer.Organize(viewContext);
                 }
 
+                using (TraceLogger.Time("Organize Index Info"))
+                {
+                    PostgreSqlIndexSchemaOrganizer.Organize(dtIndexInfo, options.TargetSchemaTable, options.DbConnectionName);
+                }
+
                 //Atomic callers receive candidates without changing shared keyword state.
                 if (onCollected != null)
                 {
@@ -219,6 +234,7 @@ namespace JasonQuery.Core.Database.Metadata.PostgreSql.QueryEditor
                 DataTableLifecycleHelper.DisposeDataTable(ref dtTableSchemaInfo);
                 DataTableLifecycleHelper.DisposeDataTable(ref dtTriggerInfo);
                 DataTableLifecycleHelper.DisposeDataTable(ref dtViewSchemaInfo);
+                DataTableLifecycleHelper.DisposeDataTable(ref dtIndexInfo);
             }
         }
     }
