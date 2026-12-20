@@ -133,7 +133,24 @@
 </value>
   </data>
   <metadata name="tsEditor.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>647, 54</value>
+    <value>190, 54</value>
+  </metadata>
+  <data name="btnHelp_RawDataMode.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
+    <value>
+        iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABGdBTUEAALGPC/xhBQAAAAlwSFlzAAAO
+        vAAADrwBlbxySQAAAeVJREFUOE+NkUFI21AYx3MRL8JOgkPFXnvyoujJY8ANUUd39jxQSILoUDR4KQiJ
+        CCLayxSjU0+CQidCUUTMsJYKtjCYoMJIL4JtUV+1muz9XxJ9bRX84M973/f9f/8mqVBeapyI48dEH48X
+        TDVRcMYSBRM95p7l9VKTJKAmiDaTurdi/4qTd0XH8YUec+zh85CXGjZJ4PvvW2PtrJAHUHyyXdm4U9k2
+        C8IePvg91C3lIKsZf24Z/KxHTtwcPmU/q3moIHyLXYnq4bVFF2EYbh5sJxKJ6AOS4tQ3NDoDksx6LiAM
+        PzgW0BfN6EupHPENMAOEfqyssxPiQ5bSOQKOBYQ2Lk3/1/2AiLHO7r6ozeFn8H+lHAv4/PNvljfz6pck
+        vbMn5Hysb2R3fveJciygYyH1agB998M6Cja3tlfAUMdC2g1omU+a8vZlyf8OIYCuS2a+4G+ZS7qvEJw6
+        0uXti+eP+B7RABKcPnI/YiB8ILbNxq3yp3jrCeBrm01Y4FgAqnYipnUtn+b5kH5JPqerCrh7OZWH3yW9
+        +jD8K1AzsmOIiyclIeWwuJjM14zuGPB76EtV02HVYFRrCu9aX1bTZGwvcwwQZy/tMa8aimrwecgbJW2K
+        grSlC8qWKSibNjtl2mNeUYLwH0MxeFG4IZjvAAAAAElFTkSuQmCC
+</value>
+  </data>
+  <metadata name="tsDataGrid.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
+    <value>421, 54</value>
   </metadata>
   <data name="btnNew.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
@@ -214,32 +231,32 @@
   <data name="btnExecuteCurrentBlock.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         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
-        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
+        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
 </value>
   </data>
   <data name="btnExecuteCurrentLine.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8
         YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAHhSURBVEhLvZVNSwJRFIaHIoK+2wTRPvoFLbOFaeaoEBj9
-        gv7G7DT8gKKiZdCyVeSipZucZtKhiCAQTVyY+V0ZlYFzm3O9I6NzFXGsB15m3sM9855R7h3m37hPv84i
-        hIaINUTotrhAbhuIybdF1iOW7H7hhJT6xr0v7Vi5i59QNLtKSgyjPDhl4Y5kYg2zzPHfJm+4FpflUVww
-        c/y7zRt5wkbBvRdDoM2ApLt2E2lnnH4hDwNnMmgMF8wevsIGhAQ2A2DdJ7xoAyAZsT4+CQagTUcTWa5D
-        DXjI5SbAo+NYHYeAGQTUAG0IbdpeBL2A+h/Ei8Up8M2A9jeRJQn1KtKCcQUjHxCQqlRmwLcEaEPqyrVX
-        wXoVV1D86hgAHooAbdJOIi0YCyd+QkCyXJ4Gr3s47fftRdALqAEtbwBXMINAFwBi/VdZMABtum4ibU02
-        fGJVGwA7uerwX6exGQCwD8zcYXMfMGvKUaE9i2hT0kSW61A3WjYrj+MCnEVOzVFhlPadzJg84ZKjj7Oo
-        XaSdHqD9iYyiHhWPhcIkLth8QsaqFLBRoE2nFVnWEfjYKEPXlE/wCC7EUoUlNiCW7QHxFBcMsHVws23a
-        DdfOpecVUmpwl6jOnSE0TKwhLqP5eXL71zDMLzzHlX9oOVc2AAAAAElFTkSuQmCC
+        gv7G7DQchcpFy6Blq8hFSzdpM+lQRBCIJi7M/K6MysC5zbnekdG5ijjWAy8z7+Geec8o9w7zb9xnXucR
+        QiPEGiJ0W1oit03E1Nsy6xHLdl44IaWBcR9Ke1bu4icUy62TEsMoD05buKBMrGFWuei3yRuuJ2R5HBfM
+        XPTd5o08YaPgPogj0LZf0l17ibQzTl4owMDZLJrABbMnWmX9QhKbIbDpE160AZCMWF80BQagTUcTWa5D
+        DXjI56fAo+N4A4eAGQbUAG0Ibdp+BL2A+h8kSqUZ8K2AzjeRJQn1K9KCcQUiHxCQrlbnwLcFaEMayrVf
+        wXoVV0D86hoAHooAbdJuIi0YCyd+QkCqUpkFr3s47fftR9ALqAFtbwBXMMNAFwBi+ascGIA2XS+RthZb
+        PrGmDYCdXHPw1xlshgDsAzN31NoHzIZyVGjPItqUNJHlOtSNlsvJk7gAZ5FTc1QYpXMnMyZPuOwY4Czq
+        FGmnB2h/IqOoR8VjsTiNCzafkLUqBWwUaNNpRZZ1BT42ytB15RM8hgvxdHGF9YsVu188xQUD7ARvdk37
+        4fq59LxGSk3ukrWFM4RGiTXEZaywSG7/Gob5BZ3ClVvhoaQDAAAAAElFTkSuQmCC
 </value>
   </data>
   <data name="btnCancelQuery.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
@@ -512,20 +529,6 @@
         ug5ZliEMQziOc57AnB5rZCT+RmjaBwj/E7tgyQ7LAAAAAElFTkSuQmCC
 </value>
   </data>
-  <data name="btnHelp_RawDataMode.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
-    <value>
-        iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABGdBTUEAALGPC/xhBQAAAAlwSFlzAAAO
-        vAAADrwBlbxySQAAAeVJREFUOE+NkUFI21AYx3MRL8JOgkPFXnvyoujJY8ANUUd39jxQSILoUDR4KQiJ
-        CCLayxSjU0+CQidCUUTMsJYKtjCYoMJIL4JtUV+1muz9XxJ9bRX84M973/f9f/8mqVBeapyI48dEH48X
-        TDVRcMYSBRM95p7l9VKTJKAmiDaTurdi/4qTd0XH8YUec+zh85CXGjZJ4PvvW2PtrJAHUHyyXdm4U9k2
-        C8IePvg91C3lIKsZf24Z/KxHTtwcPmU/q3moIHyLXYnq4bVFF2EYbh5sJxKJ6AOS4tQ3NDoDksx6LiAM
-        PzgW0BfN6EupHPENMAOEfqyssxPiQ5bSOQKOBYQ2Lk3/1/2AiLHO7r6ozeFn8H+lHAv4/PNvljfz6pck
-        vbMn5Hysb2R3fveJciygYyH1agB998M6Cja3tlfAUMdC2g1omU+a8vZlyf8OIYCuS2a+4G+ZS7qvEJw6
-        0uXti+eP+B7RABKcPnI/YiB8ILbNxq3yp3jrCeBrm01Y4FgAqnYipnUtn+b5kH5JPqerCrh7OZWH3yW9
-        +jD8K1AzsmOIiyclIeWwuJjM14zuGPB76EtV02HVYFRrCu9aX1bTZGwvcwwQZy/tMa8aimrwecgbJW2K
-        grSlC8qWKSibNjtl2mNeUYLwH0MxeFG4IZjvAAAAAElFTkSuQmCC
-</value>
-  </data>
   <data name="tabMessage.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABGdBTUEAALGPC/xhBQAAAAlwSFlzAAAO
@@ -564,7 +567,7 @@
     <value>&lt;?xml version="1.0"?&gt;&lt;Blob&gt;&lt;Styles type="C1.Win.C1TrueDBGrid.Design.ContextWrapper"&gt;&lt;Data&gt;Caption{AlignHorz:Center;}ColumnSelector{}Editor{}EvenRow{}FilterBar{}FilterWatermark{}Footer{}Group{Border:None,,0, 0, 0, 0;}Heading{BackColor:Control;Border:Flat,ControlDark,0, 0, 0, 0;}HeadingHot{}HighlightRow{BackColor:Highlight;}Inactive{}Normal{}OddRow{}RecordSelector{}RowSelector{}Selected{BackColor:Highlight;ForeColor:HighlightText;}Style17{}Style18{}Style19{}Style20{}Style21{}Style22{}Style23{}Style24{}Style25{}Style26{}Style27{}Style28{}Style29{}Style30{}Style31{}Style32{}Style33{}Style34{}Style35{}&lt;/Data&gt;&lt;/Styles&gt;&lt;Splits&gt;&lt;C1.Win.C1TrueDBGrid.MergeView Name="" AlternatingRowStyle="True" CaptionHeight="19" ColumnCaptionHeight="19" ColumnFooterHeight="19" FilterBorderStyle="Raised" MarqueeStyle="DottedCellBorder" RecordSelectorWidth="17" DefRecSelWidth="17" VerticalScrollGroup="1" HorizontalScrollGroup="1"&gt;&lt;CaptionStyle parent="Heading" me="Style29" /&gt;&lt;EditorStyle parent="Editor" me="Style21" /&gt;&lt;EvenRowStyle parent="EvenRow" me="Style27" /&gt;&lt;FilterBarStyle parent="FilterBar" me="Style34" /&gt;&lt;FilterWatermarkStyle parent="FilterWatermark" me="Style35" /&gt;&lt;FooterStyle parent="Footer" me="Style23" /&gt;&lt;GroupStyle parent="Group" me="Style31" /&gt;&lt;HeadingStyle parent="Heading" me="Style22" /&gt;&lt;HighLightRowStyle parent="HighlightRow" me="Style26" /&gt;&lt;InactiveStyle parent="Inactive" me="Style25" /&gt;&lt;OddRowStyle parent="OddRow" me="Style28" /&gt;&lt;RecordSelectorStyle parent="RecordSelector" me="Style30" /&gt;&lt;RowSelectorStyle parent="RowSelector" me="Style32" /&gt;&lt;ColumnSelectorStyle parent="ColumnSelector" me="Style33" /&gt;&lt;SelectedStyle parent="Selected" me="Style24" /&gt;&lt;Style parent="Normal" me="Style20" /&gt;&lt;ClientRect&gt;0, 0, 312, 185&lt;/ClientRect&gt;&lt;BorderSide&gt;0&lt;/BorderSide&gt;&lt;BorderStyle&gt;Sunken&lt;/BorderStyle&gt;&lt;/C1.Win.C1TrueDBGrid.MergeView&gt;&lt;/Splits&gt;&lt;NamedStyles&gt;&lt;Style parent="" me="Normal" /&gt;&lt;Style parent="Normal" me="Heading" /&gt;&lt;Style parent="Heading" me="Footer" /&gt;&lt;Style parent="Heading" me="Caption" /&gt;&lt;Style parent="Heading" me="Inactive" /&gt;&lt;Style parent="Normal" me="Selected" /&gt;&lt;Style parent="Normal" me="Editor" /&gt;&lt;Style parent="Normal" me="HighlightRow" /&gt;&lt;Style parent="Normal" me="EvenRow" /&gt;&lt;Style parent="Normal" me="OddRow" /&gt;&lt;Style parent="Heading" me="RecordSelector" /&gt;&lt;Style parent="Normal" me="FilterBar" /&gt;&lt;Style parent="FilterBar" me="FilterWatermark" /&gt;&lt;Style parent="Caption" me="Group" /&gt;&lt;Style parent="RecordSelector" me="RowSelector" /&gt;&lt;Style parent="Heading" me="ColumnSelector" /&gt;&lt;Style parent="Heading" me="HeadingHot" /&gt;&lt;/NamedStyles&gt;&lt;vertSplits&gt;1&lt;/vertSplits&gt;&lt;horzSplits&gt;1&lt;/horzSplits&gt;&lt;Layout&gt;None&lt;/Layout&gt;&lt;DefaultRecSelWidth&gt;17&lt;/DefaultRecSelWidth&gt;&lt;ClientArea&gt;0, 0, 312, 185&lt;/ClientArea&gt;&lt;PrintPageHeaderStyle parent="" me="Style17" /&gt;&lt;PrintPageFooterStyle parent="" me="Style18" /&gt;&lt;/Blob&gt;</value>
   </data>
   <metadata name="tsColumnFilter.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>17, 91</value>
+    <value>287, 54</value>
   </metadata>
   <data name="c1TrueDBGrid1.Images" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
@@ -576,19 +579,16 @@
   <data name="c1TrueDBGrid1.PropBag" xml:space="preserve">
     <value>&lt;?xml version="1.0"?&gt;&lt;Blob&gt;&lt;Styles type="C1.Win.C1TrueDBGrid.Design.ContextWrapper"&gt;&lt;Data&gt;Caption{AlignHorz:Center;}ColumnSelector{}Editor{}EvenRow{BackColor:Aqua;}FilterBar{}FilterWatermark{BackColor:Info;ForeColor:InfoText;}Footer{}Group{BackColor:ControlDark;ForeColor:0, 0, 192;Border:None,,0, 0, 0, 0;AlignHorz:General;AlignVert:Center;}Heading{BackColor:Control;ForeColor:ControlText;Border:Flat,ControlDark,0, 1, 0, 1;AlignVert:Center;WrapText:WrapWithOverflow;}HeadingHot{}HighlightRow{BackColor:Highlight;ForeColor:HighlightText;}Inactive{BackColor:InactiveCaption;ForeColor:InactiveCaptionText;}Normal{Font:Microsoft JhengHei UI, 9pt;}OddRow{}RecordSelector{AlignImage:Center;}RowSelector{}Selected{BackColor:Highlight;ForeColor:HighlightText;}Style17{}Style18{}Style19{}Style20{}Style21{}Style22{}Style23{}Style24{}Style25{}Style26{}Style27{}Style28{}Style29{}Style30{}Style31{}Style32{}Style33{}Style34{}Style35{}&lt;/Data&gt;&lt;/Styles&gt;&lt;Splits&gt;&lt;C1.Win.C1TrueDBGrid.MergeView Name="" AlternatingRowStyle="True" CaptionHeight="19" ColumnCaptionHeight="19" ColumnFooterHeight="19" FilterBorderStyle="Raised" MarqueeStyle="DottedCellBorder" RecordSelectorWidth="17" DefRecSelWidth="17" VerticalScrollGroup="1" HorizontalScrollGroup="1"&gt;&lt;CaptionStyle parent="Heading" me="Style29" /&gt;&lt;EditorStyle parent="Editor" me="Style21" /&gt;&lt;EvenRowStyle parent="EvenRow" me="Style27" /&gt;&lt;FilterBarStyle parent="FilterBar" me="Style34" /&gt;&lt;FilterWatermarkStyle parent="FilterWatermark" me="Style35" /&gt;&lt;FooterStyle parent="Footer" me="Style23" /&gt;&lt;GroupStyle parent="Group" me="Style31" /&gt;&lt;HeadingStyle parent="Heading" me="Style22" /&gt;&lt;HighLightRowStyle parent="HighlightRow" me="Style26" /&gt;&lt;InactiveStyle parent="Inactive" me="Style25" /&gt;&lt;OddRowStyle parent="OddRow" me="Style28" /&gt;&lt;RecordSelectorStyle parent="RecordSelector" me="Style30" /&gt;&lt;RowSelectorStyle parent="RowSelector" me="Style32" /&gt;&lt;ColumnSelectorStyle parent="ColumnSelector" me="Style33" /&gt;&lt;SelectedStyle parent="Selected" me="Style24" /&gt;&lt;Style parent="Normal" me="Style20" /&gt;&lt;ClientRect&gt;0, 0, 837, 210&lt;/ClientRect&gt;&lt;BorderSide&gt;0&lt;/BorderSide&gt;&lt;BorderStyle&gt;Sunken&lt;/BorderStyle&gt;&lt;/C1.Win.C1TrueDBGrid.MergeView&gt;&lt;/Splits&gt;&lt;NamedStyles&gt;&lt;Style parent="" me="Normal" /&gt;&lt;Style parent="Normal" me="Heading" /&gt;&lt;Style parent="Heading" me="Footer" /&gt;&lt;Style parent="Heading" me="Caption" /&gt;&lt;Style parent="Heading" me="Inactive" /&gt;&lt;Style parent="Normal" me="Selected" /&gt;&lt;Style parent="Normal" me="Editor" /&gt;&lt;Style parent="Normal" me="HighlightRow" /&gt;&lt;Style parent="Normal" me="EvenRow" /&gt;&lt;Style parent="Normal" me="OddRow" /&gt;&lt;Style parent="Heading" me="RecordSelector" /&gt;&lt;Style parent="Normal" me="FilterBar" /&gt;&lt;Style parent="FilterBar" me="FilterWatermark" /&gt;&lt;Style parent="Caption" me="Group" /&gt;&lt;Style parent="RecordSelector" me="RowSelector" /&gt;&lt;Style parent="Heading" me="ColumnSelector" /&gt;&lt;Style parent="Heading" me="HeadingHot" /&gt;&lt;/NamedStyles&gt;&lt;vertSplits&gt;1&lt;/vertSplits&gt;&lt;horzSplits&gt;1&lt;/horzSplits&gt;&lt;Layout&gt;None&lt;/Layout&gt;&lt;DefaultRecSelWidth&gt;17&lt;/DefaultRecSelWidth&gt;&lt;ClientArea&gt;0, 0, 837, 210&lt;/ClientArea&gt;&lt;PrintPageHeaderStyle parent="" me="Style17" /&gt;&lt;PrintPageFooterStyle parent="" me="Style18" /&gt;&lt;/Blob&gt;</value>
   </data>
-  <metadata name="tsDataGrid.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>151, 91</value>
-  </metadata>
   <data name="btnExportToFile.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8
         YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAFqSURBVDhPrY89SAJxGIdvb2xrbGxsDCIa2xoFI2oIGqSh
-        wQgayikioqGagqgIIUTICo0CvSIilUAirvCj5NQiv9JQTk/vzfftb3+PrnDwgYc7j+f3gkLHmDxNwrhL
-        /tNbubzBUmMmXHGoamDotCcFM6tnWiitWFn+G9NhBEoqGLp4+QZqXYMhr7ceSBQX2ETP6L4EOUUzdO5c
-        pgOo7fpZlZKfZjbjjGyHIFXWDB3cugPTwQNp9cRJNuMMbwYhWqxBpFCj539iy2acgbUbuM/VQIzlIRDN
-        g8OfAlHK0G/0JV2C94JCDbZsxulfFsGfVmHlJAyC5fhHm/MJgrEPehcfM9Rgy2acvqULEF9VCtB1d0x3
-        6PtAlhps2YzTO+8Gd6JKQdO9K1l/oPGXsMGWzTg9s0fgjFcoaNo6Rn2NA9hgy2acbosD7NEKBU19UlYn
-        fsMGWzbjdE3ZYSestCW2bNbC2C4I5jbFtjMIwhehaf4h4B5CMwAAAABJRU5ErkJggg==
+        wQgaqikcoqGagqgIIUTIihMK9IqIVAKJuMKPklOL/EpDOT29N9+3v/09usLBBx7uPJ7fCwpdY/osBZMe
+        5U9vlcomS82Z8iSgpoOps940zDlEPZxR7Sz/jeUoCmUNTF2+fAOtocOIz9cIJktLbGJk/ECGvKqbunCu
+        0AF09fpZk1OfVjbjjO2EIV3RTR3evgPL4QNp9yZINuOMboUgVqpDtFin539iy2acofUbuM/XQYoXIBgr
+        gCuQBknO0m/0JVOG96JKDbZsxhlckyCQ0cBxGgHBdvLjqvsJQvEPepces9Rgy2acgZULkF41CtANMW44
+        9H0gRw22bMbpXxRBTNYoaLl/pRgPNP8SNtiyGadv/hjciSoFLdvHqL95ABts2YzTa3OBM1aloKVfzhnE
+        b9hgy2acnhkn7EbUjsSWzdqY2APB2qHYdgdB+AKT2/4dNa7fjwAAAABJRU5ErkJggg==
 </value>
   </data>
   <data name="btnShowColumns.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
@@ -662,15 +662,15 @@
   <data name="btnHighlightAllGrid.Image" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
     <value>
         iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8
-        YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAHOSURBVDhPlZPLSwJRFMajXVG2iP6U1u2kRVSEURFto+hh
-        FBVSOdGiFwRp0YMgIbVQHE0yqIgeZKWlhjNazgOySK3MalMEznjzNldEnF4ffJu55/edew53cv6icswh
-        aV8mF1tXiFr06e+qHXcVKXHGQz1xAPeEXrt1l23o6HdVzziLhy2sm43x4Po18WUbEXnp1PrlqOR7fcHm
-        QAacsuns/rlL6+tApdmqnLAXDuLUMR3jsuCU189iD80aohohaUFYaabtdHJmMTBlJhku1/nVCBPUqHJI
-        JnfCzCrJATomDkLDcCVO75Zh+wUIFWYe3QoFltw8WHDxwODnAfucDQeicaAwUPuyqZM8hApSGALbV1EO
-        rPmEAOhVks+4CdzJkIk+gmMiLC3Myt7CIibZVSwEwgM4ZReHMZA7f/T4OKu5jgudEkBPpEPgOArj1WEF
-        5spHSKYa5sh68oEDzuA7mEEhqZvAnYxYby6+haFa9cyGKyw8mNPgG1ChEOI+DkZsQe+PsEzlKem1hsKw
-        03kyRLPpTKgPIlHMwoT7jdQe/JFQqbialvzjqpMP0GeO3LVo2XXZrFcGd4KOf1fdAllTNe22ScdOe6Rj
-        jub/uHz0uPQTpOrbwrWj0LcAAAAASUVORK5CYII=
+        YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAHOSURBVDhPlZPLSwJRFMajXdFjEf0prdtFi6gIpSLaStGT
+        okIqJ1zYA4Ks6EFUkGkYjSW6qIgeZPlIjWYynQdkkVqZ1qYInPHmda6IOL0++DZzz+879xzu5PxFlZit
+        qH2FXGxdI6To098lHXMWK3DGTb1wAHcH3nrWb9rQ0e+qnbGXjGyzLjbCg9u3eNJmIvTaqfF0oZLvlYQN
+        vgw45S3HY7Rbc92BSrNVPW4pHMKpMzrCZcEp7zgiT7JVohYhaUFYYaAtdGJmMTBlJhHete6ZRpigJrWt
+        aGI/yOhIDtARcRAahitw+qAcOypAqDCzajfgW3LxYMHJA72HB2w0G/aFY0Cup44kk+d5CBUk1/v2vGEO
+        bFwLAdA6ks+4CdzJ8BZ9CsdEWFqYkb2HRUyiq1gIhAdxyiIOYyB3/vT5eXb1NiZ0igMtkQ6B48g3vSdV
+        mDMfIZlqnCMbyCcO2P0fYAaFpG4Cd6I03l1+C0O1ahmTMyg8GKv/HahRCPEYA0qz/+pHWKJ2l/YZA0HY
+        6SIRsmyyxqePQ2FsmwkObFKH8EdCpeJqXvKMqc8/Qb8h9NCiYXcks1cSuBN0/LvqF8i6mimXuWLU2lsx
+        apP9x5Wqs7IvoMTbvFbZ5U0AAAAASUVORK5CYII=
 </value>
   </data>
   <data name="c1GridAutoCompleteForAll.Images" type="System.Drawing.Bitmap, System.Drawing" mimetype="application/x-microsoft.net.object.bytearray.base64">
@@ -747,15 +747,12 @@
 </value>
   </data>
   <metadata name="c1CommandHolder1.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>474, 54</value>
+    <value>17, 54</value>
   </metadata>
   <metadata name="$this.TrayHeight" type="System.Int32, mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089">
     <value>52</value>
   </metadata>
   <metadata name="tmrBackup.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>265, 91</value>
-  </metadata>
-  <metadata name="tmrHideMessageWelcome.TrayLocation" type="System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a">
-    <value>269, 54</value>
+    <value>535, 54</value>
   </metadata>
 </root>

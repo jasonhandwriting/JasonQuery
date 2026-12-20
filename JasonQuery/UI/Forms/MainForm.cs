@@ -50,6 +50,7 @@ namespace JasonQuery.UI.Forms
         private QueryForm _pendingFileWatchQuery;
         private bool _wasMainFormFocused = true;
         private bool _isFileWatchCheckInProgress;
+        private bool _deferFileOpeningPaint;
         private bool _isClosingTabPages;
         private bool _isClosingApplication;
         private HashSet<string> _MenuItems;
@@ -89,6 +90,9 @@ namespace JasonQuery.UI.Forms
         public MainForm()
         {
             InitializeComponent();
+
+            mnuRecentFiles.DropDownOpening += (sender, e) => LoadRecentList();
+
             InitializeSharedAutoReplace();
             InitializeSharedSqlNavigator();
             InitializeSharedLeftPanelHost();
@@ -1315,7 +1319,7 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
-            Application.UseWaitCursor = true;
+            using var openingVisualScope = new FileOpeningVisualScope(this);
 
             if (DatabaseSqlExecutor.CurrentDataSource != DataSourceType.None)
             {
@@ -1359,8 +1363,13 @@ namespace JasonQuery.UI.Forms
                 lblPrompt4NewConnection.Visible = true;
 
                 _hasLogicalWorkspaceConnection = false;
+                mnuRecentFiles.Enabled = false;
+
+                ClearRecentFilesMenu();
+
                 tabControl1.Visible = false;
                 splitContainerMainWorkspace.Visible = false;
+
                 RefreshSharedLeftPanelHostState();
             }
             else
@@ -1586,95 +1595,106 @@ namespace JasonQuery.UI.Forms
                     }
                 }
 
-                var isSpecifiedSqlFile = false; //是否有開啟選項裡面指定的 SQL 檔案
+                var startupSettings = QueryForm.LoadOpeningSettings();
+                var startupBatch = CreateRecentFileOpeningBatch();
 
-                if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile1) && File.Exists(MyGlobal.SpecifiedSqlFile1)) //20240301 檢查指定檔案是否存在
+                try
                 {
-                    isSpecifiedSqlFile = true;
-                    temp = CheckTabNameExist(); //取得下一個空白編號
-                    CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile1);
-                }
+                    var isSpecifiedSqlFile = false; //是否有開啟選項裡面指定的 SQL 檔案
 
-                if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile2) && !CheckOpenedFilePath(MyGlobal.SpecifiedSqlFile2) && File.Exists(MyGlobal.SpecifiedSqlFile2)) //20240301 檢查指定檔案是否存在
-                {
-                    isSpecifiedSqlFile = true;
-                    temp = CheckTabNameExist(); //取得下一個空白編號
-                    CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile2);
-                }
-
-                //20250320 統計開啟了幾個備份檔案
-                var fileOpenedCount = 0;
-
-                //20240302 檢查是否有暫存檔案需要開啟(還原)
-                //20250830 判斷是否有開啟檔案備案功能
-                if (AppConfigHelper.IsBackupFile)
-                {
-                    var temp2 = $"{MyGlobal.DomainUser.Replace("\\", "@")}{MyGlobal.Separator00A1}{JasonQueryRepository.DbMotherPid}{MyGlobal.Separator00A1}";
-                    var likeContent = temp2.Replace("'", "''");
-
-                    sbSql.Clear();
-                    sbSql.AppendLine("SELECT * FROM SystemConfig");
-                    sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                    sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                    sbSql.AppendLine("   AND AttributeKey = 'BackupFilename'");
-                    sbSql.AppendLine($"   AND AttributeValue LIKE '{likeContent}%'");
-                    sbSql.Append(" ORDER BY AttributeValue");
-
-                    sql = sbSql.ToString();
-
-                    var dtBackup = JasonQueryRepository.ExecQuery(sql);
-
-                    if (dtBackup?.Rows.Count > 0)
+                    if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile1) && File.Exists(MyGlobal.SpecifiedSqlFile1)) //20240301 檢查指定檔案是否存在
                     {
-                        var result = true;
+                        isSpecifiedSqlFile = true;
+                        temp = CheckTabNameExist(); //取得下一個空白編號
+                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile1, openingSettings: startupSettings, fileCompleted: startupBatch.Register());
+                    }
 
-                        if (AppConfigHelper.AskBeforeOpenUnsavedFiles)
+                    if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile2) && !CheckOpenedFilePath(MyGlobal.SpecifiedSqlFile2) && !TrySelectPendingFile(MyGlobal.SpecifiedSqlFile2) && File.Exists(MyGlobal.SpecifiedSqlFile2)) //20240301 檢查指定檔案是否存在
+                    {
+                        isSpecifiedSqlFile = true;
+                        temp = CheckTabNameExist(); //取得下一個空白編號
+
+                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile2, openingSettings: startupSettings, fileCompleted: startupBatch.Register());
+                    }
+
+                    //20250320 統計開啟了幾個備份檔案
+                    var fileOpenedCount = 0;
+
+                    //20240302 檢查是否有暫存檔案需要開啟(還原)
+                    //20250830 判斷是否有開啟檔案備案功能
+                    if (AppConfigHelper.IsBackupFile)
+                    {
+                        var temp2 = $"{MyGlobal.DomainUser.Replace("\\", "@")}{MyGlobal.Separator00A1}{JasonQueryRepository.DbMotherPid}{MyGlobal.Separator00A1}";
+                        var likeContent = temp2.Replace("'", "''");
+
+                        sbSql.Clear();
+                        sbSql.AppendLine("SELECT * FROM SystemConfig");
+                        sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+                        sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
+                        sbSql.AppendLine("   AND AttributeKey = 'BackupFilename'");
+                        sbSql.AppendLine($"   AND AttributeValue LIKE '{likeContent}%'");
+                        sbSql.Append(" ORDER BY AttributeValue");
+
+                        sql = sbSql.ToString();
+
+                        var dtBackup = JasonQueryRepository.ExecQuery(sql);
+
+                        if (dtBackup?.Rows.Count > 0)
                         {
-                            var message = LocalizationHelper.GetLanguageString("Do you want to open \"All unsaved files\" ?\r\nThere are {QTY} file(s) in total.", "form", GetType().Name, "msg", "AskMeBeforeOpenUnsavedFiles", "Text").Replace("{QTY}", dtBackup.Rows.Count.ToString());
+                            var result = true;
 
-                            if (MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                            if (AppConfigHelper.AskBeforeOpenUnsavedFiles)
                             {
-                                result = false;
-                            }
-                        }
+                                var message = LocalizationHelper.GetLanguageString("Do you want to open \"All unsaved files\" ?\r\nThere are {QTY} file(s) in total.", "form", GetType().Name, "msg", "AskMeBeforeOpenUnsavedFiles", "Text").Replace("{QTY}", dtBackup.Rows.Count.ToString());
 
-                        if (result)
-                        {
-                            foreach (DataRow dr in dtBackup?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
-                            {
-                                var tabTitle = dr.GetSafeString("AttributeText"); //TabTile(主畫面的頁籤要顯示的文字，若已存檔是檔名；若未存檔則是 *SQL Editor 1 之類的
-                                var attributeValue = dr.GetSafeString("AttributeValue");
-                                var fileNameBackup = $"{AppConfigHelper.BackupPath}{attributeValue}"; //暫存檔的完整路徑+檔案名稱
-                                var fileNameSaved = dr.GetSafeString("AttributeText2"); //使用者實際存檔的完整路徑+檔案名稱(此變數若為空值，表示使用者當初並未儲檔)
-                                var backupCurrentPosition = dr.GetSafeString("AttributeName"); //暫存檔內容的當時游標所在位置
-
-                                int.TryParse(backupCurrentPosition, out var backupCurrentPosition2); //如果是空值，轉換為數字 0
-
-                                if (File.Exists(fileNameBackup))
+                                if (MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                                 {
-                                    CreateNewTab("Query3", tabTitle, fileNameBackup, fileNameSaved, backupCurrentPosition2.ToString()); //開啟備份的暫存檔案，但實際要指向已存檔的完整檔案(若當初未存檔，則是空值)
-
-                                    isSpecifiedSqlFile = true;
-                                    fileOpenedCount++;
+                                    result = false;
                                 }
-                                else
+                            }
+
+                            if (result)
+                            {
+                                foreach (DataRow dr in dtBackup?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                 {
-                                    //暫存檔案已不存在，將此筆 Record 刪除，避免下次又重複開啟此暫存檔案
-                                    MyGlobal.DeleteBackupFileInfo(fileNameBackup);
+                                    var tabTitle = dr.GetSafeString("AttributeText"); //TabTile(主畫面的頁籤要顯示的文字，若已存檔是檔名；若未存檔則是 *SQL Editor 1 之類的
+                                    var attributeValue = dr.GetSafeString("AttributeValue");
+                                    var fileNameBackup = $"{AppConfigHelper.BackupPath}{attributeValue}"; //暫存檔的完整路徑+檔案名稱
+                                    var fileNameSaved = dr.GetSafeString("AttributeText2"); //使用者實際存檔的完整路徑+檔案名稱(此變數若為空值，表示使用者當初並未儲檔)
+                                    var backupCurrentPosition = dr.GetSafeString("AttributeName"); //暫存檔內容的當時游標所在位置
+
+                                    int.TryParse(backupCurrentPosition, out var backupCurrentPosition2); //如果是空值，轉換為數字 0
+
+                                    if (File.Exists(fileNameBackup))
+                                    {
+                                        CreateNewTab("Query3", tabTitle, fileNameBackup, fileNameSaved, backupCurrentPosition2.ToString(), openingSettings: startupSettings); //開啟備份的暫存檔案，但實際要指向已存檔的完整檔案(若當初未存檔，則是空值)
+
+                                        isSpecifiedSqlFile = true;
+                                        fileOpenedCount++;
+                                    }
+                                    else
+                                    {
+                                        //暫存檔案已不存在，將此筆 Record 刪除，避免下次又重複開啟此暫存檔案
+                                        MyGlobal.DeleteBackupFileInfo(fileNameBackup);
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                if (!isSpecifiedSqlFile)
-                {
-                    var tab = CheckTabNameExist();
-
-                    if (!CheckTabNameExist(tab))
+                    if (!isSpecifiedSqlFile)
                     {
-                        CreateNewTab("Query", tab); //連線後，開啟第一個空白頁籤
+                        var tab = CheckTabNameExist();
+
+                        if (!CheckTabNameExist(tab))
+                        {
+                            CreateNewTab("Query", tab, openingSettings: startupSettings); //連線後，開啟第一個空白頁籤
+                        }
                     }
+                }
+                finally
+                {
+                    startupBatch.FinishRegistration();
                 }
             }
 
@@ -1711,8 +1731,6 @@ namespace JasonQuery.UI.Forms
             {
                 CompleteSharedSchemaExplorerStartup();
             }
-
-            Application.UseWaitCursor = false;
 
             return true;
         }
@@ -2068,7 +2086,7 @@ namespace JasonQuery.UI.Forms
             LoadMainFormIconStyle();
 
             //載入最近使用清單與我的最愛
-            LoadRecentList();
+            PrepareRecentFilesMenu();
             LoadMyFavoriteFiles();
 
             RefreshSharedAutoReplace(dtData);
@@ -2519,12 +2537,17 @@ namespace JasonQuery.UI.Forms
 
         private void MainForm_FormClosed(object sender, FormClosedEventArgs e)
         {
-            DisposeSharedAutoReplace();
-            DisposeSharedSqlNavigator();
-            DisposeSharedTabList();
-            DisposeSharedLeftPanelHost();
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.FormClosed", context: null);
 
-            MessageBoxManager.Unregister();
+            using (TraceLogger.Time("Performance.UI", "MainForm.Close.DisposeSharedWorkspace", context: null))
+            {
+                DisposeSharedAutoReplace();
+                DisposeSharedSqlNavigator();
+                DisposeSharedTabList();
+                DisposeSharedLeftPanelHost();
+
+                MessageBoxManager.Unregister();
+            }
 
             //Skip nonessential local DB writes after Windows has confirmed session ending.
             if (e.CloseReason == CloseReason.WindowsShutDown)
@@ -2532,15 +2555,18 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            //記錄位置
-            if (Location.X > 0)
+            using (TraceLogger.Time("Performance.UI", "MainForm.Close.SaveWindowLocation", context: null))
             {
-                JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationX", Location.X.ToString());
-            }
+                //記錄位置
+                if (Location.X > 0)
+                {
+                    JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationX", Location.X.ToString());
+                }
 
-            if (Location.Y > 0)
-            {
-                JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationY", Location.Y.ToString());
+                if (Location.Y > 0)
+                {
+                    JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationY", Location.Y.ToString());
+                }
             }
         }
 
@@ -2624,6 +2650,8 @@ namespace JasonQuery.UI.Forms
 
         private bool CloseTabPages(TabPage[] targets, bool restoreEmptyEditor = true)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CloseTabPages", context: null);
+
             if (_isClosingTabPages || _isFileWatchCheckInProgress || IsDisposed || Disposing
                 || (_isClosingApplication && restoreEmptyEditor))
             {
@@ -2715,7 +2743,10 @@ namespace JasonQuery.UI.Forms
                     RemoveClosedTabPage(tabPage);
                 }
 
-                MyGlobal.DeleteBackupFileInfo(backupIdentity);
+                using (TraceLogger.Time("Performance.UI", "MainForm.CloseTab.DeleteBackup", context: null))
+                {
+                    query.CleanupEditorBackup(backupIdentity);
+                }
 
                 return true;
             }
@@ -2795,6 +2826,8 @@ namespace JasonQuery.UI.Forms
 
         private bool TryDispatchQueryTabClose(QueryForm query, string tabIdentity)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CloseQuery.Dispatch", context: null);
+
             var request = $"CloseQueryForm`{tabIdentity};";
             var processing = $"CloseQueryForm`+{tabIdentity}+;";
             var cancelled = $"CloseQueryForm`{tabIdentity}|CANCEL;";
@@ -2833,6 +2866,8 @@ namespace JasonQuery.UI.Forms
 
         private void RemoveClosedTabPage(TabPage tabPage)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.RemoveClosedTabPage", context: null);
+
             if (!ContainsTabPage(tabPage))
             {
                 return;
@@ -2843,9 +2878,16 @@ namespace JasonQuery.UI.Forms
                 _schemaBrowserSqlEditor = null;
             }
 
-            tabPage.Dispose();
-            tabControl1.TabPages.Remove(tabPage);
-            MyGlobal.ClearMemory();
+            using (TraceLogger.Time("Performance.UI", "MainForm.RemoveClosedTabPage.DisposeAndRemove", context: null))
+            {
+                tabPage.Dispose();
+                tabControl1.TabPages.Remove(tabPage);
+            }
+
+            using (TraceLogger.Time("Performance.UI", "MainForm.RemoveClosedTabPage.ClearMemory", context: null))
+            {
+                MyGlobal.ClearMemory();
+            }
         }
 
         private void RemoveDiscardedQueryTab(QueryForm query)
@@ -2868,13 +2910,24 @@ namespace JasonQuery.UI.Forms
             RequestSelectedFileWatchCheck();
         }
 
-        private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "")
+        private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "", QueryForm.OpeningSettingsSnapshot openingSettings = null, Action<string> fileCompleted = null)
         {
-            CreateNewTabCore(functionName, tabTitle, optional, optional2, optional3, null);
+            var page = CreateNewTabCore(functionName, tabTitle, optional, optional2, optional3, null, openingSettings, fileCompleted);
+
+            if (page?.Control is QueryForm query)
+            {
+                query.ReleaseHostFileOpen();
+            }
+            else
+            {
+                fileCompleted?.Invoke(null);
+            }
         }
 
-        private TabPage CreateNewTabCore(string functionName, string tabTitle, string optional, string optional2, string optional3, SchemaExplorerSelectionInfo initialSchemaSelection)
+        private TabPage CreateNewTabCore(string functionName, string tabTitle, string optional, string optional2, string optional3, SchemaExplorerSelectionInfo initialSchemaSelection, QueryForm.OpeningSettingsSnapshot openingSettings = null, Action<string> fileCompleted = null)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CreateNewTab", context: null);
+
             Control controlToAdd = null;
             TabPage tabPage = null;
             var previousPage = tabControl1.SelectedTab;
@@ -2886,14 +2939,11 @@ namespace JasonQuery.UI.Forms
                 var now = DateTime.Now;
                 var accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
 
-                //Keep the established timestamp identity format; a second Browser may open in the same millisecond.
-                if (functionName == MyGlobal.SchemaBrowserTabName)
+                //Keep the established timestamp identity format; rapid tab creation must not reuse it.
+                while (tabControl1.TabPages.Cast<TabPage>().Any(page => string.Equals(page.AccessibleDescription, accessibleDescription, StringComparison.Ordinal)))
                 {
-                    while (tabControl1.TabPages.Cast<TabPage>().Any(page => string.Equals(page.AccessibleDescription, accessibleDescription, StringComparison.Ordinal)))
-                    {
-                        now = now.AddMilliseconds(1);
-                        accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
-                    }
+                    now = now.AddMilliseconds(1);
+                    accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
                 }
 
                 //20240301 記錄備份的訊息
@@ -2909,6 +2959,9 @@ namespace JasonQuery.UI.Forms
                         {
                             _queryForm = new QueryForm
                             {
+                                InitialOpeningSettings = openingSettings,
+                                DeferOpeningPaint = _deferFileOpeningPaint,
+                                OpenDroppedFiles = paths => OpenFileSelection(paths),
                                 MdiParent = this,
                                 DatabaseSwitchHost = this,
                                 SharedAutoReplaceMapProvider = GetSharedAutoReplaceMap,
@@ -2943,6 +2996,11 @@ namespace JasonQuery.UI.Forms
                                             }
                                     }
                                 }
+                            }
+
+                            if (_queryForm.AccessibleDefaultActionDescription.StartsWith("OPEN", StringComparison.Ordinal))
+                            {
+                                _queryForm.PrepareHostFileOpen(fileCompleted);
                             }
 
                             _queryForm.AccessibleDescription = accessibleDescription;
@@ -3114,6 +3172,11 @@ namespace JasonQuery.UI.Forms
             }
             catch (Exception ex)
             {
+                if (controlToAdd is QueryForm failedQuery)
+                {
+                    failedQuery.CancelHostFileOpen();
+                }
+
                 //Do not dispose or repurpose an existing Browser on a failed targeted open.
                 if (initialSchemaSelection != null && controlToAdd is SchemaBrowserForm failedBrowser)
                 {
@@ -3209,6 +3272,22 @@ namespace JasonQuery.UI.Forms
             foreach (TabPage tabPage in tabControl1.TabPages)
             {
                 if (!(tabPage.Control is TForm form) || form.IsDisposed || form.Disposing)
+                {
+                    continue;
+                }
+
+                tabPage.Selected = true;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TrySelectPendingFile(string filePath)
+        {
+            foreach (TabPage tabPage in tabControl1.TabPages)
+            {
+                if (!(tabPage.Control is QueryForm query) || !query.MatchesPendingFilePath(filePath))
                 {
                     continue;
                 }
@@ -4193,7 +4272,7 @@ namespace JasonQuery.UI.Forms
                     else if (info.Length > 8 && info.StartsWith("OPENFILE", StringComparison.OrdinalIgnoreCase))
                     {
                         info = info.Substring(9);
-                        SaveRecentList(info, true);
+                        OpenFileSelection(new[] { info }, "Query1");
                     }
                 }
             }
@@ -4703,19 +4782,46 @@ namespace JasonQuery.UI.Forms
             CreateNewTab("Query", CheckTabNameExist()); //開新檔案的按鈕：開啟一個空白的 SQL Editor
         }
 
+        private void ClearRecentFilesMenu()
+        {
+            var items = mnuRecentFiles.DropDownItems.Cast<ToolStripItem>().ToArray();
+
+            mnuRecentFiles.DropDownItems.Clear();
+
+            foreach (var item in items)
+            {
+                item.Dispose();
+            }
+        }
+
+        private void PrepareRecentFilesMenu()
+        {
+            ClearRecentFilesMenu();
+
+            mnuRecentFiles.DropDownItems.Add(new ToolStripMenuItem("—") { Enabled = false });
+            mnuRecentFiles.Enabled = _hasLogicalWorkspaceConnection;
+        }
+
         private void LoadRecentList()
         {
             var i = 0;
+            var recentFiles = new List<string>();
 
-            _mruList.Clear();
-            mnuRecentFiles.DropDownItems.Clear();
+            if (!_hasLogicalWorkspaceConnection)
+            {
+                return;
+            }
+
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.LoadRecentList", context: null);
+
+            ClearRecentFilesMenu();
 
             try
             {
                 var sbSql = new StringBuilder();
 
                 sbSql.AppendLine("SELECT AttributeText FROM SystemConfig");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser.Replace("'", "''")}'");
                 sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
                 sbSql.AppendLine("   AND AttributeKey = 'RecentFile'");
                 sbSql.Append(" ORDER BY AttributeDate DESC");
@@ -4731,7 +4837,7 @@ namespace JasonQuery.UI.Forms
                         var attributeText = dr.GetSafeString("AttributeText");
 
                         i++;
-                        _mruList.Enqueue(attributeText);
+                        recentFiles.Add(attributeText);
                     }
                     else
                     {
@@ -4750,7 +4856,7 @@ namespace JasonQuery.UI.Forms
 
             if (i == 0)
             {
-                mnuRecentFiles.Enabled = false;
+                mnuRecentFiles.DropDownItems.Add(new ToolStripMenuItem("—") { Enabled = false });
             }
             else
             {
@@ -4766,12 +4872,12 @@ namespace JasonQuery.UI.Forms
 
                 k = 2; //因為前面有加上一個 "Empty Recent Files List" and "-"，所以這裡要改成從 2 開始，否則不會觸發 menu event
 
-                foreach (var fileRecent in _mruList.Select(item => new ToolStripMenuItem(item)))
+                foreach (var fileRecent in recentFiles)
                 {
                     //獨立下拉功能表
-                    mnuRecentFiles.DropDownItems.Add($"{k - 1}: {Path.GetFileName(fileRecent.ToString())}"); //add the menu to "recent" menu
-                    mnuRecentFiles.DropDownItems[k].ToolTipText = fileRecent.ToString();
-                    mnuRecentFiles.DropDownItems[k].Tag = fileRecent.ToString();
+                    mnuRecentFiles.DropDownItems.Add($"{k - 1}: {Path.GetFileName(fileRecent)}"); //add the menu to "recent" menu
+                    mnuRecentFiles.DropDownItems[k].ToolTipText = fileRecent;
+                    mnuRecentFiles.DropDownItems[k].Tag = fileRecent;
                     mnuRecentFiles.DropDownItems[k].Click += RecentFileClick;
 
                     k++;
@@ -4779,86 +4885,43 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void SaveRecentList(string path, bool needInformChildForm = false, bool shouldEmptyRecentList = false)
+        private void SaveRecentList(string path)
         {
-            string sql;
-            var sbSql = new StringBuilder();
+            SaveRecentList(new[] { path }, MyGlobal.DomainUser, JasonQueryRepository.DbMotherPid);
+        }
+
+        private void SaveRecentList(IReadOnlyList<string> paths, string domainUser, string motherPid)
+        {
+            if (!_hasLogicalWorkspaceConnection || paths.Count == 0
+                || !string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
+                || !string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.SaveRecentList", context: null);
 
             try
             {
-                if (shouldEmptyRecentList)
-                {
-                    sbSql.AppendLine("DELETE FROM SystemConfig");
-                    sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                    sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                    sbSql.Append("   AND AttributeKey = 'RecentFile'");
-
-                    sql = sbSql.ToString();
-                    JasonQueryRepository.ExecNonQuery(sql);
-
-                    mnuRecentFiles.DropDownItems.Clear();
-                    return;
-                }
-
-                path = path.Replace("'", "''");
-                sbSql.AppendLine("SELECT * FROM SystemConfig");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                sbSql.AppendLine("   AND AttributeKey = 'RecentFile'");
-                sbSql.Append($"   AND AttributeText = '{path}'");
-
-                sql = sbSql.ToString();
-
-                var dtRecent = JasonQueryRepository.ExecQuery(sql);
-
-                if (dtRecent?.Rows.Count > 0)
-                {
-                    sbSql.Clear();
-                    sbSql.AppendLine("UPDATE SystemConfig");
-                    sbSql.AppendLine($"   SET AttributeDate = '{MyGlobal.DateTimeNow()}'");
-                    sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                    sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                    sbSql.AppendLine("   AND AttributeKey = 'RecentFile'");
-                    sbSql.Append($"   AND AttributeText = '{path}'");
-
-                    sql = sbSql.ToString();
-                    JasonQueryRepository.ExecNonQuery(sql);
-                }
-                else
-                {
-                    sbSql.Clear();
-                    sbSql.AppendLine("INSERT INTO SystemConfig");
-                    sbSql.AppendLine("       (DomainUser, MPID, AttributeKey, AttributeText, AttributeDate)");
-                    sbSql.Append($"VALUES ('{MyGlobal.DomainUser}', {JasonQueryRepository.DbMotherPid}, 'RecentFile', '{path}', '{MyGlobal.DateTimeNow()}')");
-
-                    sql = sbSql.ToString();
-                    JasonQueryRepository.ExecNonQuery(sql);
-                }
-
-                //Reload
-                LoadRecentList();
-
-                //是否需要傳訊息給子表單
-                if (!needInformChildForm)
-                {
-                    return;
-                }
-
-                if (CheckOpenedFilePath(path))
-                {
-                    return;
-                }
-
-                var tabName = CheckTabNameExist();
-
-                CreateNewTab("Query1", tabName, path);
+                JasonQueryRepository.SaveRecentFiles(paths, domainUser, motherPid);
             }
             catch (Exception ex)
             {
-                var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
-
-                MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                ExceptionDialogService.Show(this, ex);
             }
+        }
+
+        private void EmptyRecentFiles()
+        {
+            var domainUser = MyGlobal.DomainUser.Replace("'", "''");
+            var sbSql = new StringBuilder();
+
+            sbSql.AppendLine("DELETE FROM SystemConfig");
+            sbSql.AppendLine($" WHERE DomainUser = '{domainUser}'");
+            sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
+            sbSql.Append("   AND AttributeKey = 'RecentFile'");
+
+            JasonQueryRepository.ExecNonQuery(sbSql.ToString());
         }
 
         private void RemoveRecentFiles(string path)
@@ -4869,7 +4932,7 @@ namespace JasonQuery.UI.Forms
 
                 path = path.Replace("'", "''");
                 sbSql.AppendLine("DELETE FROM SystemConfig");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser.Replace("'", "''")}'");
                 sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
                 sbSql.AppendLine("   AND AttributeKey = 'RecentFile'");
                 sbSql.Append($"   AND AttributeText = '{path}'");
@@ -4877,7 +4940,6 @@ namespace JasonQuery.UI.Forms
                 var sql = sbSql.ToString();
 
                 JasonQueryRepository.ExecNonQuery(sql);
-                LoadRecentList();
             }
             catch (Exception ex)
             {
@@ -4907,12 +4969,11 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
-                SaveRecentList(fileName, false, true);
-                LoadRecentList();
+                EmptyRecentFiles();
             }
             else
             {
-                SaveRecentList(fileName, true);
+                OpenFileSelection(new[] { fileName }, "Query1");
             }
         }
 
@@ -5076,6 +5137,8 @@ namespace JasonQuery.UI.Forms
 
         private bool BeforeCloseApplication()
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.BeforeCloseApplication", context: null);
+
             if (_isClosingApplication || _isClosingTabPages || _isFileWatchCheckInProgress || IsDisposed || Disposing)
             {
                 return false;
@@ -5090,51 +5153,54 @@ namespace JasonQuery.UI.Forms
 
                 var sb = new StringBuilder();
 
-                sb.Append("CloseQueryFormAndCheckCommit`");
-
-                //判斷是否需要 Commit，由使用者決定
-                foreach (TabPage theTab in tabControl1.TabPages)
+                using (TraceLogger.Time("Performance.UI", "MainForm.Close.TransactionCheck", context: null))
                 {
-                    var accessibleDescription = theTab.AccessibleDescription;
+                    sb.Append("CloseQueryFormAndCheckCommit`");
 
-                    if (theTab.Control is QueryForm)
+                    //判斷是否需要 Commit，由使用者決定
+                    foreach (TabPage theTab in tabControl1.TabPages)
                     {
-                        sb.Append(accessibleDescription).Append(';');
-                    }
-                }
+                        var accessibleDescription = theTab.AccessibleDescription;
 
-                MyGlobal.GlobalTemp = sb.ToString();
-
-                if (string.IsNullOrEmpty(MyGlobal.GlobalTemp) || MyGlobal.GlobalTemp == "CloseQueryFormAndCheckCommit`") //沒有開啟 Editor，所以不需要 Commit
-                {
-                    if (TransactionRecoveryState.Current.IsRequired)
-                    {
-                        if (!TransactionRecoveryState.Current.TryConfirmClose(() =>
-                            MessageBox.Show(this, DatabaseTransactionActionHelper.GetRecoveryCloseConsentMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
+                        if (theTab.Control is QueryForm)
                         {
-                            MyGlobal.GlobalTemp = string.Empty;
-                            return false;
+                            sb.Append(accessibleDescription).Append(';');
+                        }
+                    }
+
+                    MyGlobal.GlobalTemp = sb.ToString();
+
+                    if (string.IsNullOrEmpty(MyGlobal.GlobalTemp) || MyGlobal.GlobalTemp == "CloseQueryFormAndCheckCommit`") //沒有開啟 Editor，所以不需要 Commit
+                    {
+                        if (TransactionRecoveryState.Current.IsRequired)
+                        {
+                            if (!TransactionRecoveryState.Current.TryConfirmClose(() =>
+                                MessageBox.Show(this, DatabaseTransactionActionHelper.GetRecoveryCloseConsentMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes))
+                            {
+                                MyGlobal.GlobalTemp = string.Empty;
+                                return false;
+                            }
+
+                            MyGlobal.CommitRollbackCheck = QueryForm.RecoveryCloseApproved;
+                        }
+                        else
+                        {
+                            MyGlobal.CommitRollbackCheck = 0;
                         }
 
-                        MyGlobal.CommitRollbackCheck = QueryForm.RecoveryCloseApproved;
+                        MyGlobal.GlobalTemp = string.Empty; //沒有開啟 Editor
                     }
-                    else
+
+                    while (MyGlobal.CommitRollbackCheck == -1 && !string.IsNullOrEmpty(MyGlobal.GlobalTemp))
                     {
-                        MyGlobal.CommitRollbackCheck = 0;
+                        Application.DoEvents();
                     }
 
-                    MyGlobal.GlobalTemp = string.Empty; //沒有開啟 Editor
-                }
-
-                while (MyGlobal.CommitRollbackCheck == -1 && !string.IsNullOrEmpty(MyGlobal.GlobalTemp))
-                {
-                    Application.DoEvents();
-                }
-
-                if (MyGlobal.CommitRollbackCheck == 2)
-                {
-                    //使用者取消，不用關閉了
-                    return false; //這裡要用 return，否則程式還是會被整個關閉
+                    if (MyGlobal.CommitRollbackCheck == 2)
+                    {
+                        //使用者取消，不用關閉了
+                        return false; //這裡要用 return，否則程式還是會被整個關閉
+                    }
                 }
 
                 var recoveryCloseApproved = MyGlobal.CommitRollbackCheck == QueryForm.RecoveryCloseApproved;
@@ -5144,50 +5210,53 @@ namespace JasonQuery.UI.Forms
 
                 //20240802 判斷是否有異動 SchemaBrowser 內容，並詢問是否要繼續「關閉」JasonQuery
                 #region 關閉 SchemaBrowser Form !
-                sb.Clear();
-                sb.Append("CloseSchemaBrowserForm`");
-
-                foreach (TabPage theTab in tabControl1.TabPages)
+                using (TraceLogger.Time("Performance.UI", "MainForm.Close.SchemaBrowserCheck", context: null))
                 {
-                    var tabAccessibleDescription = theTab.AccessibleDescription;
+                    sb.Clear();
+                    sb.Append("CloseSchemaBrowserForm`");
 
-                    if (theTab.Control is SchemaBrowserForm)
+                    foreach (TabPage theTab in tabControl1.TabPages)
                     {
-                        sb.Append(tabAccessibleDescription).Append(";");
+                        var tabAccessibleDescription = theTab.AccessibleDescription;
+
+                        if (theTab.Control is SchemaBrowserForm)
+                        {
+                            sb.Append(tabAccessibleDescription).Append(";");
+                        }
                     }
-                }
 
-                MyGlobal.GlobalTemp = sb.ToString();
-
-                if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
-                {
-                    MyGlobal.GlobalTemp = string.Empty; //沒有開啟 SchemaBrowser
-                }
-
-                var isCancelClose = false;
-
-                while (!string.IsNullOrEmpty(MyGlobal.GlobalTemp))
-                {
-                    if (MyGlobal.GlobalTemp.Contains("|CANCEL;"))
-                    {
-                        MyGlobal.GlobalTemp = string.Empty;
-                        isCancelClose = true;
-
-                        break;
-                    }
+                    MyGlobal.GlobalTemp = sb.ToString();
 
                     if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
                     {
-                        MyGlobal.GlobalTemp = string.Empty;
-                        break;
+                        MyGlobal.GlobalTemp = string.Empty; //沒有開啟 SchemaBrowser
                     }
 
-                    Application.DoEvents();
-                }
+                    var isCancelClose = false;
 
-                if (isCancelClose)
-                {
-                    return false;
+                    while (!string.IsNullOrEmpty(MyGlobal.GlobalTemp))
+                    {
+                        if (MyGlobal.GlobalTemp.Contains("|CANCEL;"))
+                        {
+                            MyGlobal.GlobalTemp = string.Empty;
+                            isCancelClose = true;
+
+                            break;
+                        }
+
+                        if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
+                        {
+                            MyGlobal.GlobalTemp = string.Empty;
+                            break;
+                        }
+
+                        Application.DoEvents();
+                    }
+
+                    if (isCancelClose)
+                    {
+                        return false;
+                    }
                 }
                 #endregion
 
@@ -5229,6 +5298,8 @@ namespace JasonQuery.UI.Forms
 
         private void ReleaseRecoveryConnectionBeforeExit()
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.ReleaseRecoveryConnection", context: null);
+
             //Called only after explicit Recovery consent and successful existing close checks.
             //Normal provider resource cleanup is not evidence of transaction completion.
             var disconnected = false;
@@ -5292,6 +5363,8 @@ namespace JasonQuery.UI.Forms
 
         private bool TryPersistDirtyEditorBackupsBeforeClose()
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.PersistDirtyBackups", context: null);
+
             foreach (TabPage tabPage in tabControl1.TabPages)
             {
                 if (tabPage.Control is QueryForm query && query.IsEditorDirty && !query.TryPersistEditorBackup())
@@ -5305,6 +5378,8 @@ namespace JasonQuery.UI.Forms
 
         private bool CloseTabBeforeCloseApplication()
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.SaveDirtyEditors", context: null);
+
             var targets = tabControl1.TabPages.Cast<TabPage>()
                                      .Where(tabPage => tabPage.Control is QueryForm query && query.IsEditorDirty)
                                      .ToArray();
@@ -5402,9 +5477,207 @@ namespace JasonQuery.UI.Forms
             OpenFile();
         }
 
+        //Keep the existing synchronous editor lifecycle; defer only forced opening paints.
+        private sealed class FileOpeningVisualScope : IDisposable
+        {
+            private readonly MainForm _owner;
+            private readonly bool _previousDeferOpeningPaint;
+            private readonly bool _previousUseWaitCursor;
+            private readonly Cursor _previousCursor;
+            private bool _disposed;
+
+            internal FileOpeningVisualScope(MainForm owner)
+            {
+                using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpeningVisualScope.Enter", context: null);
+
+                _owner = owner;
+                _previousDeferOpeningPaint = owner._deferFileOpeningPaint;
+                _previousUseWaitCursor = Application.UseWaitCursor;
+                _previousCursor = Cursor.Current;
+
+                try
+                {
+                    owner._deferFileOpeningPaint = true;
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
+                }
+                catch
+                {
+                    Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpeningVisualScope.Exit", context: null);
+
+                _disposed = true;
+                _owner._deferFileOpeningPaint = _previousDeferOpeningPaint;
+
+                try
+                {
+                    //Only the outer scope requests a repaint; a hidden startup host paints normally when shown.
+                    if (!_previousDeferOpeningPaint && !_owner.IsDisposed && !_owner.Disposing
+                        && _owner.tabControl1.IsHandleCreated && _owner.tabControl1.Visible)
+                    {
+                        _owner.tabControl1.Invalidate(true);
+                    }
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = _previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = _previousCursor;
+                    }
+                }
+            }
+        }
+
+        private sealed class RecentFileOpeningBatch
+        {
+            private readonly Action<IReadOnlyList<string>> _publish;
+            private readonly List<string> _paths = new List<string>();
+            private int _pending;
+            private bool _registrationFinished;
+            private bool _published;
+
+            internal RecentFileOpeningBatch(Action<IReadOnlyList<string>> publish)
+            {
+                _publish = publish;
+            }
+
+            internal Action<string> Register()
+            {
+                var index = _paths.Count;
+                _paths.Add(null);
+                _pending++;
+
+                var completed = false;
+
+                return path =>
+                {
+                    if (completed)
+                    {
+                        return;
+                    }
+
+                    completed = true;
+                    _paths[index] = path;
+                    _pending--;
+                    PublishIfComplete();
+                };
+            }
+
+            internal void FinishRegistration()
+            {
+                _registrationFinished = true;
+                PublishIfComplete();
+            }
+
+            private void PublishIfComplete()
+            {
+                if (!_registrationFinished || _pending != 0 || _published)
+                {
+                    return;
+                }
+
+                _published = true;
+                var successful = _paths.Where(path => !string.IsNullOrEmpty(path)).ToArray();
+
+                if (successful.Length > 0)
+                {
+                    _publish(successful);
+                }
+            }
+        }
+
+        private RecentFileOpeningBatch CreateRecentFileOpeningBatch()
+        {
+            var domainUser = MyGlobal.DomainUser;
+            var motherPid = JasonQueryRepository.DbMotherPid;
+
+            return new RecentFileOpeningBatch(paths =>
+            {
+                if (!_isClosingApplication && !IsDisposed && !Disposing)
+                {
+                    SaveRecentList(paths, domainUser, motherPid);
+                }
+            });
+        }
+
+        private void OpenFileSelection(IReadOnlyList<string> paths, string functionName = "Query")
+        {
+            if (paths == null || paths.Count == 0 || !_hasLogicalWorkspaceConnection)
+            {
+                return;
+            }
+
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpenFile.Selection", context: null);
+            using var openingVisualScope = new FileOpeningVisualScope(this);
+
+            var batch = CreateRecentFileOpeningBatch();
+            var domainUser = MyGlobal.DomainUser;
+            var motherPid = JasonQueryRepository.DbMotherPid;
+            QueryForm.OpeningSettingsSnapshot openingSettings = null;
+
+            try
+            {
+                foreach (var fileName in paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    if (!_hasLogicalWorkspaceConnection || _isClosingApplication || IsDisposed || Disposing
+                        || !string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
+                        || !string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+
+                    if (CheckOpenedFilePath(fileName))
+                    {
+                        if (functionName == "Query1")
+                        {
+                            var complete = batch.Register();
+
+                            complete(fileName);
+                        }
+
+                        continue;
+                    }
+
+                    if (TrySelectPendingFile(fileName))
+                    {
+                        continue;
+                    }
+
+                    openingSettings = openingSettings ?? QueryForm.LoadOpeningSettings();
+
+                    CreateNewTab(functionName, CheckTabNameExist(), fileName, openingSettings: openingSettings, fileCompleted: batch.Register());
+                }
+
+                UpdateTabList();
+            }
+            catch (Exception ex)
+            {
+                ExceptionDialogService.Show(this, ex);
+            }
+            finally
+            {
+                batch.FinishRegistration();
+            }
+        }
+
         private void OpenFile()
         {
-            var of = new OpenFileDialog
+            using var of = new OpenFileDialog
             {
                 Multiselect = true,
                 Title = LocalizationHelper.GetLanguageString("Open File", "Global", "Global", "msg", "OpenFile", "Text"),
@@ -5416,40 +5689,9 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            try
-            {
-                foreach (var fileName in of.FileNames)
-                {
-                    if (!CheckOpenedFilePath(fileName))
-                    {
-                        var tabName = CheckTabNameExist();
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpenFile.Batch", context: null);
 
-                        CreateNewTab("Query", tabName, fileName); //開啟指定檔案
-                    }
-
-                    var startTime = DateTime.Now;
-
-                    while (true)
-                    {
-                        Application.DoEvents();
-
-                        if (DateTime.Now.Subtract(startTime).Milliseconds >= 150)
-                        {
-                            break;
-                        }
-
-                        Application.DoEvents();
-                    }
-                }
-
-                UpdateTabList(); //OpenFile
-            }
-            catch (Exception ex)
-            {
-                var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
-
-                MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-            }
+            OpenFileSelection(of.FileNames);
         }
 
         private void mnuFileSplitter_Click(object sender, EventArgs e)
@@ -6493,6 +6735,8 @@ namespace JasonQuery.UI.Forms
 
         private void UpdateTabList()
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.UpdateTabList", context: null);
+
             MyGlobal.dtTabList = new DataTable();
             MyGlobal.dtTabList.Columns.Add("Tab");
             MyGlobal.dtTabList.Columns.Add("AccessibleDescription");

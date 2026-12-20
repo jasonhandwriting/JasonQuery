@@ -32,7 +32,6 @@ namespace JasonQuery.UI.Forms
 
             if (_isFormLoadFinished)
             {
-                ApplyEditorMessageWelcomeLayout();
                 ApplyQueryResultOptionsToolbarLayout();
             }
         }

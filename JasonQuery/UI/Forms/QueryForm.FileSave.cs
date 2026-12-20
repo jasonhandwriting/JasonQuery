@@ -58,7 +58,7 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            MyGlobal.DeleteBackupFileInfo(AccessibleName);
+            CleanupEditorBackup(AccessibleName);
 
             return true;
         }
@@ -96,7 +96,7 @@ namespace JasonQuery.UI.Forms
                     return false;
                 }
 
-                MyGlobal.DeleteBackupFileInfo(AccessibleName);
+                CleanupEditorBackup(AccessibleName);
 
                 return true;
             }
@@ -163,7 +163,7 @@ namespace JasonQuery.UI.Forms
             return isFileAlreadyOpened;
         }
 
-        private bool WriteFile(string fileName, bool rebindFileIdentity = false)
+        private bool WriteFile(string fileName, bool rebindFileIdentity = false, bool publishRecentFile = true)
         {
             if (!rebindFileIdentity && !MatchesSavedFilePath(fileName))
             {
@@ -183,12 +183,12 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            ApplySavedFileState(fileName, rebindFileIdentity);
+            ApplySavedFileState(fileName, rebindFileIdentity, publishRecentFile);
 
             return true;
         }
 
-        private void ApplySavedFileState(string fileName, bool rebindFileIdentity)
+        private void ApplySavedFileState(string fileName, bool rebindFileIdentity, bool publishRecentFile)
         {
             if (rebindFileIdentity)
             {
@@ -203,7 +203,10 @@ namespace JasonQuery.UI.Forms
             RefreshEditorCommandButtonsState();
 
             //傳資訊到母表單，更新 Recent Files 資訊
-            TransferValueToMainForm($"UpdateRecentFiles`{fileName}");
+            if (publishRecentFile)
+            {
+                TransferValueToMainForm($"UpdateRecentFiles`{fileName}");
+            }
         }
 
         internal bool ExecuteSaveCommand()
