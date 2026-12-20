@@ -22,6 +22,10 @@ namespace JasonQuery.UI.Forms
 
         internal void InitializeEditorTabState(string tabTitle, bool isRestoringBackup)
         {
+            InvalidateBackupPersistenceProof();
+            InvalidateBackupCleanupProof();
+
+            _restoredBackupTabTitle = isRestoringBackup ? tabTitle : null;
             _restoreBackupWasDirty = false;
             _requiresSaveWithoutUndo = false;
             _editorTabState = isRestoringBackup ? QueryEditorTabState.Restore(tabTitle, string.Empty, out _restoreBackupWasDirty) : QueryEditorTabState.CreateNew(tabTitle.TrimStart('*'));
@@ -38,6 +42,8 @@ namespace JasonQuery.UI.Forms
             {
                 return false;
             }
+
+            InvalidateBackupPersistenceProof();
 
             var isDirty = IsEditorDirty;
 

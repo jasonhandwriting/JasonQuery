@@ -4,6 +4,7 @@ using JasonLibrary.Core;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.Core.Localization;
+using JasonQuery.Core.Logging;
 using JasonQuery.Database.Internal.Repositories;
 using JasonQuery.Database.Providers.Readers;
 using JasonQuery.UI.Forms;
@@ -299,45 +300,77 @@ namespace JasonQuery.Core.Config
         /// <param name="backupFileName">【對應 SystemConfig 欄位：AttributeValue】備份的檔案訊息：DomainUser+MPID+年月日時分秒毫秒</param>
         public static void DeleteBackupFileInfo(string backupFileName)
         {
-            backupFileName = Path.GetFileName(backupFileName);
+            TryDeleteBackupFileInfo(backupFileName);
+        }
 
-            var sbSql = new StringBuilder();
-
-            sbSql.AppendLine("SELECT * FROM SystemConfig");
-            sbSql.AppendLine($" WHERE DomainUser = '{DomainUser}'");
-            sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-            sbSql.AppendLine("   AND AttributeKey = 'BackupFilename'");
-            sbSql.Append($"   AND AttributeValue = '{backupFileName.Replace("'", "''")}'");
-
-            var sql = sbSql.ToString();
-            var dtBackup = JasonQueryRepository.ExecQuery(sql);
-
-            //關閉頁籤時，一併刪除 Backup 暫存檔訊息
-            if (dtBackup?.Rows.Count > 0)
-            {
-                sbSql.Clear();
-                sbSql.AppendLine("DELETE FROM SystemConfig");
-                sbSql.AppendLine($" WHERE DomainUser = '{DomainUser}'");
-                sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                sbSql.AppendLine("   AND AttributeKey = 'BackupFilename'");
-                sbSql.Append($"   AND AttributeValue = '{backupFileName.Replace("'", "''")}'");
-
-                sql = sbSql.ToString();
-                JasonQueryRepository.ExecNonQuery(sql, false);
-            }
+        internal static bool TryDeleteBackupFileInfo(string backupFileName)
+        {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "Backup.Delete", context: null);
 
             try
             {
-                var fileName = $"{AppConfigHelper.BackupPath}{backupFileName}";
+                var domainUser = DomainUser;
+                var motherPid = JasonQueryRepository.DbMotherPid;
+                var backupPath = AppConfigHelper.BackupPath;
 
-                if (File.Exists(fileName))
+                if (string.IsNullOrWhiteSpace(domainUser) || string.IsNullOrWhiteSpace(backupPath)
+                    || !Path.IsPathRooted(backupPath)
+                    || !long.TryParse(motherPid, NumberStyles.None, CultureInfo.InvariantCulture, out var numericMotherPid))
                 {
+                    throw new InvalidOperationException("Backup cleanup scope is invalid.");
+                }
+
+                var originalFileName = backupFileName;
+
+                backupFileName = Path.GetFileName(backupFileName);
+
+                var prefix = $"{domainUser.Replace("\\", "@")}{Separator00A1}{motherPid}{Separator00A1}";
+
+                //Accept only the established user/profile/timestamp backup identity.
+                if (string.IsNullOrEmpty(backupFileName) || !backupFileName.StartsWith(prefix, StringComparison.Ordinal)
+                    || backupFileName.Length != prefix.Length + 17
+                    || backupFileName.Skip(prefix.Length).Any(character => character < '0' || character > '9')
+                    || backupFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    throw new InvalidOperationException("Backup cleanup identity is invalid.");
+                }
+
+                var fileName = Path.Combine(backupPath, backupFileName);
+
+                //The compatibility caller may supply the full backup path, not an unrelated path.
+                if (!string.Equals(originalFileName, backupFileName, StringComparison.Ordinal)
+                    && (!Path.IsPathRooted(originalFileName)
+                        || !string.Equals(Path.GetFullPath(originalFileName), Path.GetFullPath(fileName), StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("Backup cleanup path does not match its identity.");
+                }
+
+                var sbSql = new StringBuilder();
+
+                sbSql.AppendLine("DELETE FROM SystemConfig");
+                sbSql.AppendLine($" WHERE DomainUser = '{domainUser.Replace("'", "''")}' COLLATE BINARY");
+                sbSql.AppendLine($"   AND MPID = {numericMotherPid.ToString(CultureInfo.InvariantCulture)}");
+                sbSql.AppendLine("   AND AttributeKey = 'BackupFilename' COLLATE BINARY");
+                sbSql.Append($"   AND AttributeValue = '{backupFileName.Replace("'", "''")}' COLLATE BINARY");
+
+                //Zero affected rows is a successful, exact metadata cleanup.
+                using (TraceLogger.Time("Performance.UI", "Backup.Delete.WriteMetadata", context: null))
+                {
+                    JasonQueryRepository.WriteBackupMetadataOrThrow(sbSql.ToString());
+                }
+
+                using (TraceLogger.Time("Performance.UI", "Backup.Delete.File", context: null))
+                {
+                    //Delete is a no-op when the file is absent; do not hide an access failure behind File.Exists.
                     File.Delete(fileName);
                 }
+
+                return true;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                //do nothing
+                TraceLogger.LogError("Backup.Delete.Failed", ex);
+                return false;
             }
         }
 

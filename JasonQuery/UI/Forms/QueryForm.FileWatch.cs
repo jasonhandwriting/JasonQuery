@@ -157,7 +157,8 @@ namespace JasonQuery.UI.Forms
         private void ClearFileWatchBackupState()
         {
             tmrBackup.Enabled = false;
-            MyGlobal.DeleteBackupFileInfo(AccessibleName);
+
+            CleanupEditorBackup(AccessibleName);
         }
 
         private static string GetFileLastWriteTimeText(string fileName)

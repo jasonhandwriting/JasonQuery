@@ -193,7 +193,7 @@ namespace JasonQuery.UI.Forms
 
             using (TraceLogger.Time("Load Find List / Replace List"))
             {
-                LoadFindList("Grid", cboFindGrid);
+                ApplyInitialGridFindHistory();
                 LoadReplaceList();
             }
 

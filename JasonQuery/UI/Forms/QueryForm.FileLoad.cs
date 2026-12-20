@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Localization;
+using JasonQuery.Core.Logging;
 using JasonQuery.Core.Text;
 using JasonQuery.Database.Internal.Repositories;
 using System;
@@ -14,6 +15,9 @@ namespace JasonQuery.UI.Forms
         {
             isLargeFile = false;
             wasCancelled = false;
+
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.LoadFile", context: null);
+            var previousUseWaitCursor = Application.UseWaitCursor;
 
             try
             {
@@ -58,7 +62,7 @@ namespace JasonQuery.UI.Forms
             }
             finally
             {
-                Application.UseWaitCursor = false;
+                Application.UseWaitCursor = previousUseWaitCursor;
             }
         }
 
@@ -130,6 +134,8 @@ namespace JasonQuery.UI.Forms
 
         private void ApplyLoadedFileText(string text)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.ApplyLoadedFileText", context: null);
+
             editor.Text = text;
             editor.SelectionStart = 0;
             editor.SelectionEnd = 0;

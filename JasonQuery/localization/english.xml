@@ -1076,27 +1076,6 @@
   <language category="form" class="QueryForm" type="msg" id="AutoCompleteResolveError" attribute="Text" name="AutoComplete failed to retrieve suggestions. See SQL History for details." />
   <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchPendingTransaction" attribute="Text" name="A transaction is still pending.&#x000A;&#x000A;Commit or roll back the transaction before switching databases." />
   <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchRequiresStandaloneUse" attribute="Text" name="The USE statement must be executed separately from other SQL statements.&#x000A;&#x000A;No SQL statements were executed.&#x000A;&#x000A;Select only the USE statement and execute it again." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome" attribute="Text" name="The following message will be automatically hidden after 2 minutes, or after you execute a SQL statement." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome1" attribute="Text" name="[JasonQuery Tips]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome11" attribute="Text" name="F5: Executes the selected SQL block. If no text is selected, all content will be executed." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome12" attribute="Text" name="Ctrl+Enter: Automatically select and execute the current SQL block." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome13" attribute="Text" name="Shift+Enter: Automatically select and execute the current line." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome2" attribute="Text" name="[SELECT Queries]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome21" attribute="Text" name="1. Query results are displayed in the Data Grid." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome22" attribute="Text" name="2. Move the mouse over a column header to view extra information, such as the source table, whether it is a primary key, and whether it allows null values." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome221" attribute="Text" name="2.1. A purple column header indicates that the column is a primary key." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome222" attribute="Text" name="2.2. A blue column header indicates that the column does not allow null values." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome223" attribute="Text" name="2.3. For complex SELECT queries, some column metadata may not be available. In that case, the source table, primary key, or nullable information may not be displayed." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome23" attribute="Text" name="3. JasonQuery currently supports only one SELECT query at a time. If multiple SELECT statements are included, only the first SELECT query will be executed." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome3" attribute="Text" name="[Data Changes and Management SQL]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome31" attribute="Text" name="1. After executing INSERT / UPDATE / DELETE or some DDL statements, if the Commit / Rollback buttons are enabled, remember to finish the transaction." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome32" attribute="Text" name="2. Before the transaction is finished, JasonQuery shows &quot;Not yet committed or rolled back!&quot; at the bottom, followed by an elapsed-time timer." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome33" attribute="Text" name="3. For maximum safety, JasonQuery does not automatically commit or roll back transactions that require Commit / Rollback. You must confirm and execute Commit or Rollback yourself." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome4" attribute="Text" name="[SQL History]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome41" attribute="Text" name="1. Open it from Tools &gt; SQL History." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome42" attribute="Text" name="2. You can search all SQL statements executed by JasonQuery during operation, including SQL executed internally by JasonQuery." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome43" attribute="Text" name="3. Use SQL History to review what JasonQuery has executed and to help trace execution results or troubleshoot exceptions." />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome44" attribute="Text" name="4. If the &quot;Auto Complete List&quot; does not appear when you expect it while typing SQL, you can use SQL History to review the SQL that JasonQuery executed to retrieve &quot;Auto Complete&quot; candidates, and confirm whether the SQL was executed correctly." />
   <!-- FindAndReplaceForm-->
   <language category="form" class="FindAndReplaceForm" type="object" id="this" attribute="Text" name="Find And Replace" />
   <language category="form" class="FindAndReplaceForm" type="object" id="lblFindWhat" attribute="Text" name="Find what:" />

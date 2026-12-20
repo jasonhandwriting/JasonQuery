@@ -92,7 +92,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
 
             Assert.IsTrue(apply >= 0 && encoding > apply && execution > apply && success > encoding && success > execution, "Publish encoding, EOL and execution status only after a successful editor replacement.");
             Assert.IsFalse(Regex.IsMatch(cleanup, @"ApplyFileLoadEncodingStatus\s*\(|ResetFileLoadExecutionStatus\s*\("), "The unconditional cleanup must not overwrite status on failed or cancelled loads.");
-            Assert.IsTrue(Regex.IsMatch(cleanup, @"Application\.UseWaitCursor\s*=\s*false\s*;"), "Preserve wait-cursor cleanup on every exit.");
+            Assert.IsTrue(Regex.IsMatch(load, @"\bvar\s+previousUseWaitCursor\s*=\s*Application\.UseWaitCursor\s*;\s*try\s*\{"), "Capture the incoming wait-cursor state before loading.");
+            Assert.IsTrue(Regex.IsMatch(cleanup, @"Application\.UseWaitCursor\s*=\s*previousUseWaitCursor\s*;"), "Restore the incoming wait-cursor state on every exit.");
         }
 
         [TestMethod]

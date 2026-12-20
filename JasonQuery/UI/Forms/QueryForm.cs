@@ -83,7 +83,6 @@ namespace JasonQuery.UI.Forms
 
         private int _lastRowOffset;
         private int _lastTimeOffset;
-        private int _welcomeCountdownSeconds = 120;
 
         private bool _isNextPageQuery;
         private int _nextPageCol;
@@ -181,7 +180,12 @@ namespace JasonQuery.UI.Forms
 
         public QueryForm()
         {
-            InitializeComponent();
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.Constructor", context: null);
+
+            using (TraceLogger.Time("Performance.UI", "QueryForm.InitializeComponent", context: null))
+            {
+                InitializeComponent();
+            }
 
             EnableOpeningPaintOptimization();
             InitializeDefaultSelectedTabs();
@@ -222,6 +226,8 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        internal bool DeferOpeningPaint { get; set; }
+
         private void HideMainContentDuringOpening()
         {
             splitContainer3.Visible = false;
@@ -233,6 +239,8 @@ namespace JasonQuery.UI.Forms
             {
                 return;
             }
+
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.ShowMainContent", context: null);
 
             InitializeDefaultSelectedTabs();
 
@@ -252,9 +260,14 @@ namespace JasonQuery.UI.Forms
             ApplyQueryResultOptionsToolbarLayout();
 
             splitContainer3.Invalidate(true);
-            splitContainer3.Update();
+
+            if (!DeferOpeningPaint)
+            {
+                splitContainer3.Update();
+            }
 
             _isMainContentShown = true;
+            _openingSettings = null;
         }
 
         private void ApplyEditorPanelLayout()
@@ -287,6 +300,8 @@ namespace JasonQuery.UI.Forms
 
         private void Form_Load(object sender, EventArgs e)
         {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.FormLoad", context: null);
+
             var isLayoutSuspended = false;
 
             try
@@ -301,7 +316,6 @@ namespace JasonQuery.UI.Forms
                 InitializeFormLoadSchemaAndConnectionState();
                 RestoreBackupFileIfNeeded();
                 FinalizeFormLoadLayoutAndEditorSettings();
-                ShowEditorMessageWelcomeIfNeeded();
             }
             catch (Exception ex)
             {
@@ -350,14 +364,10 @@ namespace JasonQuery.UI.Forms
 
             tabMessage.SuspendLayout();
             tabDataGrid.SuspendLayout();
-
-            pnlEditorMessageWelcome.SuspendLayout();
         }
 
         private void ResumeOpeningLayout()
         {
-            pnlEditorMessageWelcome.ResumeLayout(false);
-
             tabDataGrid.ResumeLayout(false);
             tabMessage.ResumeLayout(false);
 
@@ -881,7 +891,6 @@ namespace JasonQuery.UI.Forms
                 ApplyQueryExecutionTimerBusyState();
                 ApplyBeforeQueryExecutionUiState(runContext.QueryKind, runContext.QueryText);
                 ApplyQueryExecutionButtonsBusyState();
-                HideEditorMessageWelcomeIfNeeded();
                 ApplyQueryExecutionMessageState();
 
                 //20260501 Payload 組裝
@@ -1682,30 +1691,6 @@ namespace JasonQuery.UI.Forms
             c1StatusBar2.Tag = string.Empty;
         }
 
-        private void tmrHideMessageWelcome_Tick(object sender, EventArgs e)
-        {
-            _welcomeCountdownSeconds--;
-
-            if (_welcomeCountdownSeconds > 0)
-            {
-                int minutes = _welcomeCountdownSeconds / 60;
-                int seconds = _welcomeCountdownSeconds % 60;
-
-                lblWelcomeCountdown.Text = $"{minutes:D2}:{seconds:D2}";
-            }
-            else
-            {
-                lblWelcomeCountdown.Text = string.Empty;
-                tmrHideMessageWelcome.Stop();
-
-                if (string.IsNullOrEmpty(pnlEditorMessageWelcome.AccessibleDescription))
-                {
-                    pnlEditorMessageWelcome.Visible = false;
-                    pnlEditorMessageWelcome.AccessibleDescription = "Hide";
-                }
-            }
-        }
-
         //從母表單傳遞資訊至指定的子表單
         //Keep USE as the first SQL token for SqlServerReader switch classification.
         private static string BuildSqlServerMenuUseSql(string databaseName)
@@ -1773,7 +1758,7 @@ namespace JasonQuery.UI.Forms
             };
         }
 
-        internal bool CanProcessEditorTabClose => _isFormLoadFinished && !_isBusy && !IsDisposed && !Disposing && !InvokeRequired && tmrMother2Child.Enabled;
+        internal bool CanProcessEditorTabClose => _isFormLoadFinished && !_isBusy && !HasPendingFileOpen && !IsDisposed && !Disposing && !InvokeRequired && tmrMother2Child.Enabled;
 
         internal bool CanProcessDatabaseSwitch => CanProcessEditorTabClose && !btnCancelQuery.Enabled;
 
@@ -2633,153 +2618,9 @@ namespace JasonQuery.UI.Forms
                     }
                     else if (AccessibleDefaultActionDescription.StartsWith("OPEN", StringComparison.Ordinal))
                     {
-                        fileName = AccessibleDefaultActionDescription.Substring(6, AccessibleDefaultActionDescription.Length - 6);
-
-                        temp2 = LocalizationHelper.GetLanguageString("File not found.", "form", GetType().Name, "msg", "FileNotFound", "Text");
-                        temp3 = LocalizationHelper.GetLanguageString("Yes: Create it!", "form", GetType().Name, "msg", "YesCreateIt", "Text");
-
-                        var temp5 = LocalizationHelper.GetLanguageString("Cancel: Do nothing!", "form", GetType().Name, "msg", "DoNothing", "Text");
-                        var temp4 = string.Empty;
-                        var messageText = string.Empty;
-                        var messageCaption = string.Empty;
-
-                        if (AccessibleDefaultActionDescription.StartsWith("OPEN1:", StringComparison.Ordinal)) //Recent Files
+                        if (!CompletePendingFileOpen())
                         {
-                            temp = "1";
-                            messageCaption = LocalizationHelper.GetLanguageString("Recent Files", "form", GetType().Name, "msg", "RecentFiles", "Text");
-                            temp4 = LocalizationHelper.GetLanguageString("No: Remove the file from Recent Files!", "form", GetType().Name, "msg", "RemoveFromRecentFiles", "Text");
-                            messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp3}\r\n{temp4}\r\n{temp5}";
-                        }
-                        else if (AccessibleDefaultActionDescription.StartsWith("OPEN2:", StringComparison.Ordinal)) //My Favorite
-                        {
-                            temp = "2";
-                            messageCaption = LocalizationHelper.GetLanguageString("My Favorite", "form", GetType().Name, "msg", "MyFavorite", "Text");
-                            temp4 = LocalizationHelper.GetLanguageString("No: Remove the file from My Favorite", "form", GetType().Name, "msg", "RemoveFromMyFavorite", "Text");
-                            messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp3}\r\n{temp4}\r\n{temp5}";
-                        }
-                        else //OPEN0: 一般開啟檔案
-                        {
-                            temp = "0";
-                            messageCaption = LocalizationHelper.GetLanguageString("Create new file", "form", GetType().Name, "msg", "CreateNewFile", "Text");
-                            temp4 = LocalizationHelper.GetLanguageString("OK: Create it?", "form", GetType().Name, "msg", "OKCreateIt", "Text");
-                            messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp4}\r\n{temp5}";
-                        }
-
-                        AccessibleDefaultActionDescription = string.Empty;
-
-                        //以下程式碼，是從「Open File」按鈕複製來的！
-                        //檢查檔案是否存在，不存在，則詢問是否要建立 (從母表單傳遞過來的 Recent 檔名，有可能不存在/被刪除)
-                        if (!File.Exists(fileName))
-                        {
-                            if (temp == "0")
-                            {
-                                if (MessageBox.Show(messageText, messageCaption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
-                                {
-                                    editor.Text = string.Empty;
-
-                                    if (!WriteFile(fileName, true))
-                                    {
-                                        return;
-                                    }
-                                }
-                                else
-                                {
-                                    //20191029 透過 MainForm 關閉空白的 Tab
-                                    TransferValueToMainForm("CloseEmptyTab`");
-                                    return;
-                                }
-                            }
-                            else
-                            {
-                                var dialogResult = MessageBox.Show(messageText, messageCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-
-                                switch (dialogResult)
-                                {
-                                    case DialogResult.Yes:
-                                        {
-                                            editor.Text = string.Empty;
-
-                                            if (!WriteFile(fileName, true))
-                                            {
-                                                return;
-                                            }
-
-                                            break;
-                                        }
-                                    case DialogResult.No:
-                                        {
-                                            if (temp == "1")
-                                            {
-                                                //將此檔案從 Recent Files 移除: 透過 MainForm 移除
-                                                TransferValueToMainForm($"RemoveFromRecentFiles`{fileName}");
-                                            }
-                                            else
-                                            {
-                                                //將此檔案從 My Favorite Lists 移除: 透過 MainForm 移除
-                                                TransferValueToMainForm($"RemoveFromMyFavoriteLists`{fileName}");
-                                            }
-
-                                            TransferValueToMainForm("CloseEmptyTab`");
-                                            return;
-                                        }
-                                    default:
-                                        {
-                                            //20191029 透過 MainForm 關閉空白的 Tab
-                                            TransferValueToMainForm("CloseEmptyTab`");
-                                            return;
-                                        }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            MyGlobal.CheckExistTabResult = string.Empty;
-
-                            //傳資訊到母表單，檢查 Tab 資訊，此檔案是否已被開啟了
-                            TransferValueToMainForm($"CheckExistTab`{fileName}");
-
-                            while (!string.IsNullOrEmpty(MyGlobal.CheckExistTabResult))
-                            {
-                                break;
-                            }
-
-                            if (MyGlobal.CheckExistTabResult == "TRUE")
-                            {
-                                MyGlobal.CheckExistTabResult = string.Empty;
-                                return;
-                            }
-
-                            if (!LoadFile(fileName, out var isLargeFile))
-                            {
-                                //The host validates this editor's reference and empty state.
-                                TransferValueToMainForm("CloseEmptyTab`");
-
-                                return;
-                            }
-                            else
-                            {
-                                tmrBackup.Enabled = false;
-                                MyGlobal.DeleteBackupFileInfo(AccessibleName);
-                            }
-
-                            _editorTabState = QueryEditorTabState.CreateOpenedFile(fileName);
-                            _requiresSaveWithoutUndo = false;
-
-                            //傳資訊到母表單，更新 Recent Files 資訊
-                            TransferValueToMainForm($"UpdateRecentFiles`{fileName}");
-
-                            btnSaveRed.Tag = File.GetLastWriteTime(fileName).ToString(DateTimeFormat);
-                            btnSaveAs.Enabled = true;
-
-                            editor.EmptyUndoBuffer();
-                            RefreshEditorDirtyState();
-                            RefreshEditorCommandButtonsState();
-                            RefreshSqlNavigatorPanel();
-
-                            if (isLargeFile)
-                            {
-                                editor.AppendText("\r\n"); //20190909 加一個換行符號，CanUnDo 就會是 true，(TabControl)檔名前面加上一個星號 (代表檔案未存檔)
-                            }
+                            return;
                         }
                     }
                 }
@@ -3102,6 +2943,288 @@ namespace JasonQuery.UI.Forms
             SetCursorPos(Cursor.Position.X + 1, Cursor.Position.Y + 1);
         }
 
+        private bool _pendingFileHostInitializing;
+        private bool _isProcessingPendingFile;
+        private string _pendingFilePath = string.Empty;
+        private Action<string> _pendingFileCompleted;
+
+        private bool HasPendingFileOpen => _pendingFileHostInitializing || _isProcessingPendingFile || !string.IsNullOrEmpty(_pendingFilePath);
+
+        internal bool MatchesPendingFilePath(string path)
+        {
+            if (string.IsNullOrEmpty(_pendingFilePath) || string.IsNullOrEmpty(path))
+            {
+                return false;
+            }
+
+            try
+            {
+                return string.Equals(Path.GetFullPath(_pendingFilePath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return string.Equals(_pendingFilePath, path, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal void PrepareHostFileOpen(Action<string> completed)
+        {
+            _pendingFileHostInitializing = true;
+            _pendingFilePath = AccessibleDefaultActionDescription.Substring(6);
+            _pendingFileCompleted = completed;
+
+            Disposed += (sender, e) => FinishPendingFileOpen(null);
+        }
+
+        internal void ReleaseHostFileOpen()
+        {
+            _pendingFileHostInitializing = false;
+
+            if (_isFormLoadFinished && !IsDisposed && !Disposing)
+            {
+                CompletePendingFileOpen();
+            }
+        }
+
+        internal void CancelHostFileOpen()
+        {
+            if (!_pendingFileHostInitializing)
+            {
+                return;
+            }
+
+            _pendingFileHostInitializing = false;
+            AccessibleDefaultActionDescription = string.Empty;
+
+            FinishPendingFileOpen(null);
+        }
+
+        private void FinishPendingFileOpen(string openedFile)
+        {
+            var completed = _pendingFileCompleted;
+
+            _pendingFileCompleted = null;
+            _pendingFilePath = string.Empty;
+
+            if (completed != null)
+            {
+                completed(openedFile);
+            }
+            else if (!string.IsNullOrEmpty(openedFile) && !IsDisposed && !Disposing)
+            {
+                TransferValueToMainForm($"UpdateRecentFiles`{openedFile}");
+            }
+        }
+
+        private bool CompletePendingFileOpen()
+        {
+            if (_pendingFileHostInitializing || _isProcessingPendingFile || !_isFormLoadFinished)
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(AccessibleDefaultActionDescription) || !AccessibleDefaultActionDescription.StartsWith("OPEN", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            _isProcessingPendingFile = true;
+
+            var openedFile = string.Empty;
+            var fileName = string.Empty;
+            var temp = string.Empty;
+            var temp2 = string.Empty;
+            var temp3 = string.Empty;
+
+            try
+            {
+                using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.OpenPendingFile", context: null);
+
+                fileName = AccessibleDefaultActionDescription.Substring(6, AccessibleDefaultActionDescription.Length - 6);
+
+                temp2 = LocalizationHelper.GetLanguageString("File not found.", "form", GetType().Name, "msg", "FileNotFound", "Text");
+                temp3 = LocalizationHelper.GetLanguageString("Yes: Create it!", "form", GetType().Name, "msg", "YesCreateIt", "Text");
+
+                var temp5 = LocalizationHelper.GetLanguageString("Cancel: Do nothing!", "form", GetType().Name, "msg", "DoNothing", "Text");
+                var temp4 = string.Empty;
+                var messageText = string.Empty;
+                var messageCaption = string.Empty;
+
+                if (AccessibleDefaultActionDescription.StartsWith("OPEN1:", StringComparison.Ordinal)) //Recent Files
+                {
+                    temp = "1";
+                    messageCaption = LocalizationHelper.GetLanguageString("Recent Files", "form", GetType().Name, "msg", "RecentFiles", "Text");
+                    temp4 = LocalizationHelper.GetLanguageString("No: Remove the file from Recent Files!", "form", GetType().Name, "msg", "RemoveFromRecentFiles", "Text");
+                    messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp3}\r\n{temp4}\r\n{temp5}";
+                }
+                else if (AccessibleDefaultActionDescription.StartsWith("OPEN2:", StringComparison.Ordinal)) //My Favorite
+                {
+                    temp = "2";
+                    messageCaption = LocalizationHelper.GetLanguageString("My Favorite", "form", GetType().Name, "msg", "MyFavorite", "Text");
+                    temp4 = LocalizationHelper.GetLanguageString("No: Remove the file from My Favorite", "form", GetType().Name, "msg", "RemoveFromMyFavorite", "Text");
+                    messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp3}\r\n{temp4}\r\n{temp5}";
+                }
+                else //OPEN0: 一般開啟檔案
+                {
+                    temp = "0";
+                    messageCaption = LocalizationHelper.GetLanguageString("Create new file", "form", GetType().Name, "msg", "CreateNewFile", "Text");
+                    temp4 = LocalizationHelper.GetLanguageString("OK: Create it?", "form", GetType().Name, "msg", "OKCreateIt", "Text");
+                    messageText = $"{temp2}\r\n\r\n\"{fileName}\"\r\n\r\n{temp4}\r\n{temp5}";
+                }
+
+                AccessibleDefaultActionDescription = string.Empty;
+
+                //以下程式碼，是從「Open File」按鈕複製來的！
+                //檢查檔案是否存在，不存在，則詢問是否要建立 (從母表單傳遞過來的 Recent 檔名，有可能不存在/被刪除)
+                if (!File.Exists(fileName))
+                {
+                    if (temp == "0")
+                    {
+                        if (MessageBox.Show(messageText, messageCaption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
+                        {
+                            editor.Text = string.Empty;
+
+                            if (!WriteFile(fileName, true, publishRecentFile: false))
+                            {
+                                return false;
+                            }
+
+                            openedFile = fileName;
+                        }
+                        else
+                        {
+                            //20191029 透過 MainForm 關閉空白的 Tab
+                            TransferValueToMainForm("CloseEmptyTab`");
+
+                            return false;
+                        }
+                    }
+                    else
+                    {
+                        var dialogResult = MessageBox.Show(messageText, messageCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+                        switch (dialogResult)
+                        {
+                            case DialogResult.Yes:
+                                {
+                                    editor.Text = string.Empty;
+
+                                    if (!WriteFile(fileName, true, publishRecentFile: false))
+                                    {
+                                        return false;
+                                    }
+
+                                    openedFile = fileName;
+
+                                    break;
+                                }
+                            case DialogResult.No:
+                                {
+                                    if (temp == "1")
+                                    {
+                                        //將此檔案從 Recent Files 移除: 透過 MainForm 移除
+                                        TransferValueToMainForm($"RemoveFromRecentFiles`{fileName}");
+                                    }
+                                    else
+                                    {
+                                        //將此檔案從 My Favorite Lists 移除: 透過 MainForm 移除
+                                        TransferValueToMainForm($"RemoveFromMyFavoriteLists`{fileName}");
+                                    }
+
+                                    TransferValueToMainForm("CloseEmptyTab`");
+
+                                    return false;
+                                }
+                            default:
+                                {
+                                    //20191029 透過 MainForm 關閉空白的 Tab
+                                    TransferValueToMainForm("CloseEmptyTab`");
+
+                                    return false;
+                                }
+                        }
+                    }
+                }
+                else
+                {
+                    MyGlobal.CheckExistTabResult = string.Empty;
+
+                    //傳資訊到母表單，檢查 Tab 資訊，此檔案是否已被開啟了
+                    TransferValueToMainForm($"CheckExistTab`{fileName}");
+
+                    var alreadyOpened = string.Equals(MyGlobal.CheckExistTabResult, "TRUE", StringComparison.Ordinal);
+
+                    MyGlobal.CheckExistTabResult = string.Empty;
+
+                    if (alreadyOpened)
+                    {
+                        TransferValueToMainForm("CloseEmptyTab`");
+
+                        return false;
+                    }
+
+                    if (!LoadFile(fileName, out var isLargeFile))
+                    {
+                        //The host validates this editor's reference and empty state.
+                        TransferValueToMainForm("CloseEmptyTab`");
+
+                        return false;
+                    }
+                    else
+                    {
+                        tmrBackup.Enabled = false;
+
+                        using (TraceLogger.Time("Performance.UI", "QueryForm.OpenPendingFile.DeleteBackup", context: null))
+                        {
+                            CleanupEditorBackup(AccessibleName);
+                        }
+                    }
+
+                    using (TraceLogger.Time("Performance.UI", "QueryForm.OpenPendingFile.PublishState", context: null))
+                    {
+                        _editorTabState = QueryEditorTabState.CreateOpenedFile(fileName);
+                        _requiresSaveWithoutUndo = false;
+
+                        //傳資訊到母表單，更新 Recent Files 資訊
+                        openedFile = fileName;
+
+                        btnSaveRed.Tag = File.GetLastWriteTime(fileName).ToString(DateTimeFormat);
+                        btnSaveAs.Enabled = true;
+
+                        editor.EmptyUndoBuffer();
+
+                        RefreshEditorDirtyState();
+                        RefreshEditorCommandButtonsState();
+                    }
+
+                    using (TraceLogger.Time("Performance.UI", "QueryForm.OpenPendingFile.RefreshNavigator", context: null))
+                    {
+                        RefreshSqlNavigatorPanel();
+                    }
+
+                    if (isLargeFile)
+                    {
+                        editor.AppendText("\r\n"); //20190909 加一個換行符號，CanUnDo 就會是 true，(TabControl)檔名前面加上一個星號 (代表檔案未存檔)
+                    }
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                ShowExceptionMessage(ex);
+
+                return false;
+            }
+            finally
+            {
+                AccessibleDefaultActionDescription = string.Empty;
+                _isProcessingPendingFile = false;
+
+                FinishPendingFileOpen(openedFile);
+            }
+        }
+
         private void RequestFocusEditorAfterLocalization()
         {
             if (!IsHandleCreated || IsDisposed || Disposing)
@@ -3356,42 +3479,96 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void LoadSplitterData(string splitterKey)
+        internal sealed class OpeningSettingsSnapshot
         {
-            var attributeName = $"QueryEditor_{splitterKey}";
+            internal int? LeftRightSplitterDistance { get; set; }
+            internal int? UpDownSplitterDistance { get; set; }
+            internal IReadOnlyList<string> GridFindHistory { get; set; } = Array.Empty<string>();
+        }
+
+        private OpeningSettingsSnapshot _openingSettings;
+        internal OpeningSettingsSnapshot InitialOpeningSettings { set => _openingSettings = value; }
+
+        internal static OpeningSettingsSnapshot LoadOpeningSettings()
+        {
+            using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.InitialSettings.Load", context: null);
+
             var sbSql = new StringBuilder();
+            var domainUser = MyGlobal.DomainUser.Replace("'", "''");
 
-            sbSql.AppendLine("SELECT AttributeValue FROM SystemConfig");
-            sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+            sbSql.AppendLine("SELECT AttributeKey, AttributeName, AttributeValue FROM SystemConfig");
+            sbSql.AppendLine($" WHERE DomainUser = '{domainUser}'");
             sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-            sbSql.AppendLine("   AND AttributeKey = 'SplitterConfig'");
-            sbSql.Append($"   AND AttributeName = '{attributeName}'");
+            sbSql.AppendLine("   AND ((AttributeKey = 'SplitterConfig' AND AttributeName IN ('QueryEditor_LL/RR', 'QueryEditor_U/D')) OR AttributeKey = 'FindList_Grid')");
+            sbSql.Append(" ORDER BY AttributeDate DESC");
 
-            var sql = sbSql.ToString();
-            var dtSplitterData = JasonQueryRepository.ExecQuery(sql);
+            var data = JasonQueryRepository.ExecQuery(sbSql.ToString());
+            var settings = new OpeningSettingsSnapshot();
+            var history = new List<string>();
 
-            if (dtSplitterData.Rows.Count <= 0)
+            foreach (DataRow row in data.Rows)
             {
-                if (splitterKey == "LL/RR")
-                {
-                    splitContainer4.SplitterDistance = 250; //避免視窗的大小影響到它的寬度
-                }
+                var key = row.GetSafeString("AttributeKey");
+                var name = row.GetSafeString("AttributeName");
+                var value = row.GetSafeString("AttributeValue");
 
-                return;
+                if (key == "SplitterConfig")
+                {
+                    int.TryParse(value, out var distance);
+
+                    if (name == "QueryEditor_LL/RR" && !settings.LeftRightSplitterDistance.HasValue)
+                    {
+                        settings.LeftRightSplitterDistance = distance;
+                    }
+                    else if (name == "QueryEditor_U/D" && !settings.UpDownSplitterDistance.HasValue)
+                    {
+                        settings.UpDownSplitterDistance = distance;
+                    }
+                }
+                else if (key == "FindList_Grid" && history.Count < 21)
+                {
+                    history.Add(row["AttributeValue"].ToString());
+                }
             }
 
-            int.TryParse(dtSplitterData.Rows[0].GetSafeString("AttributeValue"), out var splitterDistance);
+            settings.GridFindHistory = history.AsReadOnly();
+
+            return settings;
+        }
+
+        private OpeningSettingsSnapshot GetOpeningSettings()
+        {
+            return _openingSettings ?? (_openingSettings = LoadOpeningSettings());
+        }
+
+        private void ApplyInitialGridFindHistory()
+        {
+            cboFindGrid.Items.Clear();
+
+            foreach (var item in GetOpeningSettings().GridFindHistory)
+            {
+                cboFindGrid.Items.Add(item);
+            }
+        }
+
+        private void LoadSplitterData(string splitterKey)
+        {
+            var settings = GetOpeningSettings();
 
             switch (splitterKey)
             {
                 case "LL/RR":
                     {
-                        splitContainer4.SplitterDistance = splitterDistance;
+                        splitContainer4.SplitterDistance = settings.LeftRightSplitterDistance ?? 250;
                         break;
                     }
                 case "U/D":
                     {
-                        splitContainer3.SplitterDistance = splitterDistance;
+                        if (settings.UpDownSplitterDistance.HasValue)
+                        {
+                            splitContainer3.SplitterDistance = settings.UpDownSplitterDistance.Value;
+                        }
+
                         break;
                     }
             }
@@ -3846,6 +4023,8 @@ namespace JasonQuery.UI.Forms
 
         //editor 允許從外部拖曳檔案，並直接開啟它
         //20190930 如果拖曳的檔案已被 JasonQuery 開啟了，會自動切換至該 Tab！
+        internal Action<IReadOnlyList<string>> OpenDroppedFiles { get; set; }
+
         private void InitDragDropFile()
         {
             editor.AllowDrop = true;
@@ -3869,24 +4048,9 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
-                for (var i = 0; i < a.Length; i++)
-                {
-                    RequestOpenFileInNewTab(a.GetValue(i).ToString());
+                var paths = a.Cast<string>().ToArray();
 
-                    var startTime = DateTime.Now;
-
-                    while (true)
-                    {
-                        Application.DoEvents();
-
-                        if (DateTime.Now.Subtract(startTime).Milliseconds >= 150)
-                        {
-                            break;
-                        }
-
-                        Application.DoEvents();
-                    }
-                }
+                OpenDroppedFiles?.Invoke(paths);
             };
         }
 
@@ -5845,6 +6009,7 @@ namespace JasonQuery.UI.Forms
 
                     c1Grid = (C1TrueDBGrid)ctrlTab;
                     isBreak = true;
+
                     break;
                 }
 
@@ -5866,6 +6031,7 @@ namespace JasonQuery.UI.Forms
         {
             tsEditor.BackColor = _toolstripUnfocused;
             tsDataGrid.BackColor = _toolstripFocused;
+
             ChangeBackColor(_toolstripFocused);
         }
 
@@ -5984,6 +6150,7 @@ namespace JasonQuery.UI.Forms
 
             value = txtInputBox.Text;
             autoOpenFile = chkAutoOpenFile.Checked;
+
             return dialogResult;
         }
 
@@ -6282,6 +6449,7 @@ namespace JasonQuery.UI.Forms
 
             HidePeriodAutoCompletePopup();
             HideSpaceAutoCompletePopup();
+
             QueryEditorAutoCompletePopupController.Hide(c1GridAutoCompleteForAll);
         }
 

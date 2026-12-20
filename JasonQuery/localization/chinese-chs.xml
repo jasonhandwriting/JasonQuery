@@ -1076,27 +1076,6 @@
   <language category="form" class="QueryForm" type="msg" id="AutoCompleteResolveError" attribute="Text" name="AutoComplete 获取候选列表失败，请到 SQL 历史记录查看详细信息。" />
   <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchPendingTransaction" attribute="Text" name="尚有未完成的事务。&#x000A;&#x000A;请先执行 Commit 或 Rollback，再切换数据库。" />
   <language category="form" class="QueryForm" type="msg" id="DatabaseSwitchRequiresStandaloneUse" attribute="Text" name="USE 语句必须单独执行，不可与其他 SQL 语句一起执行。&#x000A;&#x000A;本次 SQL 语句均未执行。&#x000A;&#x000A;请单独选中 USE 语句后再执行。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome" attribute="Text" name="以下信息将在 2 分钟后，或在您执行 SQL 指令后自动隐藏。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome1" attribute="Text" name="[JasonQuery 操作提示]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome11" attribute="Text" name="F5: 执行选取的 SQL 区块；如果没有选取内容，则执行全部内容。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome12" attribute="Text" name="Ctrl+Enter: 自动选取当前 SQL 区块并执行。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome13" attribute="Text" name="Shift+Enter: 自动选取当前行并执行。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome2" attribute="Text" name="[SELECT 查询]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome21" attribute="Text" name="1. 查询结果会显示在 “数据网格” 中。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome22" attribute="Text" name="2. 鼠标移到字段标题时，可以额外显示该字段来源于哪一个 Table、是否为主键、是否允许为空。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome221" attribute="Text" name="2.1. 字段标题以紫色显示，表示该字段是主键。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome222" attribute="Text" name="2.2. 字段标题以蓝色显示，表示该字段不允许为空。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome223" attribute="Text" name="2.3. 针对复杂的 SELECT 查询，部分字段信息可能无法取得；此时可能不会显示来源 Table、是否为主键或是否允许为空" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome23" attribute="Text" name="3. JasonQuery 目前只支持一次执行一段 SELECT 查询；如果内容中包含多段 SELECT SQL，只会执行第一段查询 SQL。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome3" attribute="Text" name="[变更与管理 SQL]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome31" attribute="Text" name="1. 执行 INSERT / UPDATE / DELETE 或部分 DDL 后，如果 Commit / Rollback 按钮亮起，请记得完成事务。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome32" attribute="Text" name="2. 事务完成前，JasonQuery 底部会显示 “尚未 Commit 或 Rollback！” 消息，后方会同步显示已等待时间。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome33" attribute="Text" name="3. 基于最高安全性考虑，凡是需要 Commit / Rollback 的事务，JasonQuery 不会自动完成；必须由用户确认后自行执行 Commit 或 Rollback。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome4" attribute="Text" name="[SQL 历史记录]" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome41" attribute="Text" name="1. 可从“工具 &gt; SQL 历史记录”打开。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome42" attribute="Text" name="2. JasonQuery 在运行过程中所执行的所有 SQL，都可以在此窗体中查询，包含 JasonQuery 内部自动执行的 SQL。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome43" attribute="Text" name="3. 您可以通过 SQL 历史记录确认 JasonQuery 实际执行过哪些 SQL，并协助追踪执行结果或排查异常。" />
-  <language category="form" class="QueryForm" type="object" id="lblWelcome44" attribute="Text" name="4. 如果您在输入 SQL 时，预期应该显示 &quot;自动补全列表&quot;，但却没有出现，可以通过 SQL 历史记录查看 JasonQuery 用来取得 &quot;自动补全&quot; 候选列表的 SQL，并确认该 SQL 是否执行正确。" />
   <!-- FindAndReplaceForm-->
   <language category="form" class="FindAndReplaceForm" type="object" id="this" attribute="Text" name="查找和替换" />
   <language category="form" class="FindAndReplaceForm" type="object" id="lblFindWhat" attribute="Text" name="查找目标:" />

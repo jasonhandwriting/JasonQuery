@@ -254,6 +254,47 @@ namespace JasonQuery.Database.Internal.Repositories
             }
         }
 
+        internal static void SaveRecentFiles(IReadOnlyList<string> paths, string domainUser, string motherPid)
+        {
+            if (paths == null || paths.Count == 0)
+            {
+                return;
+            }
+
+            if (!long.TryParse(motherPid, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid))
+            {
+                throw new InvalidOperationException("Invalid Recent Files connection profile.");
+            }
+
+            var safeUser = EscapeSqlLiteral(domainUser);
+            var statements = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var now = DateTime.Now;
+
+            //Traverse in reverse to retain the last occurrence; use distinct timestamps in selection order.
+            for (var i = paths.Count - 1; i >= 0; i--)
+            {
+                var path = paths[i];
+
+                if (string.IsNullOrWhiteSpace(path) || !seen.Add(path))
+                {
+                    continue;
+                }
+
+                var safePath = EscapeSqlLiteral(path);
+                var date = now.AddMilliseconds(i - paths.Count + 1).ToString("yyyy/MM/dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
+                var predicate = $"DomainUser = '{safeUser}' AND MPID = {pid} AND AttributeKey = 'RecentFile' AND AttributeText = '{safePath}'";
+
+                statements.Add($"UPDATE SystemConfig SET AttributeDate = '{date}' WHERE {predicate}");
+                statements.Add($"INSERT INTO SystemConfig (DomainUser, MPID, AttributeKey, AttributeText, AttributeDate) SELECT '{safeUser}', {pid}, 'RecentFile', '{safePath}', '{date}' WHERE NOT EXISTS (SELECT 1 FROM SystemConfig WHERE {predicate})");
+            }
+
+            if (statements.Count > 0)
+            {
+                GetRuntime().ExecuteBatchNonQuery(DbConnectionString, DbConnectionPassword, statements);
+            }
+        }
+
         public static string BatchDeleteRecord(string sqls)
         {
             try

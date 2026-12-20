@@ -34,9 +34,6 @@ namespace JasonQuery.UI.Forms
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(QueryForm));
             this.c1XLBook1 = new C1.C1Excel.C1XLBook();
             this.splitContainer3 = new System.Windows.Forms.SplitContainer();
-            this.c1GridAutoCompleteForAll = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
-            this.c1GridAutoCompleteForPeriod = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
-            this.c1GridAutoCompleteForSpace = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
             this.nudQueryTimeout = new System.Windows.Forms.NumericUpDown();
             this.editor = new JasonLibrary.UI.Controls.ScintillaEditor();
             this.lblQueryTimeoutPosition = new System.Windows.Forms.Label();
@@ -131,30 +128,6 @@ namespace JasonQuery.UI.Forms
             this.chkShowColumnType = new C1.Win.C1Input.C1CheckBox();
             this.c1DockingTab1 = new C1.Win.C1Command.C1DockingTab();
             this.tabMessage = new C1.Win.C1Command.C1DockingTabPage();
-            this.pnlEditorMessageWelcome = new System.Windows.Forms.Panel();
-            this.lblWelcome44 = new System.Windows.Forms.Label();
-            this.lblWelcomeCountdown = new System.Windows.Forms.Label();
-            this.lblWelcome223 = new System.Windows.Forms.Label();
-            this.lblWelcome222 = new System.Windows.Forms.Label();
-            this.lblWelcome221 = new System.Windows.Forms.Label();
-            this.lblWelcome = new System.Windows.Forms.Label();
-            this.BlankLabel = new System.Windows.Forms.Label();
-            this.lblWelcome43 = new System.Windows.Forms.Label();
-            this.lblWelcome42 = new System.Windows.Forms.Label();
-            this.lblWelcome41 = new System.Windows.Forms.Label();
-            this.lblWelcome4 = new System.Windows.Forms.Label();
-            this.lblWelcome33 = new System.Windows.Forms.Label();
-            this.lblWelcome23 = new System.Windows.Forms.Label();
-            this.lblWelcome32 = new System.Windows.Forms.Label();
-            this.lblWelcome31 = new System.Windows.Forms.Label();
-            this.lblWelcome22 = new System.Windows.Forms.Label();
-            this.lblWelcome21 = new System.Windows.Forms.Label();
-            this.lblWelcome13 = new System.Windows.Forms.Label();
-            this.lblWelcome12 = new System.Windows.Forms.Label();
-            this.lblWelcome11 = new System.Windows.Forms.Label();
-            this.lblWelcome3 = new System.Windows.Forms.Label();
-            this.lblWelcome2 = new System.Windows.Forms.Label();
-            this.lblWelcome1 = new System.Windows.Forms.Label();
             this.editorMessage = new JasonLibrary.UI.Controls.ScintillaEditor();
             this.tabDataGrid = new C1.Win.C1Command.C1DockingTabPage();
             this.splitContainer4 = new System.Windows.Forms.SplitContainer();
@@ -202,6 +175,9 @@ namespace JasonQuery.UI.Forms
             this.lblResultCopyFieldSeparator = new System.Windows.Forms.ToolStripLabel();
             this.toolStripLabel8 = new System.Windows.Forms.ToolStripLabel();
             this.toolStripSeparator14 = new System.Windows.Forms.ToolStripSeparator();
+            this.c1GridAutoCompleteForAll = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
+            this.c1GridAutoCompleteForPeriod = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
+            this.c1GridAutoCompleteForSpace = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
             this.c1StatusBar1 = new C1.Win.C1Ribbon.C1StatusBar();
             this.lblAverage = new C1.Win.C1Ribbon.RibbonLabel();
             this.lblAverageValue = new C1.Win.C1Ribbon.RibbonLabel();
@@ -232,14 +208,10 @@ namespace JasonQuery.UI.Forms
             this.tmrQueryTime = new System.Windows.Forms.Timer(this.components);
             this.c1CommandHolder1 = new C1.Win.C1Command.C1CommandHolder();
             this.tmrBackup = new System.Windows.Forms.Timer(this.components);
-            this.tmrHideMessageWelcome = new System.Windows.Forms.Timer(this.components);
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer3)).BeginInit();
             this.splitContainer3.Panel1.SuspendLayout();
             this.splitContainer3.Panel2.SuspendLayout();
             this.splitContainer3.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForAll)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForPeriod)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForSpace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.nudQueryTimeout)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.txtIndentWord)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_QueryTimeout)).BeginInit();
@@ -254,7 +226,6 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab1)).BeginInit();
             this.c1DockingTab1.SuspendLayout();
             this.tabMessage.SuspendLayout();
-            this.pnlEditorMessageWelcome.SuspendLayout();
             this.tabDataGrid.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer4)).BeginInit();
             this.splitContainer4.Panel1.SuspendLayout();
@@ -268,6 +239,9 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.chkShowGroupingRow)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.cboFindGrid)).BeginInit();
             this.tsDataGrid.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForAll)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForPeriod)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForSpace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1StatusBar1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1CommandHolder1)).BeginInit();
@@ -314,104 +288,6 @@ namespace JasonQuery.UI.Forms
             this.splitContainer3.SplitterMoving += new System.Windows.Forms.SplitterCancelEventHandler(this.splitContainer3_SplitterMoving);
             this.splitContainer3.SplitterMoved += new System.Windows.Forms.SplitterEventHandler(this.splitContainer3_SplitterMoved);
             this.splitContainer3.MouseMove += new System.Windows.Forms.MouseEventHandler(this.splitContainer3_MouseMove);
-            // 
-            // c1GridAutoCompleteForAll
-            // 
-            this.c1GridAutoCompleteForAll.AllowFilter = false;
-            this.c1GridAutoCompleteForAll.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
-            this.c1GridAutoCompleteForAll.AllowUpdate = false;
-            this.c1GridAutoCompleteForAll.AlternatingRows = true;
-            this.c1GridAutoCompleteForAll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.c1GridAutoCompleteForAll.CaptionHeight = 19;
-            this.c1GridAutoCompleteForAll.ColumnHeaders = false;
-            this.c1GridAutoCompleteForAll.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.c1GridAutoCompleteForAll.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
-            this.c1GridAutoCompleteForAll.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForAll.Images"))));
-            this.c1GridAutoCompleteForAll.Location = new System.Drawing.Point(325, 41);
-            this.c1GridAutoCompleteForAll.Name = "c1GridAutoCompleteForAll";
-            this.c1GridAutoCompleteForAll.PreviewInfo.Caption = "PrintPreview窗口";
-            this.c1GridAutoCompleteForAll.PreviewInfo.Location = new System.Drawing.Point(0, 0);
-            this.c1GridAutoCompleteForAll.PreviewInfo.Size = new System.Drawing.Size(0, 0);
-            this.c1GridAutoCompleteForAll.PreviewInfo.ZoomFactor = 75D;
-            this.c1GridAutoCompleteForAll.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
-            this.c1GridAutoCompleteForAll.PrintInfo.MeasurementPrinterName = null;
-            this.c1GridAutoCompleteForAll.RowHeight = 19;
-            this.c1GridAutoCompleteForAll.Size = new System.Drawing.Size(270, 183);
-            this.c1GridAutoCompleteForAll.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
-            this.c1GridAutoCompleteForAll.TabIndex = 117;
-            this.c1ThemeController1.SetTheme(this.c1GridAutoCompleteForAll, "(default)");
-            this.c1GridAutoCompleteForAll.UseCompatibleTextRendering = false;
-            this.c1GridAutoCompleteForAll.Visible = false;
-            this.c1GridAutoCompleteForAll.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForAll_KeyDown);
-            this.c1GridAutoCompleteForAll.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForAll_KeyPress);
-            this.c1GridAutoCompleteForAll.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForAll_MouseDoubleClick);
-            this.c1GridAutoCompleteForAll.PropBag = resources.GetString("c1GridAutoCompleteForAll.PropBag");
-            // 
-            // c1GridAutoCompleteForPeriod
-            // 
-            this.c1GridAutoCompleteForPeriod.AllowFilter = false;
-            this.c1GridAutoCompleteForPeriod.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
-            this.c1GridAutoCompleteForPeriod.AllowUpdate = false;
-            this.c1GridAutoCompleteForPeriod.AlternatingRows = true;
-            this.c1GridAutoCompleteForPeriod.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.c1GridAutoCompleteForPeriod.CaptionHeight = 19;
-            this.c1GridAutoCompleteForPeriod.ColumnHeaders = false;
-            this.c1GridAutoCompleteForPeriod.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.c1GridAutoCompleteForPeriod.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
-            this.c1GridAutoCompleteForPeriod.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForPeriod.Images"))));
-            this.c1GridAutoCompleteForPeriod.Location = new System.Drawing.Point(857, 55);
-            this.c1GridAutoCompleteForPeriod.Name = "c1GridAutoCompleteForPeriod";
-            this.c1GridAutoCompleteForPeriod.PreviewInfo.Caption = "PrintPreview窗口";
-            this.c1GridAutoCompleteForPeriod.PreviewInfo.Location = new System.Drawing.Point(0, 0);
-            this.c1GridAutoCompleteForPeriod.PreviewInfo.Size = new System.Drawing.Size(0, 0);
-            this.c1GridAutoCompleteForPeriod.PreviewInfo.ZoomFactor = 75D;
-            this.c1GridAutoCompleteForPeriod.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
-            this.c1GridAutoCompleteForPeriod.PrintInfo.MeasurementPrinterName = null;
-            this.c1GridAutoCompleteForPeriod.RowHeight = 19;
-            this.c1GridAutoCompleteForPeriod.Size = new System.Drawing.Size(270, 183);
-            this.c1GridAutoCompleteForPeriod.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
-            this.c1GridAutoCompleteForPeriod.TabIndex = 84;
-            this.c1GridAutoCompleteForPeriod.UseCompatibleTextRendering = false;
-            this.c1GridAutoCompleteForPeriod.Visible = false;
-            this.c1GridAutoCompleteForPeriod.VisualStyle = C1.Win.C1TrueDBGrid.VisualStyle.Custom;
-            this.c1GridAutoCompleteForPeriod.FetchCellStyle += new C1.Win.C1TrueDBGrid.FetchCellStyleEventHandler(this.c1GridAutoCompleteForPeriod_FetchCellStyle);
-            this.c1GridAutoCompleteForPeriod.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForPeriod_KeyDown);
-            this.c1GridAutoCompleteForPeriod.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForPeriod_KeyPress);
-            this.c1GridAutoCompleteForPeriod.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForPeriod_MouseDoubleClick);
-            this.c1GridAutoCompleteForPeriod.PropBag = resources.GetString("c1GridAutoCompleteForPeriod.PropBag");
-            // 
-            // c1GridAutoCompleteForSpace
-            // 
-            this.c1GridAutoCompleteForSpace.AllowFilter = false;
-            this.c1GridAutoCompleteForSpace.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
-            this.c1GridAutoCompleteForSpace.AllowUpdate = false;
-            this.c1GridAutoCompleteForSpace.AlternatingRows = true;
-            this.c1GridAutoCompleteForSpace.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.c1GridAutoCompleteForSpace.CaptionHeight = 19;
-            this.c1GridAutoCompleteForSpace.ColumnHeaders = false;
-            this.c1GridAutoCompleteForSpace.ForeColor = System.Drawing.SystemColors.ControlText;
-            this.c1GridAutoCompleteForSpace.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
-            this.c1GridAutoCompleteForSpace.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForSpace.Images"))));
-            this.c1GridAutoCompleteForSpace.Location = new System.Drawing.Point(929, 45);
-            this.c1GridAutoCompleteForSpace.Name = "c1GridAutoCompleteForSpace";
-            this.c1GridAutoCompleteForSpace.PreviewInfo.Caption = "PrintPreview窗口";
-            this.c1GridAutoCompleteForSpace.PreviewInfo.Location = new System.Drawing.Point(0, 0);
-            this.c1GridAutoCompleteForSpace.PreviewInfo.Size = new System.Drawing.Size(0, 0);
-            this.c1GridAutoCompleteForSpace.PreviewInfo.ZoomFactor = 75D;
-            this.c1GridAutoCompleteForSpace.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
-            this.c1GridAutoCompleteForSpace.PrintInfo.MeasurementPrinterName = null;
-            this.c1GridAutoCompleteForSpace.RowHeight = 19;
-            this.c1GridAutoCompleteForSpace.Size = new System.Drawing.Size(270, 183);
-            this.c1GridAutoCompleteForSpace.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
-            this.c1GridAutoCompleteForSpace.TabIndex = 114;
-            this.c1ThemeController1.SetTheme(this.c1GridAutoCompleteForSpace, "(default)");
-            this.c1GridAutoCompleteForSpace.UseCompatibleTextRendering = false;
-            this.c1GridAutoCompleteForSpace.Visible = false;
-            this.c1GridAutoCompleteForSpace.FetchCellStyle += new C1.Win.C1TrueDBGrid.FetchCellStyleEventHandler(this.c1GridAutoCompleteForSpace_FetchCellStyle);
-            this.c1GridAutoCompleteForSpace.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForSpace_KeyDown);
-            this.c1GridAutoCompleteForSpace.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForSpace_KeyPress);
-            this.c1GridAutoCompleteForSpace.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForSpace_MouseDoubleClick);
-            this.c1GridAutoCompleteForSpace.PropBag = resources.GetString("c1GridAutoCompleteForSpace.PropBag");
             // 
             // nudQueryTimeout
             // 
@@ -1387,7 +1263,6 @@ namespace JasonQuery.UI.Forms
             // 
             // tabMessage
             // 
-            this.tabMessage.Controls.Add(this.pnlEditorMessageWelcome);
             this.tabMessage.Controls.Add(this.editorMessage);
             this.tabMessage.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
             this.tabMessage.Image = ((System.Drawing.Image)(resources.GetObject("tabMessage.Image")));
@@ -1399,277 +1274,6 @@ namespace JasonQuery.UI.Forms
             this.tabMessage.Text = "Message";
             this.tabMessage.Enter += new System.EventHandler(this.tabMessage_Enter);
             this.tabMessage.Leave += new System.EventHandler(this.tabMessage_Leave);
-            // 
-            // pnlEditorMessageWelcome
-            // 
-            this.pnlEditorMessageWelcome.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.pnlEditorMessageWelcome.AutoScroll = true;
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome44);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcomeCountdown);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome223);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome222);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome221);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome);
-            this.pnlEditorMessageWelcome.Controls.Add(this.BlankLabel);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome43);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome42);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome41);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome4);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome33);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome23);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome32);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome31);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome22);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome21);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome13);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome12);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome11);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome3);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome2);
-            this.pnlEditorMessageWelcome.Controls.Add(this.lblWelcome1);
-            this.pnlEditorMessageWelcome.Location = new System.Drawing.Point(0, 1);
-            this.pnlEditorMessageWelcome.Name = "pnlEditorMessageWelcome";
-            this.pnlEditorMessageWelcome.Padding = new System.Windows.Forms.Padding(0, 0, 25, 25);
-            this.pnlEditorMessageWelcome.Size = new System.Drawing.Size(1157, 210);
-            this.pnlEditorMessageWelcome.TabIndex = 43;
-            this.c1ThemeController1.SetTheme(this.pnlEditorMessageWelcome, "none");
-            // 
-            // lblWelcome44
-            // 
-            this.lblWelcome44.AutoSize = true;
-            this.lblWelcome44.Location = new System.Drawing.Point(33, 437);
-            this.lblWelcome44.Name = "lblWelcome44";
-            this.lblWelcome44.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome44.TabIndex = 22;
-            this.lblWelcome44.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome44, "(default)");
-            // 
-            // lblWelcomeCountdown
-            // 
-            this.lblWelcomeCountdown.AutoSize = true;
-            this.lblWelcomeCountdown.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcomeCountdown.Location = new System.Drawing.Point(492, 16);
-            this.lblWelcomeCountdown.Name = "lblWelcomeCountdown";
-            this.lblWelcomeCountdown.Size = new System.Drawing.Size(38, 16);
-            this.lblWelcomeCountdown.TabIndex = 21;
-            this.lblWelcomeCountdown.Text = "02:00";
-            this.c1ThemeController1.SetTheme(this.lblWelcomeCountdown, "(default)");
-            // 
-            // lblWelcome223
-            // 
-            this.lblWelcome223.AutoSize = true;
-            this.lblWelcome223.Location = new System.Drawing.Point(42, 227);
-            this.lblWelcome223.Name = "lblWelcome223";
-            this.lblWelcome223.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome223.TabIndex = 20;
-            this.lblWelcome223.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome223, "(default)");
-            // 
-            // lblWelcome222
-            // 
-            this.lblWelcome222.AutoSize = true;
-            this.lblWelcome222.Location = new System.Drawing.Point(42, 207);
-            this.lblWelcome222.Name = "lblWelcome222";
-            this.lblWelcome222.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome222.TabIndex = 19;
-            this.lblWelcome222.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome222, "(default)");
-            // 
-            // lblWelcome221
-            // 
-            this.lblWelcome221.AutoSize = true;
-            this.lblWelcome221.Location = new System.Drawing.Point(42, 187);
-            this.lblWelcome221.Name = "lblWelcome221";
-            this.lblWelcome221.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome221.TabIndex = 18;
-            this.lblWelcome221.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome221, "(default)");
-            // 
-            // lblWelcome
-            // 
-            this.lblWelcome.AutoSize = true;
-            this.lblWelcome.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcome.ForeColor = System.Drawing.Color.Green;
-            this.lblWelcome.Location = new System.Drawing.Point(21, 16);
-            this.lblWelcome.Name = "lblWelcome";
-            this.lblWelcome.Size = new System.Drawing.Size(38, 17);
-            this.lblWelcome.TabIndex = 17;
-            this.lblWelcome.Text = "label";
-            // 
-            // BlankLabel
-            // 
-            this.BlankLabel.AutoSize = true;
-            this.BlankLabel.Location = new System.Drawing.Point(33, 466);
-            this.BlankLabel.Name = "BlankLabel";
-            this.BlankLabel.Size = new System.Drawing.Size(0, 16);
-            this.BlankLabel.TabIndex = 16;
-            this.c1ThemeController1.SetTheme(this.BlankLabel, "(default)");
-            // 
-            // lblWelcome43
-            // 
-            this.lblWelcome43.AutoSize = true;
-            this.lblWelcome43.Location = new System.Drawing.Point(33, 417);
-            this.lblWelcome43.Name = "lblWelcome43";
-            this.lblWelcome43.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome43.TabIndex = 15;
-            this.lblWelcome43.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome43, "(default)");
-            // 
-            // lblWelcome42
-            // 
-            this.lblWelcome42.AutoSize = true;
-            this.lblWelcome42.Location = new System.Drawing.Point(33, 397);
-            this.lblWelcome42.Name = "lblWelcome42";
-            this.lblWelcome42.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome42.TabIndex = 14;
-            this.lblWelcome42.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome42, "(default)");
-            // 
-            // lblWelcome41
-            // 
-            this.lblWelcome41.AutoSize = true;
-            this.lblWelcome41.Location = new System.Drawing.Point(33, 377);
-            this.lblWelcome41.Name = "lblWelcome41";
-            this.lblWelcome41.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome41.TabIndex = 13;
-            this.lblWelcome41.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome41, "(default)");
-            // 
-            // lblWelcome4
-            // 
-            this.lblWelcome4.AutoSize = true;
-            this.lblWelcome4.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcome4.ForeColor = System.Drawing.Color.Green;
-            this.lblWelcome4.Location = new System.Drawing.Point(21, 357);
-            this.lblWelcome4.Name = "lblWelcome4";
-            this.lblWelcome4.Size = new System.Drawing.Size(46, 17);
-            this.lblWelcome4.TabIndex = 12;
-            this.lblWelcome4.Text = "label4";
-            // 
-            // lblWelcome33
-            // 
-            this.lblWelcome33.AutoSize = true;
-            this.lblWelcome33.Location = new System.Drawing.Point(31, 332);
-            this.lblWelcome33.Name = "lblWelcome33";
-            this.lblWelcome33.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome33.TabIndex = 11;
-            this.lblWelcome33.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome33, "(default)");
-            // 
-            // lblWelcome23
-            // 
-            this.lblWelcome23.AutoSize = true;
-            this.lblWelcome23.Location = new System.Drawing.Point(31, 247);
-            this.lblWelcome23.Name = "lblWelcome23";
-            this.lblWelcome23.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome23.TabIndex = 10;
-            this.lblWelcome23.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome23, "(default)");
-            // 
-            // lblWelcome32
-            // 
-            this.lblWelcome32.AutoSize = true;
-            this.lblWelcome32.Location = new System.Drawing.Point(31, 312);
-            this.lblWelcome32.Name = "lblWelcome32";
-            this.lblWelcome32.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome32.TabIndex = 9;
-            this.lblWelcome32.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome32, "(default)");
-            // 
-            // lblWelcome31
-            // 
-            this.lblWelcome31.AutoSize = true;
-            this.lblWelcome31.Location = new System.Drawing.Point(31, 292);
-            this.lblWelcome31.Name = "lblWelcome31";
-            this.lblWelcome31.Size = new System.Drawing.Size(30, 12);
-            this.lblWelcome31.TabIndex = 8;
-            this.lblWelcome31.Text = "label:";
-            this.c1ThemeController1.SetTheme(this.lblWelcome31, "(default)");
-            // 
-            // lblWelcome22
-            // 
-            this.lblWelcome22.AutoSize = true;
-            this.lblWelcome22.Location = new System.Drawing.Point(31, 167);
-            this.lblWelcome22.Name = "lblWelcome22";
-            this.lblWelcome22.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome22.TabIndex = 7;
-            this.lblWelcome22.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome22, "(default)");
-            // 
-            // lblWelcome21
-            // 
-            this.lblWelcome21.AutoSize = true;
-            this.lblWelcome21.Location = new System.Drawing.Point(31, 147);
-            this.lblWelcome21.Name = "lblWelcome21";
-            this.lblWelcome21.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome21.TabIndex = 6;
-            this.lblWelcome21.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome21, "(default)");
-            // 
-            // lblWelcome13
-            // 
-            this.lblWelcome13.AutoSize = true;
-            this.lblWelcome13.Location = new System.Drawing.Point(31, 102);
-            this.lblWelcome13.Name = "lblWelcome13";
-            this.lblWelcome13.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome13.TabIndex = 5;
-            this.lblWelcome13.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome13, "(default)");
-            // 
-            // lblWelcome12
-            // 
-            this.lblWelcome12.AutoSize = true;
-            this.lblWelcome12.Location = new System.Drawing.Point(31, 82);
-            this.lblWelcome12.Name = "lblWelcome12";
-            this.lblWelcome12.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome12.TabIndex = 4;
-            this.lblWelcome12.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome12, "(default)");
-            // 
-            // lblWelcome11
-            // 
-            this.lblWelcome11.AutoSize = true;
-            this.lblWelcome11.Location = new System.Drawing.Point(31, 62);
-            this.lblWelcome11.Name = "lblWelcome11";
-            this.lblWelcome11.Size = new System.Drawing.Size(33, 12);
-            this.lblWelcome11.TabIndex = 3;
-            this.lblWelcome11.Text = "label1";
-            this.c1ThemeController1.SetTheme(this.lblWelcome11, "(default)");
-            // 
-            // lblWelcome3
-            // 
-            this.lblWelcome3.AutoSize = true;
-            this.lblWelcome3.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcome3.ForeColor = System.Drawing.Color.Green;
-            this.lblWelcome3.Location = new System.Drawing.Point(19, 272);
-            this.lblWelcome3.Name = "lblWelcome3";
-            this.lblWelcome3.Size = new System.Drawing.Size(46, 17);
-            this.lblWelcome3.TabIndex = 2;
-            this.lblWelcome3.Text = "label3";
-            // 
-            // lblWelcome2
-            // 
-            this.lblWelcome2.AutoSize = true;
-            this.lblWelcome2.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcome2.ForeColor = System.Drawing.Color.Green;
-            this.lblWelcome2.Location = new System.Drawing.Point(19, 127);
-            this.lblWelcome2.Name = "lblWelcome2";
-            this.lblWelcome2.Size = new System.Drawing.Size(46, 17);
-            this.lblWelcome2.TabIndex = 1;
-            this.lblWelcome2.Text = "label2";
-            // 
-            // lblWelcome1
-            // 
-            this.lblWelcome1.AutoSize = true;
-            this.lblWelcome1.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblWelcome1.ForeColor = System.Drawing.Color.Green;
-            this.lblWelcome1.Location = new System.Drawing.Point(19, 42);
-            this.lblWelcome1.Name = "lblWelcome1";
-            this.lblWelcome1.Size = new System.Drawing.Size(46, 17);
-            this.lblWelcome1.TabIndex = 0;
-            this.lblWelcome1.Text = "label1";
             // 
             // editorMessage
             // 
@@ -2230,6 +1834,104 @@ namespace JasonQuery.UI.Forms
             this.toolStripSeparator14.Size = new System.Drawing.Size(6, 25);
             this.toolStripSeparator14.Visible = false;
             // 
+            // c1GridAutoCompleteForAll
+            // 
+            this.c1GridAutoCompleteForAll.AllowFilter = false;
+            this.c1GridAutoCompleteForAll.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
+            this.c1GridAutoCompleteForAll.AllowUpdate = false;
+            this.c1GridAutoCompleteForAll.AlternatingRows = true;
+            this.c1GridAutoCompleteForAll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
+            this.c1GridAutoCompleteForAll.CaptionHeight = 19;
+            this.c1GridAutoCompleteForAll.ColumnHeaders = false;
+            this.c1GridAutoCompleteForAll.ForeColor = System.Drawing.SystemColors.ControlText;
+            this.c1GridAutoCompleteForAll.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
+            this.c1GridAutoCompleteForAll.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForAll.Images"))));
+            this.c1GridAutoCompleteForAll.Location = new System.Drawing.Point(325, 41);
+            this.c1GridAutoCompleteForAll.Name = "c1GridAutoCompleteForAll";
+            this.c1GridAutoCompleteForAll.PreviewInfo.Caption = "PrintPreview窗口";
+            this.c1GridAutoCompleteForAll.PreviewInfo.Location = new System.Drawing.Point(0, 0);
+            this.c1GridAutoCompleteForAll.PreviewInfo.Size = new System.Drawing.Size(0, 0);
+            this.c1GridAutoCompleteForAll.PreviewInfo.ZoomFactor = 75D;
+            this.c1GridAutoCompleteForAll.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
+            this.c1GridAutoCompleteForAll.PrintInfo.MeasurementPrinterName = null;
+            this.c1GridAutoCompleteForAll.RowHeight = 19;
+            this.c1GridAutoCompleteForAll.Size = new System.Drawing.Size(270, 183);
+            this.c1GridAutoCompleteForAll.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
+            this.c1GridAutoCompleteForAll.TabIndex = 117;
+            this.c1ThemeController1.SetTheme(this.c1GridAutoCompleteForAll, "(default)");
+            this.c1GridAutoCompleteForAll.UseCompatibleTextRendering = false;
+            this.c1GridAutoCompleteForAll.Visible = false;
+            this.c1GridAutoCompleteForAll.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForAll_KeyDown);
+            this.c1GridAutoCompleteForAll.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForAll_KeyPress);
+            this.c1GridAutoCompleteForAll.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForAll_MouseDoubleClick);
+            this.c1GridAutoCompleteForAll.PropBag = resources.GetString("c1GridAutoCompleteForAll.PropBag");
+            // 
+            // c1GridAutoCompleteForPeriod
+            // 
+            this.c1GridAutoCompleteForPeriod.AllowFilter = false;
+            this.c1GridAutoCompleteForPeriod.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
+            this.c1GridAutoCompleteForPeriod.AllowUpdate = false;
+            this.c1GridAutoCompleteForPeriod.AlternatingRows = true;
+            this.c1GridAutoCompleteForPeriod.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
+            this.c1GridAutoCompleteForPeriod.CaptionHeight = 19;
+            this.c1GridAutoCompleteForPeriod.ColumnHeaders = false;
+            this.c1GridAutoCompleteForPeriod.ForeColor = System.Drawing.SystemColors.ControlText;
+            this.c1GridAutoCompleteForPeriod.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
+            this.c1GridAutoCompleteForPeriod.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForPeriod.Images"))));
+            this.c1GridAutoCompleteForPeriod.Location = new System.Drawing.Point(857, 55);
+            this.c1GridAutoCompleteForPeriod.Name = "c1GridAutoCompleteForPeriod";
+            this.c1GridAutoCompleteForPeriod.PreviewInfo.Caption = "PrintPreview窗口";
+            this.c1GridAutoCompleteForPeriod.PreviewInfo.Location = new System.Drawing.Point(0, 0);
+            this.c1GridAutoCompleteForPeriod.PreviewInfo.Size = new System.Drawing.Size(0, 0);
+            this.c1GridAutoCompleteForPeriod.PreviewInfo.ZoomFactor = 75D;
+            this.c1GridAutoCompleteForPeriod.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
+            this.c1GridAutoCompleteForPeriod.PrintInfo.MeasurementPrinterName = null;
+            this.c1GridAutoCompleteForPeriod.RowHeight = 19;
+            this.c1GridAutoCompleteForPeriod.Size = new System.Drawing.Size(270, 183);
+            this.c1GridAutoCompleteForPeriod.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
+            this.c1GridAutoCompleteForPeriod.TabIndex = 84;
+            this.c1GridAutoCompleteForPeriod.UseCompatibleTextRendering = false;
+            this.c1GridAutoCompleteForPeriod.Visible = false;
+            this.c1GridAutoCompleteForPeriod.VisualStyle = C1.Win.C1TrueDBGrid.VisualStyle.Custom;
+            this.c1GridAutoCompleteForPeriod.FetchCellStyle += new C1.Win.C1TrueDBGrid.FetchCellStyleEventHandler(this.c1GridAutoCompleteForPeriod_FetchCellStyle);
+            this.c1GridAutoCompleteForPeriod.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForPeriod_KeyDown);
+            this.c1GridAutoCompleteForPeriod.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForPeriod_KeyPress);
+            this.c1GridAutoCompleteForPeriod.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForPeriod_MouseDoubleClick);
+            this.c1GridAutoCompleteForPeriod.PropBag = resources.GetString("c1GridAutoCompleteForPeriod.PropBag");
+            // 
+            // c1GridAutoCompleteForSpace
+            // 
+            this.c1GridAutoCompleteForSpace.AllowFilter = false;
+            this.c1GridAutoCompleteForSpace.AllowRowSizing = C1.Win.C1TrueDBGrid.RowSizingEnum.IndividualRows;
+            this.c1GridAutoCompleteForSpace.AllowUpdate = false;
+            this.c1GridAutoCompleteForSpace.AlternatingRows = true;
+            this.c1GridAutoCompleteForSpace.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
+            this.c1GridAutoCompleteForSpace.CaptionHeight = 19;
+            this.c1GridAutoCompleteForSpace.ColumnHeaders = false;
+            this.c1GridAutoCompleteForSpace.ForeColor = System.Drawing.SystemColors.ControlText;
+            this.c1GridAutoCompleteForSpace.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
+            this.c1GridAutoCompleteForSpace.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridAutoCompleteForSpace.Images"))));
+            this.c1GridAutoCompleteForSpace.Location = new System.Drawing.Point(929, 45);
+            this.c1GridAutoCompleteForSpace.Name = "c1GridAutoCompleteForSpace";
+            this.c1GridAutoCompleteForSpace.PreviewInfo.Caption = "PrintPreview窗口";
+            this.c1GridAutoCompleteForSpace.PreviewInfo.Location = new System.Drawing.Point(0, 0);
+            this.c1GridAutoCompleteForSpace.PreviewInfo.Size = new System.Drawing.Size(0, 0);
+            this.c1GridAutoCompleteForSpace.PreviewInfo.ZoomFactor = 75D;
+            this.c1GridAutoCompleteForSpace.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
+            this.c1GridAutoCompleteForSpace.PrintInfo.MeasurementPrinterName = null;
+            this.c1GridAutoCompleteForSpace.RowHeight = 19;
+            this.c1GridAutoCompleteForSpace.Size = new System.Drawing.Size(270, 183);
+            this.c1GridAutoCompleteForSpace.TabAction = C1.Win.C1TrueDBGrid.TabActionEnum.GridNavigation;
+            this.c1GridAutoCompleteForSpace.TabIndex = 114;
+            this.c1ThemeController1.SetTheme(this.c1GridAutoCompleteForSpace, "(default)");
+            this.c1GridAutoCompleteForSpace.UseCompatibleTextRendering = false;
+            this.c1GridAutoCompleteForSpace.Visible = false;
+            this.c1GridAutoCompleteForSpace.FetchCellStyle += new C1.Win.C1TrueDBGrid.FetchCellStyleEventHandler(this.c1GridAutoCompleteForSpace_FetchCellStyle);
+            this.c1GridAutoCompleteForSpace.KeyDown += new System.Windows.Forms.KeyEventHandler(this.c1GridAutoCompleteForSpace_KeyDown);
+            this.c1GridAutoCompleteForSpace.KeyPress += new System.Windows.Forms.KeyPressEventHandler(this.c1GridAutoCompleteForSpace_KeyPress);
+            this.c1GridAutoCompleteForSpace.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.c1GridAutoCompleteForSpace_MouseDoubleClick);
+            this.c1GridAutoCompleteForSpace.PropBag = resources.GetString("c1GridAutoCompleteForSpace.PropBag");
+            // 
             // c1StatusBar1
             // 
             this.c1StatusBar1.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
@@ -2411,12 +2113,6 @@ namespace JasonQuery.UI.Forms
             // 
             this.tmrBackup.Tick += new System.EventHandler(this.tmrBackup_Tick);
             // 
-            // tmrHideMessageWelcome
-            // 
-            this.tmrHideMessageWelcome.Enabled = true;
-            this.tmrHideMessageWelcome.Interval = 1000;
-            this.tmrHideMessageWelcome.Tick += new System.EventHandler(this.tmrHideMessageWelcome_Tick);
-            // 
             // QueryForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 16F);
@@ -2446,9 +2142,6 @@ namespace JasonQuery.UI.Forms
             this.splitContainer3.Panel2.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainer3)).EndInit();
             this.splitContainer3.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForAll)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForPeriod)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForSpace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.nudQueryTimeout)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.txtIndentWord)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_QueryTimeout)).EndInit();
@@ -2464,8 +2157,6 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab1)).EndInit();
             this.c1DockingTab1.ResumeLayout(false);
             this.tabMessage.ResumeLayout(false);
-            this.pnlEditorMessageWelcome.ResumeLayout(false);
-            this.pnlEditorMessageWelcome.PerformLayout();
             this.tabDataGrid.ResumeLayout(false);
             this.splitContainer4.Panel1.ResumeLayout(false);
             this.splitContainer4.Panel1.PerformLayout();
@@ -2482,6 +2173,9 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.cboFindGrid)).EndInit();
             this.tsDataGrid.ResumeLayout(false);
             this.tsDataGrid.PerformLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForAll)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForPeriod)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoCompleteForSpace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1StatusBar1)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1CommandHolder1)).EndInit();
@@ -2667,31 +2361,6 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.ToolStripMenuItem mnuCSharpStyle4;
         private System.Windows.Forms.Label lblInfo;
         private System.Windows.Forms.ToolStripSeparator tsSeparator;
-        private System.Windows.Forms.Panel pnlEditorMessageWelcome;
-        private System.Windows.Forms.Label lblWelcome13;
-        private System.Windows.Forms.Label lblWelcome12;
-        private System.Windows.Forms.Label lblWelcome11;
-        private System.Windows.Forms.Label lblWelcome3;
-        private System.Windows.Forms.Label lblWelcome2;
-        private System.Windows.Forms.Label lblWelcome1;
-        private System.Windows.Forms.Label lblWelcome32;
-        private System.Windows.Forms.Label lblWelcome31;
-        private System.Windows.Forms.Label lblWelcome22;
-        private System.Windows.Forms.Label lblWelcome21;
         private C1.Win.C1TrueDBGrid.C1TrueDBGrid c1GridAutoCompleteForAll;
-        private System.Windows.Forms.Timer tmrHideMessageWelcome;
-        private System.Windows.Forms.Label lblWelcome23;
-        private System.Windows.Forms.Label lblWelcome33;
-        private System.Windows.Forms.Label lblWelcome43;
-        private System.Windows.Forms.Label lblWelcome42;
-        private System.Windows.Forms.Label lblWelcome41;
-        private System.Windows.Forms.Label lblWelcome4;
-        private System.Windows.Forms.Label BlankLabel;
-        private System.Windows.Forms.Label lblWelcome;
-        private System.Windows.Forms.Label lblWelcome222;
-        private System.Windows.Forms.Label lblWelcome221;
-        private System.Windows.Forms.Label lblWelcome223;
-        private System.Windows.Forms.Label lblWelcomeCountdown;
-        private System.Windows.Forms.Label lblWelcome44;
     }
 }
