@@ -278,7 +278,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            ApplyRestoredBackupFileState(backupFileName);
+            ApplyRestoredBackupFileState();
             RestoreBackupEditorPosition();
             MarkRestoredBackupAsModifiedIfNeeded();
             TryRememberRestoredBackupPersistence();
@@ -317,12 +317,12 @@ namespace JasonQuery.UI.Forms
             editor.Focus();
         }
 
-        private void ApplyRestoredBackupFileState(string backupFileName)
+        private void ApplyRestoredBackupFileState()
         {
             var savedFilePath = string.Equals(BackupRealFullFileName, "FileNotSavedYet", StringComparison.Ordinal) ? string.Empty : BackupRealFullFileName;
 
             _editorTabState = QueryEditorTabState.Restore(BuildEditorTabTitle(_restoreBackupWasDirty), savedFilePath, out _restoreBackupWasDirty);
-            btnSaveRed.Tag = File.GetLastWriteTime(HasSavedFile ? SavedFilePath : backupFileName).ToString(DateTimeFormat);
+            _observedFileLastWriteTime = HasSavedFile ? File.GetLastWriteTimeUtc(SavedFilePath) : (DateTime?)null;
 
             PublishEditorTabState(_restoreBackupWasDirty);
         }

@@ -112,7 +112,7 @@
             this.btnAutoRollbackOnErrorOff = new C1.Win.C1Ribbon.RibbonButton();
             this.spAutoCommit = new C1.Win.C1Ribbon.RibbonSeparator();
             this.lblAutoCommit = new C1.Win.C1Ribbon.RibbonLabel();
-            this.pnlArrow = new System.Windows.Forms.Panel();
+            this.pnlWorkspaceOverlay = new System.Windows.Forms.Panel();
             this.lblPrompt4NewConnection = new System.Windows.Forms.Label();
             this.picArrow = new System.Windows.Forms.PictureBox();
             this.splitContainerMainWorkspace = new System.Windows.Forms.SplitContainer();
@@ -148,7 +148,7 @@
             this.tsMainMenuToolBar.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1StatusBar1)).BeginInit();
-            this.pnlArrow.SuspendLayout();
+            this.pnlWorkspaceOverlay.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.picArrow)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.splitContainerMainWorkspace)).BeginInit();
             this.splitContainerMainWorkspace.Panel1.SuspendLayout();
@@ -859,16 +859,16 @@
             this.lblAutoCommit.Name = "lblAutoCommit";
             this.lblAutoCommit.Text = "Auto Commit is off";
             // 
-            // pnlArrow
+            // pnlWorkspaceOverlay
             // 
-            this.pnlArrow.Controls.Add(this.lblPrompt4NewConnection);
-            this.pnlArrow.Controls.Add(this.picArrow);
-            this.pnlArrow.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.pnlArrow.Location = new System.Drawing.Point(0, 26);
-            this.pnlArrow.Name = "pnlArrow";
-            this.pnlArrow.Size = new System.Drawing.Size(1008, 681);
-            this.pnlArrow.TabIndex = 117;
-            this.c1ThemeController1.SetTheme(this.pnlArrow, "(default)");
+            this.pnlWorkspaceOverlay.Controls.Add(this.lblPrompt4NewConnection);
+            this.pnlWorkspaceOverlay.Controls.Add(this.picArrow);
+            this.pnlWorkspaceOverlay.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlWorkspaceOverlay.Location = new System.Drawing.Point(0, 26);
+            this.pnlWorkspaceOverlay.Name = "pnlWorkspaceOverlay";
+            this.pnlWorkspaceOverlay.Size = new System.Drawing.Size(1008, 681);
+            this.pnlWorkspaceOverlay.TabIndex = 117;
+            this.c1ThemeController1.SetTheme(this.pnlWorkspaceOverlay, "(default)");
             // 
             // lblPrompt4NewConnection
             // 
@@ -1301,7 +1301,7 @@
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.SystemColors.ButtonFace;
             this.ClientSize = new System.Drawing.Size(1008, 729);
-            this.Controls.Add(this.pnlArrow);
+            this.Controls.Add(this.pnlWorkspaceOverlay);
             this.Controls.Add(this.splitContainerMainWorkspace);
             this.Controls.Add(this.c1StatusBar1);
             this.Controls.Add(this.tsMainMenuToolBar);
@@ -1327,8 +1327,8 @@
             this.tsMainMenuToolBar.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1StatusBar1)).EndInit();
-            this.pnlArrow.ResumeLayout(false);
-            this.pnlArrow.PerformLayout();
+            this.pnlWorkspaceOverlay.ResumeLayout(false);
+            this.pnlWorkspaceOverlay.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.picArrow)).EndInit();
             this.splitContainerMainWorkspace.Panel1.ResumeLayout(false);
             this.splitContainerMainWorkspace.Panel2.ResumeLayout(false);
@@ -1439,7 +1439,7 @@
         private System.Windows.Forms.ToolStripSeparator toolStripMenuItem14;
         private System.Windows.Forms.ToolStripMenuItem mnuDatabaseConnectionViewMode;
         private System.Windows.Forms.ToolStripMenuItem mnuImportTableData;
-        private System.Windows.Forms.Panel pnlArrow;
+        private System.Windows.Forms.Panel pnlWorkspaceOverlay;
         private System.Windows.Forms.PictureBox picArrow;
         private System.Windows.Forms.Label lblPrompt4NewConnection;
         private C1.Win.C1Ribbon.RibbonSeparator spNotCommitYet;

@@ -71,7 +71,7 @@ namespace JasonQuery.Core.Text
             Gb2312
         }
 
-        private static string DetectLineEndingStyle(string pathToFile) //檢查檔尾的換行符號
+        private static string DetectLineEndingStyle(string pathToFile, Action beforeShowError) //檢查檔尾的換行符號
         {
             const int BUFFER_SIZE = 4096;
             var buffer = new char[BUFFER_SIZE];
@@ -86,6 +86,8 @@ namespace JasonQuery.Core.Text
             catch (Exception ex) //指定的檔案被鎖定，開啟失敗
             {
                 var message = $"{MyGlobal.AnUnexpectedErrorHasOccurred}\r\n\r\n{ex.Message}\r\n\r\n{MyGlobal.PleaseTryAgain}";
+
+                beforeShowError?.Invoke();
 
                 MessageBox.Show(message, @"JasonQuery - DetermineEndOfLineStyle", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 
@@ -391,6 +393,31 @@ namespace JasonQuery.Core.Text
             return IsEncodingValid(bytes, Encoding.GetEncoding(936));
         }
 
+        private static string DetectZipFamilyFileType(byte[] buffer)
+        {
+            if (buffer.Length < 4 || buffer[0] != 0x50 || buffer[1] != 0x4b)
+            {
+                return string.Empty;
+            }
+
+            if (buffer[2] == 0x03 && buffer[3] == 0x04)
+            {
+                //Preserve the existing Office(x) header classification before the general ZIP signature.
+                if (buffer.Length >= 9 && buffer[4] == 0x14 && buffer[5] == 0x00 && buffer[6] == 0x06 && buffer[7] == 0x00 && buffer[8] == 0x08)
+                {
+                    return "Microsoft Office(x)";
+                }
+
+                return "ZIP"; //Local file header
+            }
+
+            if (buffer[2] == 0x05 && buffer[3] == 0x06)
+            {
+                return "ZIP"; //End of central directory (empty ZIP)
+            }
+
+            return string.Empty;
+        }
 
         private static string DetectBinaryFileType(byte[] buffer)
         {
@@ -446,11 +473,6 @@ namespace JasonQuery.Core.Text
 
                                         break;
                                     }
-                                case true when buffer[0] == 0x50 && buffer[1] == 0x4b && buffer[2] == 0x03 && buffer[3] == 0x04 && buffer[4] == 0x14 && buffer[5] == 0x00 && buffer[6] == 0x06 && buffer[7] == 0x00 && buffer[8] == 0x08:
-                                    {
-                                        binaryEncode = "Microsoft Office(x)"; //docx, xlsx, pptx
-                                        break;
-                                    }
                                 default:
                                     {
                                         if (buffer.Length > 20 && buffer[0] == 0x00 && buffer[1] == 0x01 && buffer[2] == 0x00 && buffer[3] == 0x00 && buffer[4] == 0x53 && buffer[13] == 0x41 && buffer[14] == 0x43 && buffer[15] == 0x45 && buffer[16] == 0x20 && buffer[17] == 0x44 && buffer[18] == 0x42)
@@ -465,19 +487,10 @@ namespace JasonQuery.Core.Text
                                         {
                                             binaryEncode = "PDF"; //pdf
                                         }
-                                        else if (buffer.Length > 10 && buffer[0] == 0x50 && buffer[1] == 0x4b && buffer[2] == 0x03 && buffer[3] == 0x04 && buffer[4] == 0x14 && buffer[5] == 0x00 && buffer[6] == 0x00 && buffer[7] == 0x00 && buffer[8] == 0x08)
-                                        {
-                                            binaryEncode = "ZIP"; //zip
-                                        }
                                         else
                                         {
                                             switch (buffer.Length > 5)
                                             {
-                                                case true when buffer[0] == 0x50 && buffer[1] == 0x4b && buffer[2] == 0x03 && buffer[3] == 0x04 && buffer[4] == 0x0a:
-                                                    {
-                                                        binaryEncode = "ZIP"; //20191111 add zip
-                                                        break;
-                                                    }
                                                 case true when buffer[0] == 0x52 && buffer[1] == 0x61 && buffer[2] == 0x72 && buffer[3] == 0x21:
                                                     {
                                                         binaryEncode = "RAR"; //rar
@@ -503,7 +516,7 @@ namespace JasonQuery.Core.Text
             return binaryEncode;
         }
 
-        public static string GetTextEncode(string fileName, ref string endOfLineStyle)
+        public static string GetTextEncode(string fileName, ref string endOfLineStyle, Action beforeShowError = null)
         {
             var textEncode = string.Empty;
             byte[] buffer = null;
@@ -521,7 +534,7 @@ namespace JasonQuery.Core.Text
                     fileStream.Read(buffer, 0, bytesToRead);
                 }
 
-                endOfLineStyle = DetectLineEndingStyle(fileName);
+                endOfLineStyle = DetectLineEndingStyle(fileName, beforeShowError);
             }
             catch (Exception ex)
             {
@@ -529,12 +542,22 @@ namespace JasonQuery.Core.Text
 
                 var message = $"{MyGlobal.AnUnexpectedErrorHasOccurred}\r\n\r\n{ex.Message}\r\n\r\n{MyGlobal.PleaseTryAgain}";
 
+                beforeShowError?.Invoke();
+
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             }
 
             if (endOfLineStyle == "ERROR") //指定的檔案被鎖定，開啟失敗
             {
                 return "ERROR";
+            }
+
+            //A ZIP-family signature must take precedence over heuristic text encoding detection.
+            var zipFamilyType = DetectZipFamilyFileType(buffer);
+
+            if (!string.IsNullOrEmpty(zipFamilyType))
+            {
+                return $"Binary`{zipFamilyType}";
             }
 
             var encoding = DetectEncoding(buffer);

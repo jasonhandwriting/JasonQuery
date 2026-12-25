@@ -195,7 +195,7 @@ namespace JasonQuery.UI.Forms
                 _editorTabState.ApplySuccessfulSaveAs(fileName);
             }
 
-            btnSaveRed.Tag = File.GetLastWriteTime(fileName).ToString(DateTimeFormat);
+            _observedFileLastWriteTime = File.GetLastWriteTimeUtc(fileName);
 
             _requiresSaveWithoutUndo = false;
             editor.EmptyUndoBuffer();

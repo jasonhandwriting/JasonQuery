@@ -1,4 +1,5 @@
-﻿using JasonQuery.Core.Database.Metadata;
+﻿using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.Metadata;
 using JasonQuery.Core.SchemaExplorer.Selection;
 using System;
 
@@ -8,10 +9,9 @@ namespace JasonQuery.UI.LeftPanel
     //A central C1 grid's row indices and mouse coordinates never cross this boundary.
     public static class SchemaExplorerReceiverActionPolicy
     {
-        public static bool TryGetQueryPasteText(SchemaExplorerSelectionInfo selection, SchemaExplorerActionKind action, out string pasteText)
+        //Structural eligibility is shared with the source grid. Only the receiver builds SQL-ready text.
+        internal static bool CanRouteQueryPaste(SchemaExplorerSelectionInfo selection, SchemaExplorerActionKind action)
         {
-            pasteText = string.Empty;
-
             if (selection == null || action != SchemaExplorerActionKind.DoubleClick || selection.IsGroupRow || selection.DisplayRowIndex != -1 || selection.GroupLevel != -1)
             {
                 return false;
@@ -22,13 +22,36 @@ namespace JasonQuery.UI.LeftPanel
                 return false;
             }
 
-            if (!SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Tables) || string.IsNullOrWhiteSpace(selection.SchemaName))
+            return (selection.Kind == SchemaExplorerSelectionKind.ColumnInfo) == selection.IsColumnInfoRow
+                   && SchemaObjectTypeHelper.Is(selection.SchemaType, SchemaObjectNames.Tables)
+                   && !string.IsNullOrWhiteSpace(selection.SchemaName);
+        }
+
+        public static bool TryGetQueryPasteText(SchemaExplorerSelectionInfo selection, SchemaExplorerActionKind action, out string pasteText)
+        {
+            pasteText = string.Empty;
+
+            if (!CanRouteQueryPaste(selection, action))
             {
                 return false;
             }
 
-            //Match the pre-existing QueryForm double-click rule: retain the comma and
-            //following space for a column label written as "column, data type".
+            if (selection.Kind == SchemaExplorerSelectionKind.ColumnInfo)
+            {
+                //The existing Copy Name policy owns metadata qualification and provider-specific quoting.
+                //Do not fall back to the decorated column caption, including unsupported providers.
+                if ((selection.SourceType != DataSourceType.Oracle && selection.SourceType != DataSourceType.PostgreSql
+                     && selection.SourceType != DataSourceType.SqlServer && selection.SourceType != DataSourceType.MySql)
+                    || !SharedSchemaExplorerContextMenuPolicy.TryGetCopyText(selection, out var quotedName))
+                {
+                    return false;
+                }
+
+                pasteText = quotedName + ", ";
+                return true;
+            }
+
+            //Keep legacy non-column paste behavior unchanged.
             var text = selection.SchemaName;
             var separator = text.IndexOf(", ", StringComparison.Ordinal);
 

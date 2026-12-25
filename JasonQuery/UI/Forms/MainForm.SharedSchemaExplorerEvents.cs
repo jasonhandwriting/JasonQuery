@@ -36,6 +36,10 @@ namespace JasonQuery.UI.Forms
             //Each freshly bound grid is independent. Never subscribe twice to the same instance.
             grid.MouseDown -= SharedSchemaExplorerGridMouseDown;
             grid.MouseDown += SharedSchemaExplorerGridMouseDown;
+            grid.MouseMove -= SharedSchemaExplorerGridMouseMove;
+            grid.MouseMove += SharedSchemaExplorerGridMouseMove;
+            grid.RowResize -= SharedSchemaExplorerGridMouseGestureCancelled;
+            grid.RowResize += SharedSchemaExplorerGridMouseGestureCancelled;
             grid.MouseLeave -= SharedSchemaExplorerGridMouseGestureCancelled;
             grid.MouseLeave += SharedSchemaExplorerGridMouseGestureCancelled;
             grid.LostFocus -= SharedSchemaExplorerGridMouseGestureCancelled;
@@ -63,6 +67,8 @@ namespace JasonQuery.UI.Forms
             grid.KeyDown -= SharedSchemaExplorerGridKeyDown;
             grid.MouseUp -= SharedSchemaExplorerGridMouseUp;
             grid.MouseDown -= SharedSchemaExplorerGridMouseDown;
+            grid.MouseMove -= SharedSchemaExplorerGridMouseMove;
+            grid.RowResize -= SharedSchemaExplorerGridMouseGestureCancelled;
             grid.MouseLeave -= SharedSchemaExplorerGridMouseGestureCancelled;
             grid.LostFocus -= SharedSchemaExplorerGridMouseGestureCancelled;
             grid.VisibleChanged -= SharedSchemaExplorerGridMouseGestureCancelled;
@@ -220,12 +226,48 @@ namespace JasonQuery.UI.Forms
             {
                 if (CanHandleSharedSchemaExplorerInput(grid))
                 {
-                    _sharedSchemaMouseGestureGate.Begin(grid, true);
+                    //The native resize cursor prevents a very small resize from becoming a click even when RowResize is raised after MouseUp. Never cancel the C1 resize itself.
+                    var cursor = Cursor.Current;
+
+                    if (Cursors.SizeNS.Equals(cursor) || Cursors.HSplit.Equals(cursor))
+                    {
+                        return;
+                    }
+
+                    var row = GetSharedSchemaExplorerGestureRow(grid, e.Location);
+                    var dragSize = SystemInformation.DragSize;
+
+                    _sharedSchemaMouseGestureGate.Begin(grid, true, row, e.X, e.Y, dragSize.Width, dragSize.Height);
                 }
             }
             catch (Exception)
             {
                 //C1 may be regrouping; leave the gesture unauthorized.
+            }
+        }
+
+        private void SharedSchemaExplorerGridMouseMove(object sender, MouseEventArgs e)
+        {
+            _sharedSchemaMouseGestureGate.ObserveMove(sender, e.Button == MouseButtons.Left, e.X, e.Y);
+        }
+
+        private static int GetSharedSchemaExplorerGestureRow(C1TrueDBGrid grid, Point location)
+        {
+            try
+            {
+                if (grid == null || grid.IsDisposed || !grid.ClientRectangle.Contains(location) || grid.Splits.Count == 0)
+                {
+                    return -1;
+                }
+
+                var row = grid.RowContaining(location.Y);
+
+                return row >= 0 && row < grid.Splits[0].Rows.Count ? row : -1;
+            }
+            catch (Exception)
+            {
+                //A failed C1 hit test must never authorize navigation.
+                return -1;
             }
         }
 
@@ -279,7 +321,9 @@ namespace JasonQuery.UI.Forms
             var grid = sender as C1TrueDBGrid;
 
             //Consume before any early return. A modal close can deliver MouseUp without a Grid MouseDown.
-            var hasLeftGesture = _sharedSchemaMouseGestureGate.TryConsume(grid, e.Button == MouseButtons.Left);
+            //Use exactly the release row validated by the gesture; never perform a second hit test for activation.
+            var releaseRow = e.Button == MouseButtons.Left ? GetSharedSchemaExplorerGestureRow(grid, e.Location) : -1;
+            var hasLeftGesture = _sharedSchemaMouseGestureGate.TryConsume(grid, e.Button == MouseButtons.Left, releaseRow, e.X, e.Y);
 
             if (grid == null || !CanHandleSharedSchemaExplorerInput(grid))
             {
@@ -292,7 +336,7 @@ namespace JasonQuery.UI.Forms
                 {
                     try
                     {
-                        TryActivateSharedSchemaExplorerInput(grid, grid.RowContaining(e.Y), SharedSchemaExplorerInputKind.LeftClick);
+                        TryActivateSharedSchemaExplorerInput(grid, releaseRow, SharedSchemaExplorerInputKind.LeftClick);
                     }
                     catch (Exception)
                     {

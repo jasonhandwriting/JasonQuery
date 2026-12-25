@@ -55,9 +55,8 @@ namespace JasonQuery.UI.LeftPanel
 
             if (activeTarget == LeftPanelTargetKind.QueryForm)
             {
-                string pasteText;
-
-                if (!SchemaExplorerReceiverActionPolicy.TryGetQueryPasteText(portable, SchemaExplorerActionKind.DoubleClick, out pasteText))
+                //Only route the action here. The complete read-only name identity is validated by the receiving form after dispatch.
+                if (!SchemaExplorerReceiverActionPolicy.CanRouteQueryPaste(portable, SchemaExplorerActionKind.DoubleClick))
                 {
                     return false;
                 }
@@ -85,19 +84,56 @@ namespace JasonQuery.UI.LeftPanel
     internal sealed class SharedSchemaExplorerMouseGestureGate
     {
         private object _pressedGrid;
+        private int _pressedRow;
+        private int _pressedX;
+        private int _pressedY;
+        private int _dragWidth;
+        private int _dragHeight;
 
-        internal void Begin(object grid, bool isLeftButton)
+        internal void Begin(object grid, bool isLeftButton, int row, int x, int y, int dragWidth, int dragHeight)
         {
-            _pressedGrid = isLeftButton ? grid : null;
+            Cancel();
+
+            if (!isLeftButton || grid == null || row < 0 || dragWidth <= 0 || dragHeight <= 0)
+            {
+                return;
+            }
+
+            _pressedGrid = grid;
+            _pressedRow = row;
+            _pressedX = x;
+            _pressedY = y;
+            _dragWidth = dragWidth;
+            _dragHeight = dragHeight;
         }
 
-        internal bool TryConsume(object grid, bool isLeftButton)
+        internal void ObserveMove(object grid, bool isLeftButtonDown, int x, int y)
         {
-            var authorized = isLeftButton && grid != null && ReferenceEquals(_pressedGrid, grid);
+            //Once a drag is observed, returning to the original point cannot recreate the proof.
+            if (_pressedGrid != null && (!isLeftButtonDown || !ReferenceEquals(_pressedGrid, grid) || !IsWithinClickTolerance(x, y)))
+            {
+                Cancel();
+            }
+        }
+
+        internal bool TryConsume(object grid, bool isLeftButton, int row, int x, int y)
+        {
+            //Check release coordinates as well: C1 may not deliver every intermediate MouseMove.
+            var authorized = isLeftButton && grid != null && ReferenceEquals(_pressedGrid, grid)
+                             && row >= 0 && row == _pressedRow && IsWithinClickTolerance(x, y);
 
             Cancel();
 
             return authorized;
+        }
+
+        private bool IsWithinClickTolerance(int x, int y)
+        {
+            //SystemInformation.DragSize is the full rectangle centered on the press point.
+            var left = (long)_pressedX - _dragWidth / 2;
+            var top = (long)_pressedY - _dragHeight / 2;
+
+            return x >= left && x < left + _dragWidth && y >= top && y < top + _dragHeight;
         }
 
         internal void Cancel()

@@ -1,7 +1,9 @@
-﻿using System;
+﻿using JasonQuery.Core.Logging;
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
@@ -74,19 +76,60 @@ namespace JasonQuery.Database.Internal.Runtime.Modern
 
         public void ExecuteBatchNonQuery(string connectionString, string databasePassword, IReadOnlyList<string> sqlStatements)
         {
+            long openStarted;
+            long openCompleted;
+            long batchCompleted;
+            long disposeCompleted;
+
             lock (_syncRoot)
             {
                 ThrowIfDisposed();
 
                 try
                 {
+                    openStarted = Stopwatch.GetTimestamp();
                     EnsureOpen(connectionString, databasePassword);
+                    openCompleted = Stopwatch.GetTimestamp();
+
                     _client.ExecuteBatchNonQuery(sqlStatements);
+                    batchCompleted = Stopwatch.GetTimestamp();
                 }
                 finally
                 {
                     DisposeClient();
                 }
+
+                disposeCompleted = Stopwatch.GetTimestamp();
+            }
+
+            //Diagnostic only: emit after the operation and cleanup, outside the runtime lock.
+            try
+            {
+                if (TraceLogger.IsEnabled)
+                {
+                    var millisecondsPerTick = 1000.0 / Stopwatch.Frequency;
+
+                    var message = string.Format
+                    (
+                        CultureInfo.InvariantCulture,
+                        "EnsureOpenMs={0:F3}; ExecuteBatchNonQueryMs={1:F3}; DisposeClientMs={2:F3}; TotalMs={3:F3}",
+                        (openCompleted - openStarted) * millisecondsPerTick,
+                        (batchCompleted - openCompleted) * millisecondsPerTick,
+                        (disposeCompleted - batchCompleted) * millisecondsPerTick,
+                        (disposeCompleted - openStarted) * millisecondsPerTick
+                    );
+
+                    TraceLogger.LogStage
+                    (
+                        "Performance.Database",
+                        "InternalDb.Modern.Batch.Timing",
+                        new TraceLogContext { Message = message }
+                    );
+                }
+            }
+            catch
+            {
+                //A diagnostic failure must not change a completed database operation's result.
             }
         }
 

@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Localization;
+using JasonQuery.Core.Logging;
 using JasonQuery.UI.Helpers;
 using System;
 using System.Drawing;
@@ -34,15 +35,22 @@ namespace JasonQuery.UI.Forms
 
         private void splitContainer4_SplitterMoved(object sender, SplitterEventArgs e)
         {
+            using var splitterMoveScope = _isSplitterSaveRequired ? TraceLogger.Time("Performance.UI", "QueryForm.Splitter.LLRR.Moved", context: null) : null;
+
             try
             {
-                LimitColumnNavigatorWidth();
-                ResizeColumnNavigator();
+                using (_isSplitterSaveRequired ? TraceLogger.Time("Performance.UI", "QueryForm.Splitter.LLRR.Layout", context: null) : null)
+                {
+                    LimitColumnNavigatorWidth();
+                    ResizeColumnNavigator();
+                }
 
                 if (!_isSplitterSaveRequired)
                 {
                     return;
                 }
+
+                splitContainer4.Refresh();
 
                 SaveSplitterData("LL/RR", splitContainer4.SplitterDistance);
             }

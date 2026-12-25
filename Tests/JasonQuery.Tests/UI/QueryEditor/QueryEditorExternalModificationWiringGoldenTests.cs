@@ -152,7 +152,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
         [TestMethod]
         public void TABRW02B06_CloseAndBatchCloseUseActualDirtyState()
         {
-            var query = BlockBody(FormSource("QueryForm.cs"), "else if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryForm`\", StringComparison.Ordinal))");
+            var query = BlockBody(FormSource("QueryForm.cs"), "internal bool TryCloseFromTabHost(string expectedTabIdentity)");
             var main = FormSource("MainForm.cs");
             var clean = BlockBody(main, "_cMenu.Items[MapColumn.CloseAllSavedFiles].Click += delegate");
             var dirty = BlockBody(main, "_cMenu.Items[MapColumn.CloseAllUnsavedFiles].Click += delegate");

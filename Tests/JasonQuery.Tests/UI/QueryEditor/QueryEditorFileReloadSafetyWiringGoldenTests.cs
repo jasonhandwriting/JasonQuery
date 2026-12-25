@@ -121,7 +121,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
         public void TABRW03B04_WatchAcknowledgesOnlyProcessedTimestamp()
         {
             var modified = BlockBody(FormSource("QueryForm.FileWatch.cs"), "private void HandleWatchedFileModified(");
-            var timestamp = modified.IndexOf("btnSaveRed.Tag = currentLastWriteTime;", StringComparison.Ordinal);
+            var timestamp = modified.IndexOf("_observedFileLastWriteTime = currentLastWriteTime;", StringComparison.Ordinal);
             var failedReload = Regex.Match(modified, @"if\s*\(\s*!ReloadWatchedFile\(fileName,\s*out\s+var\s+wasCancelled\)\s*\)");
             var failure = BlockBody(modified, "if (!ReloadWatchedFile(fileName, out var wasCancelled))");
             var reject = Regex.Match(failure, @"if\s*\(\s*!wasCancelled\s*\)\s*\{\s*return\s*;\s*\}");
@@ -130,9 +130,9 @@ namespace JasonQuery.Tests.UI.QueryEditor
 
             Assert.IsTrue(failedReload.Success && reject.Success && retained > reject.Index && timestamp > failedReload.Index + failedReload.Length, "A real read failure must return before acknowledgement; cancellation must retain editor content.");
             Assert.IsTrue(directDecline.Success && timestamp > directDecline.Index + directDecline.Length, "Direct decline must retain content before acknowledging the observed timestamp.");
-            Assert.IsFalse(failure.Contains("btnSaveRed.Tag ="), "Neither reload failure nor cancellation may bypass the common acknowledgement path.");
-            Assert.AreEqual(1, Regex.Matches(modified, @"GetFileLastWriteTimeText\s*\(").Count, "Do not acknowledge a newer, unprocessed timestamp after a modal confirmation.");
-            Assert.AreEqual(1, Regex.Matches(modified, @"btnSaveRed\.Tag\s*=").Count, "Use a single timestamp acknowledgement path.");
+            Assert.IsFalse(failure.Contains("_observedFileLastWriteTime ="), "Neither reload failure nor cancellation may bypass the common acknowledgement path.");
+            Assert.AreEqual(1, Regex.Matches(modified, @"File\.GetLastWriteTimeUtc\s*\(").Count, "Do not acknowledge a newer, unprocessed timestamp after a modal confirmation.");
+            Assert.AreEqual(1, Regex.Matches(modified, @"_observedFileLastWriteTime\s*=").Count, "Use a single timestamp acknowledgement path.");
         }
 
         [TestMethod]
@@ -152,8 +152,11 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var load = BlockBody(source, "private bool LoadFile(string fileName, out bool isLargeFile, out bool wasCancelled)");
             var decline = BlockBody(load, "if (!TryConfirmOpenLargeFile(fileName, out isLargeFile))");
             var wrapper = BlockBody(source, "private bool LoadFile(string fileName, out bool isLargeFile)");
-            var confirm = BlockBody(source, "private bool TryConfirmOpenLargeFile(");
-            var reject = BlockBody(confirm, "if (!ConfirmOpenLargeFile(fileName, fileLimitAlarm))");
+            var confirmationWrapper = BlockBody(source, "private bool TryConfirmOpenLargeFile(");
+            var confirm = BlockBody(source, "private static bool TryConfirmOpenLargeFile(");
+            var reject = BlockBody(confirm, "if (!ConfirmOpenLargeFile(host, fileName, fileLimitAlarm))");
+
+            Assert.IsTrue(confirmationWrapper.Contains("return TryConfirmOpenLargeFile(DatabaseSwitchHost, fileName, out isLargeFile);"), "Keep preload and existing-editor loads on the same large-file consent route.");
 
             Assert.IsTrue(Regex.IsMatch(load, @"^\s*\{\s*isLargeFile\s*=\s*false\s*;\s*wasCancelled\s*=\s*false\s*;"), "Cancellation must default to false, including on read errors.");
             Assert.IsTrue(Regex.IsMatch(decline, @"^\s*\{\s*wasCancelled\s*=\s*true\s*;\s*return\s+false\s*;\s*\}$"), "Only an explicit large-file decline marks the load cancelled.");

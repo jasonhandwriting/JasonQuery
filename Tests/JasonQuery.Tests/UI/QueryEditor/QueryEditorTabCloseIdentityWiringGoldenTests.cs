@@ -126,10 +126,10 @@ namespace JasonQuery.Tests.UI.QueryEditor
         public void TABRC2B106_FailedSaveDuringCloseMustAcknowledgeCancellation()
         {
             var source = FormSource("QueryForm.cs");
-            var close = BlockBody(source, "else if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryForm`\", StringComparison.Ordinal))");
+            var close = BlockBody(source, "internal bool TryCloseFromTabHost(string expectedTabIdentity)");
             var failedSave = BlockBody(close, "if (!Save())");
 
-            Assert.IsTrue(failedSave.Contains("|CANCEL;"), "While the legacy close request protocol remains in use, failed or cancelled Save must acknowledge cancellation before returning; MainForm must not wait forever or remove the backup.");
+            Assert.IsTrue(Regex.IsMatch(failedSave, @"\breturn\s+false\s*;"), "Failed or cancelled Save must return a negative synchronous close result; MainForm must not remove the page or its backup.");
         }
     }
 }

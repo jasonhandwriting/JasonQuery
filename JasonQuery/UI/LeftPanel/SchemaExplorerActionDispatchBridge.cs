@@ -67,6 +67,16 @@ namespace JasonQuery.UI.LeftPanel
                 HasQualifiedOracleSelectedOwner = selection.HasQualifiedOracleSelectedOwner
             };
 
+            if (context.ActiveTarget == LeftPanelTargetKind.QueryForm && action == SchemaExplorerActionKind.DoubleClick
+                && portable.Kind == SchemaExplorerSelectionKind.ColumnInfo && portable.IsColumnInfoRow)
+            {
+                //Only read-only Copy Name evidence crosses this route. Do not copy DDL parent/column authority.
+                portable.CopyPasteRawName = selection.CopyPasteRawName ?? string.Empty;
+                portable.CopyPasteScope = selection.CopyPasteScope ?? string.Empty;
+                portable.NonOracleRawColumnName = selection.NonOracleRawColumnName ?? string.Empty;
+                portable.HasQualifiedNonOracleColumnIdentity = selection.HasQualifiedNonOracleColumnIdentity;
+            }
+
             return SchemaExplorerActionRouter.TryDispatch(context, activeTabIdentity, receiver, portable, action);
         }
     }

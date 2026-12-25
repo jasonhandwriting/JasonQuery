@@ -45,18 +45,28 @@ namespace JasonQuery.UI.Forms
         private SqlHistoryForm _sqlHistoryForm;
         private OptionsForm _optionsForm;
         private ContextMenuStrip _cMenu = new ContextMenuStrip();
-        private readonly ToolTip _toolTip1 = new ToolTip();
+        private readonly ToolTip _toolTip1;
+        private readonly System.Windows.Forms.Timer _tabTooltipTimer;
+        private TabPage _hoveredTooltipPage;
         private string _tabToolTip = string.Empty;
+        private bool _tabTooltipShown;
         private QueryForm _pendingFileWatchQuery;
         private bool _wasMainFormFocused = true;
         private bool _isFileWatchCheckInProgress;
         private bool _deferFileOpeningPaint;
+        private QueryForm.OpeningSettingsSnapshot _queryEditorOpeningSettings;
         private bool _isClosingTabPages;
+        private QueryEditorCloseVisualScope _queryEditorCloseVisualScope;
+        private FileOpeningRedrawScope _fileOpeningRedrawScope;
         private bool _isClosingApplication;
         private HashSet<string> _MenuItems;
         private string _languageText = string.Empty;
         private bool _isMenuEnable = true;
         private bool _isFormLoadFinished = false; //表單是否載入完畢 (避免觸發事件)
+        private bool _mainFormLocationSettingsInitialized;
+        private string _mainFormLocationDomainUser;
+        private int? _savedMainFormLocationX;
+        private int? _savedMainFormLocationY;
         private int _changeFormSizeManually;
         private int _connectionFormChangeLocalization = -1;
         private readonly Queue<string> _mruList = new Queue<string>();
@@ -90,6 +100,27 @@ namespace JasonQuery.UI.Forms
         public MainForm()
         {
             InitializeComponent();
+
+            _toolTip1 = new ToolTip(components);
+            _toolTip1.ForeColor = Color.Blue;
+            _toolTip1.BackColor = Color.Gray;
+            _toolTip1.UseAnimation = true;
+            _toolTip1.AutoPopDelay = 3600;
+            _toolTip1.InitialDelay = 1000;
+            _tabTooltipTimer = new System.Windows.Forms.Timer(components);
+            _tabTooltipTimer.Tick += ShowPendingTabTooltip;
+
+            tabControl1.MouseLeave += tabControl1_MouseLeave;
+            tabControl1.HandleDestroyed += (sender, e) => ClearTabTooltip();
+            tabControl1.VisibleChanged += (sender, e) =>
+            {
+                if (!tabControl1.Visible)
+                {
+                    ClearTabTooltip();
+                }
+            };
+
+            Deactivate += (sender, e) => ClearTabTooltip();
 
             mnuRecentFiles.DropDownOpening += (sender, e) => LoadRecentList();
 
@@ -1081,13 +1112,21 @@ namespace JasonQuery.UI.Forms
             //檢查是否有此帳號的 Global 設定值，若沒有，則 Insert 預設值
             var sbSql = new StringBuilder();
 
+            var safeDomainUser = (MyGlobal.DomainUser ?? string.Empty).Replace("'", "''");
+
             sbSql.AppendLine("SELECT * FROM SystemConfig");
-            sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+            sbSql.AppendLine($" WHERE DomainUser = '{safeDomainUser}'");
             sbSql.AppendLine("   AND AttributeKey = 'GlobalConfig'");
             sbSql.Append("   AND MPID IS NOT NULL");
 
             var sql = sbSql.ToString();
-            var dtData = JasonQueryRepository.ExecQuery(sql);
+
+            using var dtData = JasonQueryRepository.ReadGlobalSettingsOrThrow(sql);
+
+            if (!bChangeLocalization)
+            {
+                InitializeMainFormLocationSettings(dtData);
+            }
 
             //建立 Dictionary<Name,Value> 加速取值，若有重複則取第一筆
             var configTable = (dtData.AsEnumerable() ?? Enumerable.Empty<DataRow>())
@@ -1110,7 +1149,7 @@ namespace JasonQuery.UI.Forms
                     sbSql.Clear();
                     sbSql.AppendLine("INSERT INTO SystemConfig");
                     sbSql.AppendLine("       (DomainUser, AttributeKey, AttributeName, AttributeValue, AttributeDate)");
-                    sbSql.Append($"VALUES ('{MyGlobal.DomainUser}', 'GlobalConfig', '{sName}', '{sValue}', '{MyGlobal.DateTimeNow()}')");
+                    sbSql.Append($"VALUES ('{safeDomainUser}', 'GlobalConfig', '{sName}', '{sValue}', '{MyGlobal.DateTimeNow()}')");
 
                     var sqlInsert = sbSql.ToString();
 
@@ -1201,8 +1240,6 @@ namespace JasonQuery.UI.Forms
             MyLibrary.ShowIP = GetBool("ShowIP", true);
 
             AppConfigHelper.IsMainFormMaximized = GetBool("MainFormMaximized", false);
-            AppConfigHelper.MainFormLocationX = GetInt("MainFormLocationX", 1);
-            AppConfigHelper.MainFormLocationY = GetInt("MainFormLocationY", 1);
             AppConfigHelper.MainFormWidth = GetInt("MainFormWidth", 1024);
             AppConfigHelper.MainFormHeight = GetInt("MainFormHeight", 768);
             AppConfigHelper.LargeTextPreviewLength = GetInt("LargeTextPreviewLength", 50);
@@ -1243,6 +1280,40 @@ namespace JasonQuery.UI.Forms
 
             //20260620 將中斷連線改為 Pending transaction warning
             MyGlobal.IsPendingTransactionWarning = GetBool("PendingTransactionIdleWarningEnabled", true);
+        }
+
+        private void InitializeMainFormLocationSettings(DataTable globalSettings)
+        {
+            _mainFormLocationSettingsInitialized = false;
+
+            var domainUser = MyGlobal.DomainUser;
+            var xRow = JasonQueryRepository.FindMainFormLocationSettingRow(globalSettings, domainUser, "MainFormLocationX");
+            var yRow = JasonQueryRepository.FindMainFormLocationSettingRow(globalSettings, domainUser, "MainFormLocationY");
+
+            JasonQueryRepository.EnsureMainFormLocationSettingsOrThrow(domainUser, xRow != null, yRow != null);
+
+            _savedMainFormLocationX = ReadSavedMainFormCoordinate(xRow);
+            _savedMainFormLocationY = ReadSavedMainFormCoordinate(yRow);
+            _mainFormLocationDomainUser = domainUser;
+
+            AppConfigHelper.MainFormLocationX = _savedMainFormLocationX ?? 1;
+            AppConfigHelper.MainFormLocationY = _savedMainFormLocationY ?? 1;
+
+            _mainFormLocationSettingsInitialized = true;
+        }
+
+        private static int? ReadSavedMainFormCoordinate(DataRow row)
+        {
+            //A missing row has now been initialized to the existing default.
+            if (row == null)
+            {
+                return 1;
+            }
+
+            //Invalid stored text is not the same as a successfully persisted default.
+            return int.TryParse(Convert.ToString(row["AttributeValue"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+                ? (int?)value
+                : null;
         }
 
         private void ApplyConnectionTitle()
@@ -1319,7 +1390,12 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
+            //The startup cover must outlive the opening visual scope and its native redraw scopes.
+            using var workspaceOverlayScope = new WorkspaceOpeningOverlayScope(this);
             using var openingVisualScope = new FileOpeningVisualScope(this);
+
+            //A new logical workspace must not inherit prior splitter defaults.
+            _queryEditorOpeningSettings = null;
 
             if (DatabaseSqlExecutor.CurrentDataSource != DataSourceType.None)
             {
@@ -1358,7 +1434,7 @@ namespace JasonQuery.UI.Forms
                 };
 
                 //20250413 提示訊息
-                pnlArrow.Visible = true;
+                pnlWorkspaceOverlay.Visible = true;
                 picArrow.Visible = true;
                 lblPrompt4NewConnection.Visible = true;
 
@@ -1374,8 +1450,7 @@ namespace JasonQuery.UI.Forms
             }
             else
             {
-                //20250413 提示訊息
-                pnlArrow.Visible = false;
+                workspaceOverlayScope.Show();
 
                 //A successful connection starts a new logical workspace, even before MainForm is shown.
                 if (_hasLogicalWorkspaceConnection)
@@ -1418,13 +1493,6 @@ namespace JasonQuery.UI.Forms
                 ApplyConnectionTitle();
 
                 EnableCloseTabMenu(true);
-
-                _toolTip1.ForeColor = Color.Blue;
-                _toolTip1.BackColor = Color.Gray;
-                _toolTip1.UseAnimation = true;
-                _toolTip1.AutoPopDelay = 3600;
-                _toolTip1.InitialDelay = 1000;
-                _toolTip1.ReshowDelay = 500;
 
                 temp = string.Empty;
 
@@ -1595,30 +1663,23 @@ namespace JasonQuery.UI.Forms
                     }
                 }
 
-                var startupSettings = QueryForm.LoadOpeningSettings();
                 var startupBatch = CreateRecentFileOpeningBatch();
 
                 try
                 {
-                    var isSpecifiedSqlFile = false; //是否有開啟選項裡面指定的 SQL 檔案
-
                     if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile1) && File.Exists(MyGlobal.SpecifiedSqlFile1)) //20240301 檢查指定檔案是否存在
                     {
-                        isSpecifiedSqlFile = true;
                         temp = CheckTabNameExist(); //取得下一個空白編號
-                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile1, openingSettings: startupSettings, fileCompleted: startupBatch.Register());
+
+                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile1, fileCompleted: startupBatch.Register());
                     }
 
                     if (!string.IsNullOrEmpty(MyGlobal.SpecifiedSqlFile2) && !CheckOpenedFilePath(MyGlobal.SpecifiedSqlFile2) && !TrySelectPendingFile(MyGlobal.SpecifiedSqlFile2) && File.Exists(MyGlobal.SpecifiedSqlFile2)) //20240301 檢查指定檔案是否存在
                     {
-                        isSpecifiedSqlFile = true;
                         temp = CheckTabNameExist(); //取得下一個空白編號
 
-                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile2, openingSettings: startupSettings, fileCompleted: startupBatch.Register());
+                        CreateNewTab("Query", temp, MyGlobal.SpecifiedSqlFile2, fileCompleted: startupBatch.Register());
                     }
-
-                    //20250320 統計開啟了幾個備份檔案
-                    var fileOpenedCount = 0;
 
                     //20240302 檢查是否有暫存檔案需要開啟(還原)
                     //20250830 判斷是否有開啟檔案備案功能
@@ -1655,6 +1716,8 @@ namespace JasonQuery.UI.Forms
 
                             if (result)
                             {
+                                using var restoreRedrawScope = BeginFileOpeningRedraw();
+
                                 foreach (DataRow dr in dtBackup?.AsEnumerable() ?? Enumerable.Empty<DataRow>())
                                 {
                                     var tabTitle = dr.GetSafeString("AttributeText"); //TabTile(主畫面的頁籤要顯示的文字，若已存檔是檔名；若未存檔則是 *SQL Editor 1 之類的
@@ -1667,10 +1730,7 @@ namespace JasonQuery.UI.Forms
 
                                     if (File.Exists(fileNameBackup))
                                     {
-                                        CreateNewTab("Query3", tabTitle, fileNameBackup, fileNameSaved, backupCurrentPosition2.ToString(), openingSettings: startupSettings); //開啟備份的暫存檔案，但實際要指向已存檔的完整檔案(若當初未存檔，則是空值)
-
-                                        isSpecifiedSqlFile = true;
-                                        fileOpenedCount++;
+                                        CreateNewTab("Query3", tabTitle, fileNameBackup, fileNameSaved, backupCurrentPosition2.ToString()); //開啟備份的暫存檔案，但實際要指向已存檔的完整檔案(若當初未存檔，則是空值)
                                     }
                                     else
                                     {
@@ -1682,15 +1742,7 @@ namespace JasonQuery.UI.Forms
                         }
                     }
 
-                    if (!isSpecifiedSqlFile)
-                    {
-                        var tab = CheckTabNameExist();
-
-                        if (!CheckTabNameExist(tab))
-                        {
-                            CreateNewTab("Query", tab, openingSettings: startupSettings); //連線後，開啟第一個空白頁籤
-                        }
-                    }
+                    EnsureStartupQueryEditor();
                 }
                 finally
                 {
@@ -2539,6 +2591,8 @@ namespace JasonQuery.UI.Forms
         {
             using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.Close.FormClosed", context: null);
 
+            var closingLocation = Location;
+
             using (TraceLogger.Time("Performance.UI", "MainForm.Close.DisposeSharedWorkspace", context: null))
             {
                 DisposeSharedAutoReplace();
@@ -2555,17 +2609,33 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            if (!_mainFormLocationSettingsInitialized)
+            {
+                return;
+            }
+
+            //The loaded location baseline belongs to this Windows account, not a connection profile.
+            if (!string.Equals(_mainFormLocationDomainUser, MyGlobal.DomainUser, StringComparison.Ordinal))
+            {
+                return;
+            }
+
             using (TraceLogger.Time("Performance.UI", "MainForm.Close.SaveWindowLocation", context: null))
             {
-                //記錄位置
-                if (Location.X > 0)
+                try
                 {
-                    JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationX", Location.X.ToString());
+                    JasonQueryRepository.WriteMainFormLocationOrThrow
+                    (
+                        _mainFormLocationDomainUser,
+                        _savedMainFormLocationX,
+                        _savedMainFormLocationY,
+                        closingLocation.X,
+                        closingLocation.Y
+                    );
                 }
-
-                if (Location.Y > 0)
+                catch (Exception ex)
                 {
-                    JasonQueryRepository.UpdateSetting("GlobalConfig", "MainFormLocationY", Location.Y.ToString());
+                    ExceptionDialogService.Show(ex);
                 }
             }
         }
@@ -2653,11 +2723,16 @@ namespace JasonQuery.UI.Forms
             using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CloseTabPages", context: null);
 
             if (_isClosingTabPages || _isFileWatchCheckInProgress || IsDisposed || Disposing
-                || (_isClosingApplication && restoreEmptyEditor))
+                || (_isClosingApplication && restoreEmptyEditor) || _queryEditorCloseVisualScope != null)
             {
                 return false;
             }
 
+            //The reverse traversal's final live target owns the optional visual transition.
+            //The scope stays inactive until that exact editor has consented to close.
+            using var closeVisualScope = restoreEmptyEditor ? new QueryEditorCloseVisualScope(this, targets.FirstOrDefault(ContainsTabPage)) : null;
+
+            _queryEditorCloseVisualScope = closeVisualScope;
             _isClosingTabPages = true;
 
             var completed = false;
@@ -2731,7 +2806,7 @@ namespace JasonQuery.UI.Forms
                     return false;
                 }
 
-                //Only the matching close acknowledgement authorizes removing the page.
+                //Only the exact editor's successful close authorizes removing the page.
                 //Never use a mutable index or the currently selected page after dispatch.
                 if (ContainsTabPage(tabPage))
                 {
@@ -2828,40 +2903,35 @@ namespace JasonQuery.UI.Forms
         {
             using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CloseQuery.Dispatch", context: null);
 
-            var request = $"CloseQueryForm`{tabIdentity};";
-            var processing = $"CloseQueryForm`+{tabIdentity}+;";
-            var cancelled = $"CloseQueryForm`{tabIdentity}|CANCEL;";
-            var closed = $"CloseQueryForm`{tabIdentity}|CLOSED;";
+            return query.TryCloseFromTabHost(tabIdentity);
+        }
 
-            MyGlobal.GlobalTemp = request;
-
-            var dispatchWait = Stopwatch.StartNew();
-
-            while (string.Equals(MyGlobal.GlobalTemp, request, StringComparison.Ordinal)
-                   || string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
+        internal void BeginConfirmedQueryCloseVisualTransition(QueryForm query, string expectedTabIdentity)
+        {
+            if (!_isClosingTabPages || _isClosingApplication || IsDisposed || Disposing || InvokeRequired
+                || _queryEditorCloseVisualScope == null || query == null || query.IsDisposed || query.Disposing
+                || !ReferenceEquals(query.DatabaseSwitchHost, this) || !query.CanProcessEditorTabClose
+                || string.IsNullOrEmpty(expectedTabIdentity)
+                || !string.Equals(query.AccessibleDescription, expectedTabIdentity, StringComparison.Ordinal))
             {
-                //The deadline is only for a request that has not been consumed.
-                //There is no deadline for the user's Save confirmation dialog.
-                if (string.Equals(MyGlobal.GlobalTemp, request, StringComparison.Ordinal)
-                    && (!query.CanProcessEditorTabClose || dispatchWait.Elapsed >= TimeSpan.FromSeconds(5)))
+                return;
+            }
+
+            try
+            {
+                var page = tabControl1.TabPages.Cast<TabPage>().FirstOrDefault(tabPage => ReferenceEquals(tabPage.Control, query)
+                           && string.Equals(tabPage.AccessibleDescription, expectedTabIdentity, StringComparison.Ordinal));
+
+                if (page != null)
                 {
-                    MyGlobal.GlobalTemp = string.Empty;
-                    ExceptionDialogService.Show(this, new InvalidOperationException("Tab close cancelled: the editor did not accept the close request."));
-
-                    return false;
+                    _queryEditorCloseVisualScope.TryBegin(page);
                 }
-
-                Application.DoEvents();
             }
-
-            var succeeded = string.Equals(MyGlobal.GlobalTemp, closed, StringComparison.Ordinal);
-
-            if (succeeded || string.Equals(MyGlobal.GlobalTemp, cancelled, StringComparison.Ordinal))
+            catch (Exception ex)
             {
-                MyGlobal.GlobalTemp = string.Empty;
+                //Visual work is optional and must not authorize or deny the actual close.
+                TraceLogger.LogError("MainForm.CloseVisualScope.Begin", ex);
             }
-
-            return succeeded;
         }
 
         private void RemoveClosedTabPage(TabPage tabPage)
@@ -2877,6 +2947,8 @@ namespace JasonQuery.UI.Forms
             {
                 _schemaBrowserSqlEditor = null;
             }
+
+            ClearTabTooltip();
 
             using (TraceLogger.Time("Performance.UI", "MainForm.RemoveClosedTabPage.DisposeAndRemove", context: null))
             {
@@ -2910,9 +2982,150 @@ namespace JasonQuery.UI.Forms
             RequestSelectedFileWatchCheck();
         }
 
-        private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "", QueryForm.OpeningSettingsSnapshot openingSettings = null, Action<string> fileCompleted = null)
+        private QueryForm.OpeningSettingsSnapshot GetQueryEditorOpeningSettings()
         {
-            var page = CreateNewTabCore(functionName, tabTitle, optional, optional2, optional3, null, openingSettings, fileCompleted);
+            var domainUser = MyGlobal.DomainUser;
+            var motherPid = JasonQueryRepository.DbMotherPid;
+
+            if (_queryEditorOpeningSettings?.MatchesScope(domainUser, motherPid) == true)
+            {
+                return _queryEditorOpeningSettings;
+            }
+
+            _queryEditorOpeningSettings = null;
+
+            if (QueryForm.TryLoadOpeningSettings(domainUser, motherPid, out var settings, ReleaseFileOpeningRedrawForDialog))
+            {
+                _queryEditorOpeningSettings = settings;
+            }
+
+            //Failed reads return local defaults only; the next editor may retry.
+            return settings;
+        }
+
+        internal void RememberQueryEditorSplitterDistance(string domainUser, string motherPid, string splitterKey, int splitterValue)
+        {
+            if (!_hasLogicalWorkspaceConnection
+                || !string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
+                || !string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal)
+                || _queryEditorOpeningSettings?.MatchesScope(domainUser, motherPid) != true)
+            {
+                return;
+            }
+
+            //Update the defaults only; do not reposition any existing editor.
+            _queryEditorOpeningSettings.RememberSplitterDistance(splitterKey, splitterValue);
+        }
+
+        private static bool IsQueryEditorOpeningFunction(string functionName)
+        {
+            return functionName == "Query" || functionName == "Query1" || functionName == "Query2"
+                   || functionName == "Query3" || functionName == "SQLEditor";
+        }
+
+        private static bool IsOrdinaryFileOpeningFunction(string functionName)
+        {
+            return functionName == "Query" || functionName == "Query1" || functionName == "Query2";
+        }
+
+        private bool IsFileOpeningContextCurrent(string domainUser, string motherPid)
+        {
+            return _hasLogicalWorkspaceConnection && !_isClosingApplication && !_isClosingTabPages
+                   && !IsDisposed && !Disposing
+                   && string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
+                   && string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal);
+        }
+
+        private void EnsureStartupQueryEditor()
+        {
+            if (!_hasLogicalWorkspaceConnection || _isClosingApplication || IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            if (!tabControl1.TabPages.Cast<TabPage>().Any(page => page.Control is QueryForm query && !query.IsDisposed && !query.Disposing))
+            {
+                CreateNewTab("Query", CheckTabNameExist());
+            }
+        }
+
+        private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "", Action<string> fileCompleted = null, Action<string, string> deferBinaryWarning = null)
+        {
+            var isQueryEditor = IsQueryEditorOpeningFunction(functionName);
+
+            using var openingVisualScope = isQueryEditor && !_deferFileOpeningPaint && !_isClosingTabPages
+                                           && !_isClosingApplication && _queryEditorCloseVisualScope == null
+                                           ? new FileOpeningVisualScope(this) : null;
+
+            using var openingRedrawScope = isQueryEditor ? BeginFileOpeningRedraw() : null;
+
+            QueryForm.PreparedHostFileOpen preloadedFile = null;
+
+            if (IsOrdinaryFileOpeningFunction(functionName) && !string.IsNullOrEmpty(optional) && File.Exists(optional))
+            {
+                var domainUser = MyGlobal.DomainUser;
+                var motherPid = JasonQueryRepository.DbMotherPid;
+
+                if (!IsFileOpeningContextCurrent(domainUser, motherPid))
+                {
+                    fileCompleted?.Invoke(null);
+                    return;
+                }
+
+                if (CheckOpenedFilePath(optional))
+                {
+                    fileCompleted?.Invoke(functionName == "Query1" ? optional : null);
+                    return;
+                }
+
+                if (TrySelectPendingFile(optional))
+                {
+                    fileCompleted?.Invoke(null);
+                    return;
+                }
+
+                preloadedFile = QueryForm.PreloadFileForHost(this, optional);
+
+                //Large-file consent and error dialogs may pump messages.
+                if (!IsFileOpeningContextCurrent(domainUser, motherPid))
+                {
+                    fileCompleted?.Invoke(null);
+                    return;
+                }
+
+                if (preloadedFile == null || !preloadedFile.LoadResult.IsSuccess)
+                {
+                    fileCompleted?.Invoke(null);
+
+                    if (preloadedFile?.LoadResult.IsBinaryFile == true)
+                    {
+                        if (deferBinaryWarning != null)
+                        {
+                            deferBinaryWarning(optional, preloadedFile.LoadResult.BinaryFileType);
+                        }
+                        else
+                        {
+                            QueryForm.ShowBinaryFileOpenFailedMessageForHost(this, optional, preloadedFile.LoadResult.BinaryFileType);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (CheckOpenedFilePath(optional))
+                {
+                    fileCompleted?.Invoke(functionName == "Query1" ? optional : null);
+                    return;
+                }
+
+                if (TrySelectPendingFile(optional))
+                {
+                    fileCompleted?.Invoke(null);
+                    return;
+                }
+            }
+
+            var page = CreateNewTabCore(functionName, tabTitle, optional, optional2, optional3, null, fileCompleted, preloadedFile);
 
             if (page?.Control is QueryForm query)
             {
@@ -2924,7 +3137,7 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private TabPage CreateNewTabCore(string functionName, string tabTitle, string optional, string optional2, string optional3, SchemaExplorerSelectionInfo initialSchemaSelection, QueryForm.OpeningSettingsSnapshot openingSettings = null, Action<string> fileCompleted = null)
+        private TabPage CreateNewTabCore(string functionName, string tabTitle, string optional, string optional2, string optional3, SchemaExplorerSelectionInfo initialSchemaSelection, Action<string> fileCompleted = null, QueryForm.PreparedHostFileOpen preloadedFile = null)
         {
             using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.CreateNewTab", context: null);
 
@@ -2959,7 +3172,7 @@ namespace JasonQuery.UI.Forms
                         {
                             _queryForm = new QueryForm
                             {
-                                InitialOpeningSettings = openingSettings,
+                                InitialOpeningSettings = GetQueryEditorOpeningSettings(),
                                 DeferOpeningPaint = _deferFileOpeningPaint,
                                 OpenDroppedFiles = paths => OpenFileSelection(paths),
                                 MdiParent = this,
@@ -2968,12 +3181,14 @@ namespace JasonQuery.UI.Forms
                                 AccessibleDefaultActionDescription = string.Empty
                             };
 
+                            controlToAdd = _queryForm;
+
                             if (functionName == "SQLEditor")
                             {
                                 _queryForm.AccessibleDefaultActionDescription = $"SQL:{optional}";
                                 _schemaBrowserSqlEditor = _queryForm;
                             }
-                            else if (new HashSet<string> { "Query", "Query1", "Query2" }.Contains($"{functionName}"))
+                            else if (IsOrdinaryFileOpeningFunction(functionName))
                             {
                                 if (!string.IsNullOrEmpty(optional))
                                 {
@@ -3000,7 +3215,7 @@ namespace JasonQuery.UI.Forms
 
                             if (_queryForm.AccessibleDefaultActionDescription.StartsWith("OPEN", StringComparison.Ordinal))
                             {
-                                _queryForm.PrepareHostFileOpen(fileCompleted);
+                                _queryForm.PrepareHostFileOpen(fileCompleted, preloadedFile);
                             }
 
                             _queryForm.AccessibleDescription = accessibleDescription;
@@ -3027,7 +3242,6 @@ namespace JasonQuery.UI.Forms
                             _queryForm.SqlNavigatorRefreshed += NotifySharedSqlNavigatorRefreshed;
                             _queryForm.EditorTabStateChanged += ApplyEditorTabState;
 
-                            controlToAdd = _queryForm;
                             break;
                         }
                     case "":
@@ -3208,6 +3422,8 @@ namespace JasonQuery.UI.Forms
 
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
+                ReleaseFileOpeningRedrawForDialog();
+
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 return null;
             }
@@ -3322,6 +3538,8 @@ namespace JasonQuery.UI.Forms
 
         private void tabControl1_MouseDown(object sender, MouseEventArgs e)
         {
+            ClearTabTooltip();
+
             if (e.Button == MouseButtons.Right)
             {
                 if (tabControl1.TabPages.Count > 0)
@@ -3940,6 +4158,7 @@ namespace JasonQuery.UI.Forms
                     if (theTab.Control is SchemaBrowserForm && tabAccessibleDescription == MyGlobal.FormSchemaBrowserKey)
                     {
                         theTab.Title = MyGlobal.SchemaBrowserTabName;
+                        ClearTabTooltip();
                     }
 
                     if (ReferenceEquals(theTab, generatedEditorTab))
@@ -4564,7 +4783,7 @@ namespace JasonQuery.UI.Forms
                     }
 
                     UpdateTabList();
-                    UpdateTabTooltip(ResolveTabTooltip(tabControl1.SelectedTab));
+                    ClearTabTooltip();
 
                     //這裡要再針對頁籤色彩調整一次
                     tabControl1.BackColor = ColorTranslator.FromHtml(MyGlobal.TabBackColor);
@@ -4708,9 +4927,10 @@ namespace JasonQuery.UI.Forms
                 tabPage.Title = displayTitle;
                 tabPage.Icon = IconManager.GetIcon(MyGlobal.IconLibrary, isDirty ? "SQL Editor Red 16x16.ico" : "SQL Editor Blue 16x16.ico");
 
-                if (ReferenceEquals(tabControl1.SelectedTab, tabPage))
+                //Only a changed title geometry or changed text for the actual hovered tab invalidates the hover.
+                if (titleChanged || (ReferenceEquals(_hoveredTooltipPage, tabPage) && !string.Equals(_tabToolTip, tooltip, StringComparison.Ordinal)))
                 {
-                    UpdateTabTooltip(tooltip);
+                    ClearTabTooltip();
                 }
 
                 if (titleChanged)
@@ -4740,40 +4960,162 @@ namespace JasonQuery.UI.Forms
             return tabPage.Title;
         }
 
-        private void UpdateTabTooltip(string tooltip)
+        private bool IsTabTooltipSuppressed()
         {
-            if (string.Equals(_tabToolTip, tooltip, StringComparison.Ordinal))
+            return IsDisposed || Disposing || !_isFormLoadFinished || _toolTip1 == null || _tabTooltipTimer == null
+                   || _deferFileOpeningPaint || _queryEditorCloseVisualScope?.IsActive == true
+                   || _isClosingTabPages || _isClosingApplication || Application.UseWaitCursor
+                   || !ContainsFocus || !Enabled || Control.MouseButtons != MouseButtons.None
+                   || tabControl1 == null || tabControl1.IsDisposed || tabControl1.Disposing
+                   || !tabControl1.IsHandleCreated || !tabControl1.Visible || !tabControl1.Enabled;
+        }
+
+        private void ClearTabTooltip()
+        {
+            if (_hoveredTooltipPage == null && !_tabTooltipShown)
             {
                 return;
             }
 
-            _toolTip1.SetToolTip(tabControl1, tooltip);
+            var wasShown = _tabTooltipShown;
+
+            //Release the managed candidate before any native callback can reenter this method.
+            _hoveredTooltipPage = null;
+            _tabToolTip = string.Empty;
+            _tabTooltipShown = false;
+
+            if (IsDisposed || Disposing || _tabTooltipTimer == null)
+            {
+                return; //The form's component container owns disposal.
+            }
+
+            try
+            {
+                _tabTooltipTimer.Stop();
+
+                if (wasShown && _toolTip1 != null && tabControl1 != null
+                    && !tabControl1.IsDisposed && !tabControl1.Disposing && tabControl1.IsHandleCreated)
+                {
+                    _toolTip1.Hide(tabControl1);
+                }
+            }
+            catch (Exception ex)
+            {
+                //Tooltip cleanup must not prevent file, tab or application lifecycle operations.
+                TraceLogger.LogError("MainForm.ClearTabTooltip", ex);
+            }
+        }
+
+        private void UpdateTabTooltip(TabPage hoveredPage)
+        {
+            if (IsTabTooltipSuppressed() || hoveredPage == null || hoveredPage.IsDisposed || hoveredPage.Disposing)
+            {
+                ClearTabTooltip();
+                return;
+            }
+
+            var tooltip = ResolveTabTooltip(hoveredPage);
+
+            if (string.IsNullOrEmpty(tooltip))
+            {
+                ClearTabTooltip();
+
+                return;
+            }
+
+            //Do not restart the dwell or redisplay an expired popup on the same page/text.
+            if (ReferenceEquals(_hoveredTooltipPage, hoveredPage) && string.Equals(_tabToolTip, tooltip, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            ClearTabTooltip();
+
+            _hoveredTooltipPage = hoveredPage;
             _tabToolTip = tooltip;
+            _tabTooltipTimer.Interval = _toolTip1.InitialDelay;
+            _tabTooltipTimer.Start();
+        }
+
+        private void ShowPendingTabTooltip(object sender, EventArgs e)
+        {
+            _tabTooltipTimer.Stop();
+
+            try
+            {
+                var hoveredPage = _hoveredTooltipPage;
+
+                if (IsTabTooltipSuppressed() || hoveredPage == null || hoveredPage.IsDisposed || hoveredPage.Disposing
+                    || !ContainsTabPage(hoveredPage) || string.IsNullOrEmpty(_tabToolTip))
+                {
+                    ClearTabTooltip();
+
+                    return;
+                }
+
+                var mousePosition = tabControl1.PointToClient(Cursor.Position);
+
+                if (!tabControl1.TabsAreaRect.Contains(mousePosition)
+                    || !ReferenceEquals(hoveredPage, tabControl1.TabPageFromPoint(mousePosition))
+                    || !string.Equals(_tabToolTip, ResolveTabTooltip(hoveredPage), StringComparison.Ordinal))
+                {
+                    ClearTabTooltip();
+
+                    return;
+                }
+
+                //Use a finite, explicit popup below the header rather than registering text for the whole host.
+                var location = new Point(mousePosition.X, tabControl1.TabsAreaRect.Bottom + 2);
+
+                _tabTooltipShown = true;
+                _toolTip1.Show(_tabToolTip, tabControl1, location, _toolTip1.AutoPopDelay);
+            }
+            catch (Exception ex)
+            {
+                ClearTabTooltip();
+
+                TraceLogger.LogError("MainForm.ShowPendingTabTooltip", ex);
+            }
         }
 
         private void tabControl1_MouseMove(object sender, MouseEventArgs e)
         {
-            var mouseRect = new Rectangle(e.X, e.Y, 1, 1);
-            var tabPagesCount = tabControl1.TabPages.Count;
-
-            for (var i = 0; i < tabPagesCount; i++)
+            if (IsTabTooltipSuppressed())
             {
-                var tabRect = tabControl1.GetTabRect(i);
+                ClearTabTooltip();
 
-                if (!tabRect.IntersectsWith(mouseRect))
-                {
-                    continue;
-                }
-
-                UpdateTabTooltip(ResolveTabTooltip(tabControl1.TabPages[i]));
-
-                break;
+                return;
             }
+
+            var mousePosition = e.Location;
+
+            if (!tabControl1.TabsAreaRect.Contains(mousePosition))
+            {
+                ClearTabTooltip();
+
+                return;
+            }
+
+            var hoveredPage = tabControl1.TabPageFromPoint(mousePosition);
+
+            if (hoveredPage == null)
+            {
+                ClearTabTooltip();
+
+                return;
+            }
+
+            UpdateTabTooltip(hoveredPage);
+        }
+
+        private void tabControl1_MouseLeave(object sender, EventArgs e)
+        {
+            ClearTabTooltip();
         }
 
         private void tabControl1_SelectionChanged(object sender, EventArgs e)
         {
-            UpdateTabTooltip(ResolveTabTooltip(tabControl1.SelectedTab));
+            ClearTabTooltip();
             RequestSelectedFileWatchCheck();
         }
 
@@ -4907,6 +5249,8 @@ namespace JasonQuery.UI.Forms
             }
             catch (Exception ex)
             {
+                ReleaseFileOpeningRedrawForDialog();
+
                 ExceptionDialogService.Show(this, ex);
             }
         }
@@ -5022,15 +5366,12 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            _toolTip1.AutoPopDelay = 0;
-
             //20231011 允許重複開啟多個 SchemaBrowser
             AppConfigHelper.HasMultiOpenSchemaBrowser = TrySelectSpecialTab<SchemaBrowserForm>();
 
             CreateNewTab(MyGlobal.SchemaBrowserTabName, MyGlobal.SchemaBrowserTabName); //從主選單開啟架構瀏覽器頁籤
 
             mnuSchemaBrowser.Checked = true;
-            _toolTip1.AutoPopDelay = 5000;
         }
 
         private void mnuGenerateSqlStatement_Click(object sender, EventArgs e)
@@ -5477,6 +5818,299 @@ namespace JasonQuery.UI.Forms
             OpenFile();
         }
 
+        private FileOpeningRedrawScope BeginFileOpeningRedraw()
+        {
+            if (_fileOpeningRedrawScope != null || _queryEditorCloseVisualScope != null
+                || _isClosingTabPages || _isClosingApplication || IsDisposed || Disposing)
+            {
+                return null;
+            }
+
+            var scope = new FileOpeningRedrawScope(this);
+
+            //Keep one owner for the full operation, even after a prompt resumes painting.
+            _fileOpeningRedrawScope = scope;
+            scope.TryBegin();
+
+            return scope;
+        }
+
+        internal void ReleaseFileOpeningRedrawForDialog()
+        {
+            _fileOpeningRedrawScope?.ResumeRedraw(true);
+        }
+
+        //Optional native redraw deferral for editor opening only; do not freeze the shared workspace.
+        private sealed class FileOpeningRedrawScope : IDisposable
+        {
+            private readonly MainForm _owner;
+            private IntPtr _redrawHandle;
+            private bool _disposed;
+
+            internal FileOpeningRedrawScope(MainForm owner)
+            {
+                _owner = owner;
+            }
+
+            internal bool IsRedrawSuspended => _redrawHandle != IntPtr.Zero;
+
+            internal void TryBegin()
+            {
+                try
+                {
+                    if (_disposed || IsRedrawSuspended || _owner.IsDisposed || _owner.Disposing)
+                    {
+                        return;
+                    }
+
+                    var host = _owner.tabControl1;
+
+                    if (host == null || host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible)
+                    {
+                        return;
+                    }
+
+                    var handle = host.Handle;
+
+                    //Only the original live tab host may be suspended.
+                    if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible || host.Handle != handle)
+                    {
+                        return;
+                    }
+
+                    _redrawHandle = handle;
+
+                    SendRedrawMessage(_redrawHandle, SetRedrawMessage, IntPtr.Zero, IntPtr.Zero);
+
+                    TraceLogger.LogStage("Performance.UI", "MainForm.OpeningRedrawScope.Enter", context: null);
+                }
+                catch (Exception ex)
+                {
+                    ResumeRedraw(true);
+
+                    TraceLogger.LogError("MainForm.OpeningRedrawScope.Enter", ex);
+                }
+            }
+
+            internal void ResumeRedraw(bool invalidate)
+            {
+                var handle = _redrawHandle;
+
+                _redrawHandle = IntPtr.Zero;
+
+                if (handle == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var host = _owner.tabControl1;
+
+                    //Native redraw suspension can hide the window; visibility is not a restore gate.
+                    if (host != null && !host.IsDisposed && !host.Disposing && host.IsHandleCreated && host.Handle == handle)
+                    {
+                        SendRedrawMessage(handle, SetRedrawMessage, new IntPtr(1), IntPtr.Zero);
+
+                        if (invalidate)
+                        {
+                            host.Invalidate(true);
+                        }
+
+                        TraceLogger.LogStage("Performance.UI", "MainForm.OpeningRedrawScope.Exit", context: null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    TraceLogger.LogError("MainForm.OpeningRedrawScope.Exit", ex);
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+
+                try
+                {
+                    //The outer managed scope queues the final repaint after native redraw resumes.
+                    ResumeRedraw(false);
+                }
+                finally
+                {
+                    if (ReferenceEquals(_owner._fileOpeningRedrawScope, this))
+                    {
+                        _owner._fileOpeningRedrawScope = null;
+                    }
+                }
+            }
+        }
+
+        //Defer the final ordinary close visual transition until after consent.
+        //Do not suspend the MainForm, shared left workspace or other native hosts.
+        private sealed class QueryEditorCloseVisualScope : IDisposable
+        {
+            private readonly MainForm _owner;
+            private readonly TabPage _targetPage;
+            private FileOpeningVisualScope _openingVisualScope;
+            private IntPtr _redrawHandle;
+            private bool _disposed;
+
+            internal QueryEditorCloseVisualScope(MainForm owner, TabPage targetPage)
+            {
+                _owner = owner;
+                _targetPage = targetPage;
+            }
+
+            internal bool IsActive => !_disposed && _openingVisualScope != null;
+
+            internal void TryBegin(TabPage page)
+            {
+                if (_disposed || IsActive || _owner._fileOpeningRedrawScope?.IsRedrawSuspended == true
+                    || !ReferenceEquals(page, _targetPage) || !_owner.ContainsTabPage(page))
+                {
+                    return;
+                }
+
+                var host = _owner.tabControl1;
+
+                if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible)
+                {
+                    return;
+                }
+
+                var handle = host.Handle;
+
+                try
+                {
+                    _openingVisualScope = new FileOpeningVisualScope(_owner);
+
+                    //Do not force handle creation or suspend a host that changed during setup.
+                    if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible || host.Handle != handle)
+                    {
+                        Dispose();
+                        return;
+                    }
+
+                    _redrawHandle = handle;
+
+                    SendRedrawMessage(_redrawHandle, SetRedrawMessage, IntPtr.Zero, IntPtr.Zero);
+
+                    TraceLogger.LogStage("Performance.UI", "MainForm.CloseVisualScope.Enter", context: null);
+                }
+                catch (Exception ex)
+                {
+                    //Undo partial setup before falling back to normal close behavior.
+                    Dispose();
+
+                    TraceLogger.LogError("MainForm.CloseVisualScope.Enter", ex);
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+
+                try
+                {
+                    var host = _owner.tabControl1;
+
+                    //WM_SETREDRAW may make the native window appear hidden. Do not use Visible as a condition for resuming the original live window.
+                    if (_redrawHandle != IntPtr.Zero && !host.IsDisposed && !host.Disposing
+                        && host.IsHandleCreated && host.Handle == _redrawHandle)
+                    {
+                        SendRedrawMessage(_redrawHandle, SetRedrawMessage, new IntPtr(1), IntPtr.Zero);
+
+                        TraceLogger.LogStage("Performance.UI", "MainForm.CloseVisualScope.Exit", context: null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    TraceLogger.LogError("MainForm.CloseVisualScope.Exit", ex);
+                }
+                finally
+                {
+                    try
+                    {
+                        //Resume native painting before the outer managed scope queues a repaint.
+                        _openingVisualScope?.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        TraceLogger.LogError("MainForm.CloseVisualScope.RestoreBusyState", ex);
+                    }
+                    finally
+                    {
+                        _openingVisualScope = null;
+                        _redrawHandle = IntPtr.Zero;
+
+                        if (ReferenceEquals(_owner._queryEditorCloseVisualScope, this))
+                        {
+                            _owner._queryEditorCloseVisualScope = null;
+                        }
+                    }
+                }
+            }
+        }
+
+        //This visual cover belongs only to successful logical workspace opening.
+        private sealed class WorkspaceOpeningOverlayScope : IDisposable
+        {
+            private readonly MainForm _owner;
+            private bool _active;
+
+            internal WorkspaceOpeningOverlayScope(MainForm owner)
+            {
+                _owner = owner;
+            }
+
+            internal void Show()
+            {
+                if (_active || _owner.IsDisposed || _owner.Disposing)
+                {
+                    return;
+                }
+
+                _active = true;
+
+                _owner.picArrow.Visible = false;
+                _owner.lblPrompt4NewConnection.Visible = false;
+                _owner.pnlWorkspaceOverlay.BringToFront();
+                _owner.pnlWorkspaceOverlay.Visible = true;
+            }
+
+            public void Dispose()
+            {
+                if (!_active)
+                {
+                    return;
+                }
+
+                _active = false;
+
+                if (_owner.IsDisposed || _owner.Disposing)
+                {
+                    return;
+                }
+
+                //Preserve the original disconnected prompt if no logical workspace was acquired.
+                var showPrompt = !_owner._hasLogicalWorkspaceConnection;
+
+                _owner.picArrow.Visible = showPrompt;
+                _owner.lblPrompt4NewConnection.Visible = showPrompt;
+                _owner.pnlWorkspaceOverlay.Visible = showPrompt;
+            }
+        }
+
         //Keep the existing synchronous editor lifecycle; defer only forced opening paints.
         private sealed class FileOpeningVisualScope : IDisposable
         {
@@ -5498,12 +6132,14 @@ namespace JasonQuery.UI.Forms
                 try
                 {
                     owner._deferFileOpeningPaint = true;
+                    owner.ClearTabTooltip();
                     Application.UseWaitCursor = true;
                     Cursor.Current = Cursors.WaitCursor;
                 }
                 catch
                 {
                     Dispose();
+
                     throw;
                 }
             }
@@ -5559,6 +6195,7 @@ namespace JasonQuery.UI.Forms
             internal Action<string> Register()
             {
                 var index = _paths.Count;
+
                 _paths.Add(null);
                 _pending++;
 
@@ -5574,6 +6211,7 @@ namespace JasonQuery.UI.Forms
                     completed = true;
                     _paths[index] = path;
                     _pending--;
+
                     PublishIfComplete();
                 };
             }
@@ -5581,6 +6219,7 @@ namespace JasonQuery.UI.Forms
             internal void FinishRegistration()
             {
                 _registrationFinished = true;
+
                 PublishIfComplete();
             }
 
@@ -5592,6 +6231,7 @@ namespace JasonQuery.UI.Forms
                 }
 
                 _published = true;
+
                 var successful = _paths.Where(path => !string.IsNullOrEmpty(path)).ToArray();
 
                 if (successful.Length > 0)
@@ -5623,55 +6263,80 @@ namespace JasonQuery.UI.Forms
             }
 
             using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpenFile.Selection", context: null);
-            using var openingVisualScope = new FileOpeningVisualScope(this);
-
-            var batch = CreateRecentFileOpeningBatch();
+            var binaryWarnings = new List<(string FileName, string BinaryFileType)>();
             var domainUser = MyGlobal.DomainUser;
             var motherPid = JasonQueryRepository.DbMotherPid;
-            QueryForm.OpeningSettingsSnapshot openingSettings = null;
 
             try
             {
-                foreach (var fileName in paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
+                using var openingVisualScope = new FileOpeningVisualScope(this);
+                using var openingRedrawScope = BeginFileOpeningRedraw();
+
+                var batch = CreateRecentFileOpeningBatch();
+
+                try
                 {
-                    if (!_hasLogicalWorkspaceConnection || _isClosingApplication || IsDisposed || Disposing
-                        || !string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
-                        || !string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal))
+                    foreach (var fileName in paths.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
                     {
-                        break;
-                    }
-
-                    if (CheckOpenedFilePath(fileName))
-                    {
-                        if (functionName == "Query1")
+                        if (!IsFileOpeningContextCurrent(domainUser, motherPid))
                         {
-                            var complete = batch.Register();
-
-                            complete(fileName);
+                            break;
                         }
 
-                        continue;
+                        if (CheckOpenedFilePath(fileName))
+                        {
+                            if (functionName == "Query1")
+                            {
+                                var complete = batch.Register();
+
+                                complete(fileName);
+                            }
+
+                            continue;
+                        }
+
+                        if (TrySelectPendingFile(fileName))
+                        {
+                            continue;
+                        }
+
+                        CreateNewTab(functionName, CheckTabNameExist(), fileName, fileCompleted: batch.Register(),
+                                     deferBinaryWarning: (path, type) => binaryWarnings.Add((path, type)));
                     }
 
-                    if (TrySelectPendingFile(fileName))
-                    {
-                        continue;
-                    }
-
-                    openingSettings = openingSettings ?? QueryForm.LoadOpeningSettings();
-
-                    CreateNewTab(functionName, CheckTabNameExist(), fileName, openingSettings: openingSettings, fileCompleted: batch.Register());
+                    UpdateTabList();
                 }
+                catch (Exception ex)
+                {
+                    ReleaseFileOpeningRedrawForDialog();
 
-                UpdateTabList();
-            }
-            catch (Exception ex)
-            {
-                ExceptionDialogService.Show(this, ex);
+                    ExceptionDialogService.Show(this, ex);
+                }
+                finally
+                {
+                    batch.FinishRegistration();
+                }
             }
             finally
             {
-                batch.FinishRegistration();
+                //Both scopes have disposed before the notification-only warnings are shown.
+                if (IsFileOpeningContextCurrent(domainUser, motherPid))
+                {
+                    ShowDeferredBinaryWarnings(binaryWarnings);
+                }
+            }
+        }
+
+        private void ShowDeferredBinaryWarnings(IReadOnlyList<(string FileName, string BinaryFileType)> binaryWarnings)
+        {
+            foreach (var warning in binaryWarnings)
+            {
+                if (_isClosingApplication || IsDisposed || Disposing)
+                {
+                    break;
+                }
+
+                QueryForm.ShowBinaryFileOpenFailedMessageForHost(this, warning.FileName, warning.BinaryFileType);
             }
         }
 
@@ -5863,6 +6528,7 @@ namespace JasonQuery.UI.Forms
             if (!decision.State.IsPending)
             {
                 SetPendingTransactionStatus(false);
+
                 return;
             }
 
@@ -5899,6 +6565,7 @@ namespace JasonQuery.UI.Forms
                                 );
 
                     ApplyPendingTransactionReminderState(state);
+
                     tmrPendingTransactionIdleCheck.Enabled = true;
                 }
                 else
@@ -5926,7 +6593,7 @@ namespace JasonQuery.UI.Forms
             mnuCloseConnection.Enabled = false;
 
             //20250413 提示使用者
-            pnlArrow.Visible = mnuNewConnection.Enabled;
+            pnlWorkspaceOverlay.Visible = mnuNewConnection.Enabled;
         }
 
         private void DisconnectDatabase(bool started = false)
@@ -5976,7 +6643,7 @@ namespace JasonQuery.UI.Forms
             mnuCloseConnection.Enabled = false;
 
             //20250413 提示使用者
-            pnlArrow.Visible = mnuNewConnection.Enabled;
+            pnlWorkspaceOverlay.Visible = mnuNewConnection.Enabled;
         }
 
         private void mnuOpenConnection_Click(object sender, EventArgs e)
@@ -6046,7 +6713,7 @@ namespace JasonQuery.UI.Forms
             mnuCloseConnection.Enabled = true;
 
             //20250413 提示使用者
-            pnlArrow.Visible = mnuNewConnection.Enabled;
+            pnlWorkspaceOverlay.Visible = mnuNewConnection.Enabled;
         }
 
         private void mnuReleaseNotes_Click(object sender, EventArgs e)
@@ -6348,7 +7015,9 @@ namespace JasonQuery.UI.Forms
                     var c1Grid = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
 
                     DatabaseSqlExecutor.UpdateSchemaData_PostgreSql(c1Grid, false); //切換資料庫後，重新撈取 Schema Info
+
                     CompleteSharedSchemaDatabaseSwitch(DataSourceType.PostgreSql);
+
                     MyGlobal.GlobalTemp = sbTabsInfo.ToString();
                 }
 

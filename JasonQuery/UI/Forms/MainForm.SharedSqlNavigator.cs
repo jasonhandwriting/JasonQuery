@@ -438,7 +438,7 @@ namespace JasonQuery.UI.Forms
             var singleRowHeight = Math.Max(_sharedSqlNavigatorBaseRowHeight, grid.Font.Height + 3);
             var previewHeight = singleRowHeight * 2 - 3;
 
-            grid.AllowRowSizing = RowSizingEnum.None;
+            grid.AllowRowSizing = RowSizingEnum.IndividualRows;
 
             if (grid.RowHeight != previewHeight)
             {

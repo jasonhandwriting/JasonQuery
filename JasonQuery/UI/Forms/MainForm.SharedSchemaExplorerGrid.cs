@@ -101,6 +101,7 @@ namespace JasonQuery.UI.Forms
 
             grid.RowHeight = _sharedF7VisualBaseRowHeight;
             grid.RecordSelectorWidth = _sharedF7VisualBaseRecordSelectorWidth;
+            grid.AllowRowSizing = RowSizingEnum.IndividualRows;
 
             //Undo alternating backgrounds and selection-mode changes made by the general grid helper. The F7 tree uses a uniform, compact row style.
             var rowBackground = MyLibrary.IsDarkMode ? Color.FromArgb(30, 30, 30) : Color.White;

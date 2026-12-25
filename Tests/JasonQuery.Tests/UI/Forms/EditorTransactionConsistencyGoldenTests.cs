@@ -384,7 +384,7 @@ namespace JasonQuery.Tests.UI.Forms
         public void M2B209_OnlyExplicitRecoveryConsentCanBypassFailedClose(string action)
         {
             var source = ReadSource("JasonQuery", "UI", "Forms", "QueryForm.cs");
-            var close = M2Section(source, "if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryFormAndCheckCommit`", "else if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryForm`");
+            var close = M2Section(source, "if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryFormAndCheckCommit`", "else if (MyGlobal.InfoFromMDIForm.StartsWith(\"TransferSelectSQL`");
             var branch = M2Section(close, "case\"" + action.ToUpperInvariant() + "\":", "break;");
 
             Assert.IsTrue(branch.Contains("varresult2=ExecuteAndApplyTransactionAction(DatabaseTransactionActionKind." + action + ");"));
@@ -502,7 +502,7 @@ namespace JasonQuery.Tests.UI.Forms
         public void M2GA108_AlreadyRequiredRecoveryGoesDirectlyToCloseConsentWithoutTransactionRetry()
         {
             var query = ReadSource("JasonQuery", "UI", "Forms", "QueryForm.cs");
-            var close = M2Section(query, "if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryFormAndCheckCommit`", "else if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryForm`");
+            var close = M2Section(query, "if (MyGlobal.GlobalTemp.StartsWith(\"CloseQueryFormAndCheckCommit`", "else if (MyGlobal.InfoFromMDIForm.StartsWith(\"TransferSelectSQL`");
             var gate = close.IndexOf("if(" + GAState + ".IsRequired", StringComparison.Ordinal);
             var dialog = close.IndexOf("newCommitRollbackDialog()", StringComparison.Ordinal);
 
@@ -1083,8 +1083,10 @@ namespace JasonQuery.Tests.UI.Forms
                 Assert.IsTrue(position >= 0 && position < skip, "The committed Windows close must still clean up: " + cleanup);
             }
 
-            Assert.IsTrue(closed.Contains("if(Location.X>0){JasonQueryRepository.UpdateSetting(\"GlobalConfig\",\"MainFormLocationX\",Location.X.ToString());}"));
-            Assert.IsTrue(closed.Contains("if(Location.Y>0){JasonQueryRepository.UpdateSetting(\"GlobalConfig\",\"MainFormLocationY\",Location.Y.ToString());}"));
+            Assert.IsTrue(closed.Contains("if(!_mainFormLocationSettingsInitialized){return;}"));
+            Assert.IsTrue(closed.Contains("JasonQueryRepository.WriteMainFormLocationOrThrow(_mainFormLocationDomainUser,_savedMainFormLocationX,_savedMainFormLocationY,closingLocation.X,closingLocation.Y);"));
+            Assert.AreEqual(1, Regex.Matches(closed, @"JasonQueryRepository\.WriteMainFormLocationOrThrow\(").Count);
+            Assert.IsFalse(closed.Contains("JasonQueryRepository.UpdateSetting("));
         }
 
         //LR-S4-B. UI retirement changes ownership, not transaction or persistent filter policy.

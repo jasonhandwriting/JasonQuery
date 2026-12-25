@@ -251,12 +251,12 @@ namespace JasonQuery.Tests.UI.LeftPanel
 
         private static void V15Begin(object gate, object grid, bool isLeftButton = true)
         {
-            InvokeV15Gate(gate, "Begin", grid, isLeftButton);
+            InvokeV15Gate(gate, "Begin", grid, isLeftButton, 4, 100, 100, 8, 8);
         }
 
         private static bool V15Consume(object gate, object grid, bool isLeftButton = true)
         {
-            return (bool)InvokeV15Gate(gate, "TryConsume", grid, isLeftButton);
+            return (bool)InvokeV15Gate(gate, "TryConsume", grid, isLeftButton, 4, 100, 100);
         }
 
         private static void V15Cancel(object gate)
@@ -485,6 +485,8 @@ namespace JasonQuery.Tests.UI.LeftPanel
             foreach (var binding in new[]
             {
                 "MouseDown|SharedSchemaExplorerGridMouseDown",
+                "MouseMove|SharedSchemaExplorerGridMouseMove",
+                "RowResize|SharedSchemaExplorerGridMouseGestureCancelled",
                 "MouseLeave|SharedSchemaExplorerGridMouseGestureCancelled",
                 "LostFocus|SharedSchemaExplorerGridMouseGestureCancelled",
                 "VisibleChanged|SharedSchemaExplorerGridMouseGestureCancelled"
@@ -501,7 +503,10 @@ namespace JasonQuery.Tests.UI.LeftPanel
             Assert.Contains("_sharedSchemaMouseGestureGate.Begin(", down);
             Assert.Contains("MouseButtons.Left", down);
             Assert.Contains("CanHandleSharedSchemaExplorerInput(", down);
+            Assert.Contains("SystemInformation.DragSize", down);
+            Assert.Contains("GetSharedSchemaExplorerGestureRow(grid, e.Location)", down);
 
+            V15AssertBefore(up, "var releaseRow =", "var hasLeftGesture = _sharedSchemaMouseGestureGate.TryConsume(");
             V15AssertBefore(up, "var hasLeftGesture = _sharedSchemaMouseGestureGate.TryConsume(", "CanHandleSharedSchemaExplorerInput(grid)");
             V15AssertBefore(up, "if (e.Clicks == 1 && hasLeftGesture)", "TryActivateSharedSchemaExplorerInput(");
 

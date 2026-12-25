@@ -1,11 +1,14 @@
-﻿using JasonQuery.UI.LeftPanel;
+﻿using JasonLibrary.Core;
+using JasonQuery.Core.Config;
+using JasonQuery.Core.Logging;
 using JasonQuery.Database.Internal.Repositories;
-using System.Globalization;
+using JasonQuery.UI.Helpers;
+using JasonQuery.UI.LeftPanel;
+using JasonQuery.UI.Services;
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
-using JasonLibrary.Core;
-using JasonQuery.UI.Helpers;
 
 namespace JasonQuery.UI.Forms
 {
@@ -250,6 +253,8 @@ namespace JasonQuery.UI.Forms
 
             _sharedWorkspaceSplitterUserDragging = false;
 
+            using var splitterMoveScope = userDragging ? TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Moved", context: null) : null;
+
             if (IsDisposed || Disposing || workspace.IsDisposed)
             {
                 return;
@@ -271,14 +276,27 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            _sharedWorkspacePreferredDistance = currentDistance;
+            var domainUser = MyGlobal.DomainUser;
+            var motherPid = JasonQueryRepository.DbMotherPid;
 
-            JasonQueryRepository.UpdateSetting
-            (
-                SharedWorkspaceSplitterSettingKey,
-                SharedWorkspaceSplitterSettingName,
-                currentDistance.ToString(CultureInfo.InvariantCulture)
-            );
+            try
+            {
+                using var splitterPersistenceScope = TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Persistence", context: null);
+
+                JasonQueryRepository.WriteSplitterSettingOrThrow
+                (
+                    domainUser,
+                    motherPid,
+                    SharedWorkspaceSplitterSettingName,
+                    currentDistance
+                );
+
+                _sharedWorkspacePreferredDistance = currentDistance;
+            }
+            catch (Exception ex)
+            {
+                ExceptionDialogService.Show(this, ex);
+            }
         }
     }
 

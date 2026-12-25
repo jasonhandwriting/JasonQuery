@@ -101,7 +101,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             const string scope = "usingvaropeningVisualScope=newFileOpeningVisualScope(this);";
 
             AssertBefore(body, "form.ShowDialog()", scope);
-            AssertBefore(body, scope, "QueryForm.LoadOpeningSettings()");
+            AssertBefore(body, scope, "_queryEditorOpeningSettings=null;");
+            AssertBefore(body, scope, "CreateNewTab(\"Query\",");
             AssertBefore(body, scope, "CreateNewTab(\"Query3\",");
 
             Assert.IsFalse(body.Contains("Application.UseWaitCursor=false;"), "Do not clear an enclosing busy state unconditionally at the end of startup.");
@@ -147,15 +148,9 @@ namespace JasonQuery.Tests.UI.QueryEditor
             AssertBefore(dispose, "finally{", "Application.UseWaitCursor=_previousUseWaitCursor;");
 
             Assert.IsTrue(dispose.Contains("Cursor.Current=_previousCursor;"));
-
-            Assert.IsTrue(dispose.Contains("!_previousDeferOpeningPaint") && dispose.Contains("!_owner.IsDisposed")
-                          && dispose.Contains("!_owner.Disposing") && dispose.Contains("_owner.tabControl1.IsHandleCreated")
-                          && dispose.Contains("_owner.tabControl1.Visible"));
-
+            Assert.IsTrue(dispose.Contains("!_previousDeferOpeningPaint") && dispose.Contains("!_owner.IsDisposed") && dispose.Contains("!_owner.Disposing") && dispose.Contains("_owner.tabControl1.IsHandleCreated") && dispose.Contains("_owner.tabControl1.Visible"));
             Assert.IsTrue(dispose.Contains("_owner.tabControl1.Invalidate(true);"));
-
-            Assert.IsFalse(dispose.Contains(".Update();") || dispose.Contains(".Refresh();") || dispose.Contains("Application.DoEvents("),
-                           "Request the final repaint without forcing nested paint or pumping application messages.");
+            Assert.IsFalse(dispose.Contains(".Update();") || dispose.Contains(".Refresh();") || dispose.Contains("Application.DoEvents("), "Request the final repaint without forcing nested paint or pumping application messages.");
         }
 
         [TestMethod]
@@ -189,7 +184,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(show.Contains("LoadSplitterData(\"U/D\");"));
             Assert.IsTrue(show.Contains("ApplyEditorPanelLayout();"));
             Assert.IsTrue(show.Contains("ApplyQueryResultOptionsToolbarLayout();"));
-            Assert.IsTrue(show.Contains("_openingSettings=null;"));
+            Assert.IsFalse(show.Contains("_openingSettings=null;"), "Keep the captured splitter scope for manual persistence.");
+            Assert.IsTrue(create.Contains("InitialOpeningSettings=GetQueryEditorOpeningSettings()"));
             Assert.IsTrue(show.Contains("splitContainer3.Invalidate(true);"));
 
             AssertBefore(create, "Selected=true,", "tabControl1.TabPages.Add(tabPage);");
@@ -204,12 +200,14 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var startup = Compact(BlockBody(main, "private bool LoadConnectionForm()"));
             var create = Compact(BlockBody(main, "private void CreateNewTab("));
             var complete = Compact(BlockBody(query, "private bool CompletePendingFileOpen()"));
+            var core = Compact(BlockBody(main, "private TabPage CreateNewTabCore("));
 
-            Assert.IsTrue(normal.Contains("openingSettings=openingSettings??QueryForm.LoadOpeningSettings();"));
+            Assert.IsTrue(normal.Contains("CreateNewTab(functionName,CheckTabNameExist(),fileName,fileCompleted:batch.Register(),deferBinaryWarning:"));
+            Assert.IsTrue(core.Contains("InitialOpeningSettings=GetQueryEditorOpeningSettings()"));
             Assert.IsTrue(normal.Contains("fileCompleted:batch.Register()"));
             Assert.IsTrue(normal.Contains("batch.FinishRegistration();"));
             Assert.IsFalse(normal.Contains("Application.DoEvents(") || normal.Contains("Thread.Sleep("));
-            Assert.IsTrue(startup.Contains("CreateNewTab(\"Query3\",tabTitle,fileNameBackup,fileNameSaved,backupCurrentPosition2.ToString(),openingSettings:startupSettings);"));
+            Assert.IsTrue(startup.Contains("CreateNewTab(\"Query3\",tabTitle,fileNameBackup,fileNameSaved,backupCurrentPosition2.ToString());"));
             Assert.IsTrue(startup.Contains("startupBatch.FinishRegistration();"));
             Assert.IsTrue(create.Contains("query.ReleaseHostFileOpen();"));
             Assert.IsTrue(complete.Contains("FinishPendingFileOpen(openedFile);"));
