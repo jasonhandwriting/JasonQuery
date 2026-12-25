@@ -127,6 +127,7 @@ namespace JasonQuery.UI.Forms
 
         private bool _isGridZooming;
         private bool _isBusy;
+        private bool _isClosingFromTabHost;
         private bool _isSplitterSaveRequired; //判斷是否需要 SaveSplitter 寬／高度值
 
         private List<Point> _searchList = new List<Point>();
@@ -146,7 +147,6 @@ namespace JasonQuery.UI.Forms
         private Devart.Data.MySql.MySqlDataReader _mySqlDataReader;
 
         private const int SquiggleNumber = 11; //20191224 波浪底線
-        private const string DateTimeFormat = "yyyy/MM/dd HH:mm:ss";
         private const int BookmarkMargin = 1; //Conventionally the symbol margin
         private const int BookmarkMarker = 3; //Arbitrary. Any valid index would work
 
@@ -267,7 +267,6 @@ namespace JasonQuery.UI.Forms
             }
 
             _isMainContentShown = true;
-            _openingSettings = null;
         }
 
         private void ApplyEditorPanelLayout()
@@ -290,6 +289,8 @@ namespace JasonQuery.UI.Forms
 
         private void ShowExceptionMessage(Exception ex)
         {
+            DatabaseSwitchHost?.ReleaseFileOpeningRedrawForDialog();
+
             ExceptionDialogService.Show(this, ex);
         }
 
@@ -1762,6 +1763,95 @@ namespace JasonQuery.UI.Forms
 
         internal bool CanProcessDatabaseSwitch => CanProcessEditorTabClose && !btnCancelQuery.Enabled;
 
+        private bool CanCloseFromTabHost(string expectedTabIdentity)
+        {
+            return CanProcessEditorTabClose && !string.IsNullOrEmpty(expectedTabIdentity)
+                   && string.Equals(expectedTabIdentity, AccessibleDescription, StringComparison.Ordinal);
+        }
+
+        internal bool TryCloseFromTabHost(string expectedTabIdentity)
+        {
+            if (_isClosingFromTabHost || !CanCloseFromTabHost(expectedTabIdentity))
+            {
+                return false;
+            }
+
+            _isClosingFromTabHost = true;
+
+            try
+            {
+                if (IsEditorDirty)
+                {
+                    var displayName = HasSavedFile ? SavedFilePath : EditorTabDisplayName;
+                    var saveCaption = LocalizationHelper.GetLanguageString("Save", "form", GetType().Name, "msg", "Save", "Text");
+                    var savePrompt = LocalizationHelper.GetLanguageString("Save file?", "form", GetType().Name, "msg", "SaveFile", "Text");
+                    var saveConfirmationResult = MessageBox.Show(this, $"{savePrompt}\r\n\r\n\"{displayName}\"", saveCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+                    //Modal dialogs may process other UI messages. Revalidate the original editor before saving.
+                    if (!CanCloseFromTabHost(expectedTabIdentity))
+                    {
+                        return false;
+                    }
+
+                    switch (saveConfirmationResult)
+                    {
+                        case DialogResult.Yes:
+                            {
+                                if (!Save())
+                                {
+                                    return false;
+                                }
+
+                                break;
+                            }
+                        case DialogResult.No:
+                            {
+                                break;
+                            }
+                        default:
+                            {
+                                return false;
+                            }
+                    }
+                }
+
+                if (!CanCloseFromTabHost(expectedTabIdentity))
+                {
+                    return false;
+                }
+
+                //The caller owns page removal and its captured backup identity, not transaction completion.
+                var didClose = false;
+
+                FormClosedEventHandler onClosed = (closeSender, closeArgs) => didClose = true;
+
+                FormClosed += onClosed;
+
+                try
+                {
+                    DatabaseSwitchHost?.BeginConfirmedQueryCloseVisualTransition(this, expectedTabIdentity);
+
+                    Close();
+                }
+                finally
+                {
+                    FormClosed -= onClosed;
+                }
+
+                return didClose || IsDisposed;
+            }
+            catch (Exception ex)
+            {
+                ShowExceptionMessage(ex);
+
+                return false;
+            }
+            finally
+            {
+                _isClosingFromTabHost = false;
+            }
+        }
+
         private bool CanDispatchConfirmedMenuDatabaseSwitch()
         {
             var main = DatabaseSwitchHost;
@@ -2462,109 +2552,6 @@ namespace JasonQuery.UI.Forms
                     }
                 }
             }
-            else if (MyGlobal.GlobalTemp.StartsWith("CloseQueryForm`", StringComparison.Ordinal)) //由 TabControl 關閉 Query Form (關閉單一 Form)
-            {
-                var request = $"CloseQueryForm`{AccessibleDescription};";
-                var processing = $"CloseQueryForm`+{AccessibleDescription}+;";
-                var cancelled = $"CloseQueryForm`{AccessibleDescription}|CANCEL;";
-
-                if (!string.Equals(MyGlobal.GlobalTemp, request, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                if (!CanProcessEditorTabClose)
-                {
-                    MyGlobal.GlobalTemp = cancelled;
-                    return;
-                }
-
-                MyGlobal.GlobalTemp = processing;
-
-                try
-                {
-                    if (IsEditorDirty)
-                    {
-                        var displayName = HasSavedFile ? SavedFilePath : EditorTabDisplayName;
-                        var saveCaption = LocalizationHelper.GetLanguageString("Save", "form", GetType().Name, "msg", "Save", "Text");
-                        var savePrompt = LocalizationHelper.GetLanguageString("Save file?", "form", GetType().Name, "msg", "SaveFile", "Text");
-                        var saveConfirmationResult = MessageBox.Show(this, $"{savePrompt}\r\n\r\n\"{displayName}\"", saveCaption, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-
-                        if (!string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
-                        {
-                            return;
-                        }
-
-                        switch (saveConfirmationResult)
-                        {
-                            case DialogResult.Yes:
-                                {
-                                    if (!Save())
-                                    {
-                                        //Save already reports a write failure. Cancellation must also terminate the close request.
-                                        if (string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
-                                        {
-                                            MyGlobal.GlobalTemp = $"CloseQueryForm`{AccessibleDescription}|CANCEL;";
-                                        }
-
-                                        return;
-                                    }
-
-                                    break;
-                                }
-                            case DialogResult.No:
-                                {
-                                    break;
-                                }
-                            default:
-                                {
-                                    MyGlobal.GlobalTemp = cancelled;
-                                    return;
-                                }
-                        }
-                    }
-
-                    if (!string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
-                    {
-                        return;
-                    }
-
-                    //No connection close or transaction action is performed here.
-                    var closed = $"CloseQueryForm`{AccessibleDescription}|CLOSED;";
-                    var didClose = false;
-
-                    FormClosedEventHandler onClosed = (closeSender, closeArgs) => didClose = true;
-                    FormClosed += onClosed;
-
-                    try
-                    {
-                        Close();
-                    }
-                    finally
-                    {
-                        FormClosed -= onClosed;
-                    }
-
-                    if ((didClose || IsDisposed) && string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
-                    {
-                        MyGlobal.GlobalTemp = closed;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ShowExceptionMessage(ex);
-                }
-                finally
-                {
-                    //A failure or early exit must not leave MainForm waiting on this request.
-                    if (string.Equals(MyGlobal.GlobalTemp, processing, StringComparison.Ordinal))
-                    {
-                        MyGlobal.GlobalTemp = cancelled;
-                    }
-                }
-
-                return;
-            }
             else if (MyGlobal.InfoFromMDIForm.StartsWith("TransferSelectSQL`", StringComparison.Ordinal)) //「不是」第一次開啟 Query Form，要透過全域變數來判斷
             {
                 try
@@ -2610,7 +2597,7 @@ namespace JasonQuery.UI.Forms
                         editor.SelectionEnd = temp.Length + 2;
 
                         #region 20240713 修正 Tab 頁籤及按鈕狀態
-                        btnSaveRed.Tag = MyGlobal.DateTimeNow();
+                        _observedFileLastWriteTime = null;
 
                         //更新按鈕狀態
                         CheckEditorContent();
@@ -2947,6 +2934,7 @@ namespace JasonQuery.UI.Forms
         private bool _isProcessingPendingFile;
         private string _pendingFilePath = string.Empty;
         private Action<string> _pendingFileCompleted;
+        private PreparedHostFileOpen _preparedHostFile;
 
         private bool HasPendingFileOpen => _pendingFileHostInitializing || _isProcessingPendingFile || !string.IsNullOrEmpty(_pendingFilePath);
 
@@ -2967,11 +2955,12 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        internal void PrepareHostFileOpen(Action<string> completed)
+        internal void PrepareHostFileOpen(Action<string> completed, PreparedHostFileOpen preloadedFile)
         {
             _pendingFileHostInitializing = true;
             _pendingFilePath = AccessibleDefaultActionDescription.Substring(6);
             _pendingFileCompleted = completed;
+            _preparedHostFile = preloadedFile;
 
             Disposed += (sender, e) => FinishPendingFileOpen(null);
         }
@@ -2999,12 +2988,21 @@ namespace JasonQuery.UI.Forms
             FinishPendingFileOpen(null);
         }
 
+        private PreparedHostFileOpen TakePreparedHostFileOpen()
+        {
+            var preparedFile = _preparedHostFile;
+
+            _preparedHostFile = null;
+            return preparedFile;
+        }
+
         private void FinishPendingFileOpen(string openedFile)
         {
             var completed = _pendingFileCompleted;
 
             _pendingFileCompleted = null;
             _pendingFilePath = string.Empty;
+            _preparedHostFile = null;
 
             if (completed != null)
             {
@@ -3042,6 +3040,16 @@ namespace JasonQuery.UI.Forms
 
                 fileName = AccessibleDefaultActionDescription.Substring(6, AccessibleDefaultActionDescription.Length - 6);
 
+                var preloadedFile = TakePreparedHostFileOpen();
+
+                if (preloadedFile != null && !File.Exists(fileName))
+                {
+                    ShowOpenFileNotFoundMessage(fileName);
+                    TransferValueToMainForm("CloseEmptyTab`");
+
+                    return false;
+                }
+
                 temp2 = LocalizationHelper.GetLanguageString("File not found.", "form", GetType().Name, "msg", "FileNotFound", "Text");
                 temp3 = LocalizationHelper.GetLanguageString("Yes: Create it!", "form", GetType().Name, "msg", "YesCreateIt", "Text");
 
@@ -3078,6 +3086,8 @@ namespace JasonQuery.UI.Forms
                 //檢查檔案是否存在，不存在，則詢問是否要建立 (從母表單傳遞過來的 Recent 檔名，有可能不存在/被刪除)
                 if (!File.Exists(fileName))
                 {
+                    DatabaseSwitchHost?.ReleaseFileOpeningRedrawForDialog();
+
                     if (temp == "0")
                     {
                         if (MessageBox.Show(messageText, messageCaption, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK)
@@ -3163,7 +3173,11 @@ namespace JasonQuery.UI.Forms
                         return false;
                     }
 
-                    if (!LoadFile(fileName, out var isLargeFile))
+                    var observedLastWriteTime = preloadedFile?.LastWriteTime ?? File.GetLastWriteTimeUtc(fileName);
+                    var isLargeFile = preloadedFile?.IsLargeFile ?? false;
+                    var isLoaded = preloadedFile != null ? ApplyPreparedHostFile(fileName, preloadedFile) : LoadFile(fileName, out isLargeFile);
+
+                    if (!isLoaded)
                     {
                         //The host validates this editor's reference and empty state.
                         TransferValueToMainForm("CloseEmptyTab`");
@@ -3184,11 +3198,7 @@ namespace JasonQuery.UI.Forms
                     {
                         _editorTabState = QueryEditorTabState.CreateOpenedFile(fileName);
                         _requiresSaveWithoutUndo = false;
-
-                        //傳資訊到母表單，更新 Recent Files 資訊
-                        openedFile = fileName;
-
-                        btnSaveRed.Tag = File.GetLastWriteTime(fileName).ToString(DateTimeFormat);
+                        _observedFileLastWriteTime = observedLastWriteTime;
                         btnSaveAs.Enabled = true;
 
                         editor.EmptyUndoBuffer();
@@ -3206,6 +3216,9 @@ namespace JasonQuery.UI.Forms
                     {
                         editor.AppendText("\r\n"); //20190909 加一個換行符號，CanUnDo 就會是 true，(TabControl)檔名前面加上一個星號 (代表檔案未存檔)
                     }
+
+                    //Report the successfully initialized editor to the Recent Files batch.
+                    openedFile = fileName;
                 }
 
                 return true;
@@ -3457,6 +3470,8 @@ namespace JasonQuery.UI.Forms
 
         private void splitContainer3_SplitterMoved(object sender, SplitterEventArgs e)
         {
+            using var splitterMoveScope = _isSplitterSaveRequired ? TraceLogger.Time("Performance.UI", "QueryForm.Splitter.UD.Moved", context: null) : null;
+
             try
             {
                 HideAutoCompleteGrid();
@@ -3465,6 +3480,8 @@ namespace JasonQuery.UI.Forms
                 {
                     return;
                 }
+
+                splitContainer3.Refresh();
 
                 SaveSplitterData("U/D", splitContainer3.SplitterDistance);
             }
@@ -3481,74 +3498,96 @@ namespace JasonQuery.UI.Forms
 
         internal sealed class OpeningSettingsSnapshot
         {
-            internal int? LeftRightSplitterDistance { get; set; }
-            internal int? UpDownSplitterDistance { get; set; }
-            internal IReadOnlyList<string> GridFindHistory { get; set; } = Array.Empty<string>();
+            internal OpeningSettingsSnapshot(string domainUser, string motherPid)
+            {
+                DomainUser = domainUser;
+                MotherPid = motherPid;
+            }
+
+            internal string DomainUser { get; }
+            internal string MotherPid { get; }
+            internal int? LeftRightSplitterDistance { get; private set; }
+            internal int? UpDownSplitterDistance { get; private set; }
+
+            internal bool MatchesScope(string domainUser, string motherPid)
+            {
+                return string.Equals(DomainUser, domainUser, StringComparison.Ordinal) && string.Equals(MotherPid, motherPid, StringComparison.Ordinal);
+            }
+
+            internal void RememberSplitterDistance(string splitterKey, int splitterValue)
+            {
+                if (splitterKey == "LL/RR")
+                {
+                    LeftRightSplitterDistance = splitterValue;
+                }
+                else if (splitterKey == "U/D")
+                {
+                    UpDownSplitterDistance = splitterValue;
+                }
+            }
         }
 
         private OpeningSettingsSnapshot _openingSettings;
         internal OpeningSettingsSnapshot InitialOpeningSettings { set => _openingSettings = value; }
 
-        internal static OpeningSettingsSnapshot LoadOpeningSettings()
+        internal static bool TryLoadOpeningSettings(string domainUser, string motherPid, out OpeningSettingsSnapshot settings, Action beforeShowError = null)
         {
             using var performanceScope = TraceLogger.Time("Performance.UI", "QueryForm.InitialSettings.Load", context: null);
 
-            var sbSql = new StringBuilder();
-            var domainUser = MyGlobal.DomainUser.Replace("'", "''");
+            settings = new OpeningSettingsSnapshot(domainUser, motherPid);
 
-            sbSql.AppendLine("SELECT AttributeKey, AttributeName, AttributeValue FROM SystemConfig");
-            sbSql.AppendLine($" WHERE DomainUser = '{domainUser}'");
-            sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-            sbSql.AppendLine("   AND ((AttributeKey = 'SplitterConfig' AND AttributeName IN ('QueryEditor_LL/RR', 'QueryEditor_U/D')) OR AttributeKey = 'FindList_Grid')");
-            sbSql.Append(" ORDER BY AttributeDate DESC");
-
-            var data = JasonQueryRepository.ExecQuery(sbSql.ToString());
-            var settings = new OpeningSettingsSnapshot();
-            var history = new List<string>();
-
-            foreach (DataRow row in data.Rows)
+            try
             {
-                var key = row.GetSafeString("AttributeKey");
-                var name = row.GetSafeString("AttributeName");
-                var value = row.GetSafeString("AttributeValue");
+                var sbSql = new StringBuilder();
+                var sqlDomainUser = domainUser.Replace("'", "''");
 
-                if (key == "SplitterConfig")
+                sbSql.AppendLine("SELECT AttributeName, AttributeValue FROM SystemConfig");
+                sbSql.AppendLine($" WHERE DomainUser = '{sqlDomainUser}'");
+                sbSql.AppendLine($"   AND MPID = {motherPid}");
+                sbSql.AppendLine("   AND AttributeKey = 'SplitterConfig'");
+                sbSql.AppendLine("   AND AttributeName IN ('QueryEditor_LL/RR', 'QueryEditor_U/D')");
+                sbSql.Append(" ORDER BY AttributeDate DESC");
+
+                var data = JasonQueryRepository.ReadQueryEditorSplitterSettingsOrThrow(sbSql.ToString());
+
+                foreach (DataRow row in data.Rows)
                 {
-                    int.TryParse(value, out var distance);
+                    var name = row.GetSafeString("AttributeName");
+                    var value = row.GetSafeString("AttributeValue");
+
+                    if (!int.TryParse(value, out var distance) || distance < 0)
+                    {
+                        continue;
+                    }
 
                     if (name == "QueryEditor_LL/RR" && !settings.LeftRightSplitterDistance.HasValue)
                     {
-                        settings.LeftRightSplitterDistance = distance;
+                        settings.RememberSplitterDistance("LL/RR", distance);
                     }
                     else if (name == "QueryEditor_U/D" && !settings.UpDownSplitterDistance.HasValue)
                     {
-                        settings.UpDownSplitterDistance = distance;
+                        settings.RememberSplitterDistance("U/D", distance);
                     }
                 }
-                else if (key == "FindList_Grid" && history.Count < 21)
-                {
-                    history.Add(row["AttributeValue"].ToString());
-                }
+
+                return true;
             }
+            catch (Exception ex)
+            {
+                settings = new OpeningSettingsSnapshot(domainUser, motherPid);
 
-            settings.GridFindHistory = history.AsReadOnly();
+                beforeShowError?.Invoke();
+                ExceptionDialogService.Show(ex);
 
-            return settings;
+                return false;
+            }
         }
 
         private OpeningSettingsSnapshot GetOpeningSettings()
         {
-            return _openingSettings ?? (_openingSettings = LoadOpeningSettings());
-        }
-
-        private void ApplyInitialGridFindHistory()
-        {
-            cboFindGrid.Items.Clear();
-
-            foreach (var item in GetOpeningSettings().GridFindHistory)
-            {
-                cboFindGrid.Items.Add(item);
-            }
+            //All normal editors receive their defaults from MainForm.
+            //A non-hosted editor can apply local defaults without accessing SystemConfig.
+            return _openingSettings ?? (_openingSettings = new OpeningSettingsSnapshot(MyGlobal.DomainUser, JasonQueryRepository.DbMotherPid));
         }
 
         private void LoadSplitterData(string splitterKey)
@@ -3581,41 +3620,28 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            var domainUser = MyGlobal.DomainUser;
+            var motherPid = JasonQueryRepository.DbMotherPid;
+
+            if (_openingSettings?.MatchesScope(domainUser, motherPid) != true)
+            {
+                return;
+            }
+
+            using var splitterPersistenceScope = TraceLogger.Time("Performance.UI", "QueryForm.Splitter.Persistence", context: null);
+
             var attributeName = $"QueryEditor_{splitterKey}";
-            var sbSql = new StringBuilder();
 
-            sbSql.AppendLine("SELECT * FROM SystemConfig");
-            sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-            sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-            sbSql.AppendLine("   AND AttributeKey = 'SplitterConfig'");
-            sbSql.Append($"   AND AttributeName = '{attributeName}'");
+            JasonQueryRepository.WriteSplitterSettingOrThrow
+            (
+                domainUser,
+                motherPid,
+                attributeName,
+                splitterValue
+            );
 
-            var sql = sbSql.ToString();
-            var dtData = JasonQueryRepository.ExecQuery(sql);
-
-            if (dtData?.Rows.Count > 0)
-            {
-                sbSql.Clear();
-                sbSql.AppendLine("UPDATE SystemConfig");
-                sbSql.AppendLine($"   SET AttributeValue = '{splitterValue}'");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                sbSql.AppendLine($"   AND MPID = {JasonQueryRepository.DbMotherPid}");
-                sbSql.AppendLine("   AND AttributeKey = 'SplitterConfig'");
-                sbSql.Append($"   AND AttributeName = '{attributeName}'");
-
-                sql = sbSql.ToString();
-                JasonQueryRepository.ExecNonQuery(sql);
-            }
-            else
-            {
-                sbSql.Clear();
-                sbSql.AppendLine("INSERT INTO SystemConfig");
-                sbSql.AppendLine("       (DomainUser, MPID, AttributeKey, AttributeName, AttributeValue)");
-                sbSql.Append($"VALUES ('{MyGlobal.DomainUser}', {JasonQueryRepository.DbMotherPid}, 'SplitterConfig', '{attributeName}', '{splitterValue}')");
-
-                sql = sbSql.ToString();
-                JasonQueryRepository.ExecNonQuery(sql);
-            }
+            //The existing typed MainForm owner remains valid for docked editors.
+            DatabaseSwitchHost?.RememberQueryEditorSplitterDistance(domainUser, motherPid, splitterKey, splitterValue);
         }
 
         private void btnIndent_Click(object sender, EventArgs e)

@@ -36,10 +36,13 @@ namespace JasonQuery.Tests.UI.LeftPanel
         {
             var source = Selection(SchemaExplorerSelectionKind.ColumnInfo);
 
-            source.SchemaName = "order_id";
+            source.SchemaName = "order_id, integer";
             source.IsColumnInfoRow = true;
+            source.NonOracleRawColumnName = "order_id";
+            source.HasQualifiedNonOracleColumnIdentity = true;
+
             Assert.IsTrue(SchemaExplorerReceiverActionPolicy.TryGetQueryPasteText(source, SchemaExplorerActionKind.DoubleClick, out var text));
-            Assert.AreEqual("order_id", text);
+            Assert.AreEqual("\"order_id\", ", text);
         }
 
         [TestMethod]

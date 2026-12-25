@@ -191,9 +191,8 @@ namespace JasonQuery.UI.Forms
 
             txtIndentWord.ContextMenuStrip = new ContextMenuStrip();
 
-            using (TraceLogger.Time("Load Find List / Replace List"))
+            using (TraceLogger.Time("Load Replace List"))
             {
-                ApplyInitialGridFindHistory();
                 LoadReplaceList();
             }
 

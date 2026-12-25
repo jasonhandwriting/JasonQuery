@@ -16,7 +16,7 @@ namespace JasonQuery.Core.Text
 
     internal static class TextFileLoadHelper
     {
-        public static TextFileLoadResult Load(string fileName, bool assumeUtf8WindowsLineEnding)
+        public static TextFileLoadResult Load(string fileName, bool assumeUtf8WindowsLineEnding, Action beforeShowError = null)
         {
             var result = new TextFileLoadResult();
 
@@ -28,7 +28,7 @@ namespace JasonQuery.Core.Text
             else
             {
                 var endOfLineStyle = string.Empty;
-                var encodingName = TextEncodingDetector.GetTextEncode(fileName, ref endOfLineStyle);
+                var encodingName = TextEncodingDetector.GetTextEncode(fileName, ref endOfLineStyle, beforeShowError);
 
                 result.EncodingName = encodingName;
                 result.EndOfLineStyle = endOfLineStyle;
@@ -43,6 +43,7 @@ namespace JasonQuery.Core.Text
             {
                 result.IsBinaryFile = true;
                 result.BinaryFileType = ExtractBinaryFileType(result.EncodingName);
+
                 return result;
             }
 

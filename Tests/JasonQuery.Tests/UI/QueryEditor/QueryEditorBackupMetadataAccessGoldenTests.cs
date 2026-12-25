@@ -181,7 +181,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var saveAs = Compact(BlockBody(FormSource("QueryForm.FileSave.cs"), "private bool SaveAs(string fileName)"));
             var reload = Compact(BlockBody(FormSource("QueryForm.FileWatch.cs"), "private void ClearFileWatchBackupState()"));
 
-            AssertBefore(opened, "LoadFile(fileName,outvarisLargeFile)", "CleanupEditorBackup(AccessibleName);");
+            AssertBefore(opened, "ApplyPreparedHostFile(fileName,preloadedFile):LoadFile(fileName,outisLargeFile)", "if(!isLoaded)");
+            AssertBefore(opened, "if(!isLoaded)", "CleanupEditorBackup(AccessibleName);");
             AssertBefore(opened, "tmrBackup.Enabled=false;", "CleanupEditorBackup(AccessibleName);");
             AssertBefore(save, "WriteFile(SavedFilePath)", "CleanupEditorBackup(AccessibleName);");
             AssertBefore(saveAs, "WriteFile(fileName,true)", "CleanupEditorBackup(AccessibleName);");

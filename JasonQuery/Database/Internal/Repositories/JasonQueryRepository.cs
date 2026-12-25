@@ -195,6 +195,209 @@ namespace JasonQuery.Database.Internal.Repositories
             );
         }
 
+        internal static DataTable ReadGlobalSettingsOrThrow(string sql)
+        {
+            return GetRuntime().ExecuteQuery
+            (
+                DbConnectionString,
+                DbConnectionPassword,
+                sql
+            );
+        }
+
+        internal static DataRow FindMainFormLocationSettingRow(DataTable settings, string domainUser, string attributeName)
+        {
+            ValidateMainFormLocationDomainUser(domainUser);
+
+            if (attributeName != "MainFormLocationX" && attributeName != "MainFormLocationY")
+            {
+                throw new ArgumentException("Invalid MainForm location setting name.", nameof(attributeName));
+            }
+
+            if (settings == null || !settings.Columns.Contains("DomainUser") || !settings.Columns.Contains("MPID")
+                                 || !settings.Columns.Contains("AttributeKey") || !settings.Columns.Contains("AttributeName")
+                                 || !settings.Columns.Contains("AttributeValue"))
+            {
+                throw new InvalidOperationException("The loaded GlobalConfig settings have an invalid schema.");
+            }
+
+            foreach (DataRow row in settings.Rows)
+            {
+                if (string.Equals(Convert.ToString(row["DomainUser"], CultureInfo.InvariantCulture), domainUser, StringComparison.Ordinal)
+                    && long.TryParse(Convert.ToString(row["MPID"], CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out var profile)
+                    && profile == 0
+                    && string.Equals(Convert.ToString(row["AttributeKey"], CultureInfo.InvariantCulture), "GlobalConfig", StringComparison.Ordinal)
+                    && string.Equals(Convert.ToString(row["AttributeName"], CultureInfo.InvariantCulture), attributeName, StringComparison.Ordinal))
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+
+        internal static void EnsureMainFormLocationSettingsOrThrow(string domainUser, bool hasX, bool hasY)
+        {
+            var statements = BuildMainFormLocationInsertStatements(domainUser, hasX, hasY, MyGlobal.DateTimeNow());
+
+            if (statements.Count == 0)
+            {
+                return;
+            }
+
+            using var scope = TraceLogger.Time("Performance.UI", "MainForm.Location.InitializeDbWrite", context: null);
+
+            GetRuntime().ExecuteBatchNonQuery
+            (
+                DbConnectionString,
+                DbConnectionPassword,
+                statements
+            );
+        }
+
+        private static IReadOnlyList<string> BuildMainFormLocationInsertStatements(string domainUser, bool hasX, bool hasY, string attributeDate)
+        {
+            ValidateMainFormLocationDomainUser(domainUser);
+
+            var statements = new List<string>(2);
+            var safeDomainUser = EscapeSqlLiteral(domainUser);
+            var safeDate = EscapeSqlLiteral(attributeDate);
+
+            if (!hasX)
+            {
+                statements.Add(BuildSettingInsertSql(safeDomainUser, "0", "GlobalConfig", "MainFormLocationX", "AttributeValue", "1", safeDate, true));
+            }
+
+            if (!hasY)
+            {
+                statements.Add(BuildSettingInsertSql(safeDomainUser, "0", "GlobalConfig", "MainFormLocationY", "AttributeValue", "1", safeDate, true));
+            }
+
+            return statements;
+        }
+
+        internal static void WriteMainFormLocationOrThrow(string domainUser, int? savedX, int? savedY, int currentX, int currentY)
+        {
+            var statements = BuildMainFormLocationUpdateStatements(domainUser, savedX, savedY, currentX, currentY, MyGlobal.DateTimeNow());
+
+            if (statements.Count == 0)
+            {
+                return;
+            }
+
+            using var scope = TraceLogger.Time("Performance.UI", "MainForm.Location.UpdateDbWrite", context: null);
+
+            GetRuntime().ExecuteBatchNonQuery
+            (
+                DbConnectionString,
+                DbConnectionPassword,
+                statements
+            );
+        }
+
+        private static IReadOnlyList<string> BuildMainFormLocationUpdateStatements(string domainUser, int? savedX, int? savedY, int currentX, int currentY, string attributeDate)
+        {
+            ValidateMainFormLocationDomainUser(domainUser);
+
+            var statements = new List<string>(2);
+            var safeDomainUser = EscapeSqlLiteral(domainUser);
+            var safeDate = EscapeSqlLiteral(attributeDate);
+
+            //Retain the existing positive-coordinate policy. An invalid loaded value has a null baseline.
+            if (currentX > 0 && savedX != currentX)
+            {
+                statements.Add(BuildSettingUpdateSql(safeDomainUser, "0", "GlobalConfig", "MainFormLocationX", "AttributeValue", currentX.ToString(CultureInfo.InvariantCulture), safeDate));
+            }
+
+            if (currentY > 0 && savedY != currentY)
+            {
+                statements.Add(BuildSettingUpdateSql(safeDomainUser, "0", "GlobalConfig", "MainFormLocationY", "AttributeValue", currentY.ToString(CultureInfo.InvariantCulture), safeDate));
+            }
+
+            return statements;
+        }
+
+        private static void ValidateMainFormLocationDomainUser(string domainUser)
+        {
+            if (string.IsNullOrWhiteSpace(domainUser))
+            {
+                throw new ArgumentException("Invalid MainForm location domain user.", nameof(domainUser));
+            }
+        }
+
+        internal static DataTable ReadQueryEditorSplitterSettingsOrThrow(string sql)
+        {
+            return GetRuntime().ExecuteQuery
+            (
+                DbConnectionString,
+                DbConnectionPassword,
+                sql
+            );
+        }
+
+        internal static void WriteSplitterSettingOrThrow(string domainUser, string motherPid, string attributeName, int splitterValue)
+        {
+            var attributeDate = attributeName == "MainForm_L/R" ? MyGlobal.DateTimeNow() : null;
+            var statements = BuildSplitterSettingStatements(domainUser, motherPid, attributeName, splitterValue, attributeDate);
+
+            GetRuntime().ExecuteBatchNonQuery
+            (
+                DbConnectionString,
+                DbConnectionPassword,
+                statements
+            );
+        }
+
+        private static IReadOnlyList<string> BuildSplitterSettingStatements(string domainUser, string motherPid, string attributeName, int splitterValue, string attributeDate)
+        {
+            if (string.IsNullOrWhiteSpace(domainUser))
+            {
+                throw new ArgumentException("Invalid Splitter domain user.", nameof(domainUser));
+            }
+
+            if (!long.TryParse(motherPid, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) || pid < 0)
+            {
+                throw new ArgumentException("Invalid Splitter connection profile.", nameof(motherPid));
+            }
+
+            if (attributeName != "MainForm_L/R" && attributeName != "QueryEditor_U/D" && attributeName != "QueryEditor_LL/RR")
+            {
+                throw new ArgumentException("Invalid Splitter setting name.", nameof(attributeName));
+            }
+
+            if (splitterValue < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(splitterValue));
+            }
+
+            var safeUser = EscapeSqlLiteral(domainUser);
+            var profile = pid.ToString(CultureInfo.InvariantCulture);
+            var value = splitterValue.ToString(CultureInfo.InvariantCulture);
+            var predicate = $"DomainUser = '{safeUser}' AND MPID = {profile} AND AttributeKey = 'SplitterConfig' AND AttributeName = '{attributeName}'";
+
+            var update = $"UPDATE SystemConfig SET AttributeValue = '{value}'";
+            var columns = "DomainUser, MPID, AttributeKey, AttributeName, AttributeValue";
+            var values = $"'{safeUser}', {profile}, 'SplitterConfig', '{attributeName}', '{value}'";
+
+            //Retain the existing timestamp semantics: only MainForm writes AttributeDate.
+            if (attributeName == "MainForm_L/R")
+            {
+                var safeDate = EscapeSqlLiteral(attributeDate);
+
+                update += $", AttributeDate = '{safeDate}'";
+                columns += ", AttributeDate";
+                values += $", '{safeDate}'";
+            }
+
+            //One runtime batch: update existing rows, or insert if this exact setting is absent.
+            //SystemConfig does not require a new unique constraint or a separate existence query.
+            return new[]
+            {
+                $"{update} WHERE {predicate}",
+                $"INSERT INTO SystemConfig ({columns}) SELECT {values} WHERE NOT EXISTS (SELECT 1 FROM SystemConfig WHERE {predicate})"
+            };
+        }
+
         public static DataTable ExecQuery(string sql)
         {
             try

@@ -173,7 +173,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
 
             Assert.IsFalse(Regex.IsMatch(localization, @"TabName_Before|\.Tag\b"));
             Assert.IsTrue(localization.Contains("UpdateTabList();"));
-            Assert.IsTrue(localization.Contains("UpdateTabTooltip(ResolveTabTooltip(tabControl1.SelectedTab));"));
+            Assert.IsTrue(localization.Contains("ClearTabTooltip();"));
+            Assert.IsFalse(localization.Contains("UpdateTabTooltip("), "Localization invalidates hover text; it does not publish the selected tab.");
         }
 
         [TestMethod]

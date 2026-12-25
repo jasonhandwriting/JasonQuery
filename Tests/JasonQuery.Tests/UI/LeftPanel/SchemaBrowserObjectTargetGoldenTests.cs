@@ -363,12 +363,13 @@ namespace JasonQuery.Tests.UI.LeftPanel
         public void V15F1B105_OrphanLeftMouseUpRemainsBlockedBeforeActivation()
         {
             var body = MethodBody(FormSource("MainForm.SharedSchemaExplorerEvents.cs"), "SharedSchemaExplorerGridMouseUp");
-            var consume = body.IndexOf("_sharedSchemaMouseGestureGate.TryConsume(grid, e.Button == MouseButtons.Left)", StringComparison.Ordinal);
+            var release = body.IndexOf("var releaseRow = e.Button == MouseButtons.Left ? GetSharedSchemaExplorerGestureRow(grid, e.Location) : -1;", StringComparison.Ordinal);
+            var consume = body.IndexOf("_sharedSchemaMouseGestureGate.TryConsume(grid, e.Button == MouseButtons.Left, releaseRow, e.X, e.Y)", StringComparison.Ordinal);
             var gate = body.IndexOf("if (e.Clicks == 1 && hasLeftGesture)", StringComparison.Ordinal);
-            var activate = body.IndexOf("TryActivateSharedSchemaExplorerInput(grid, grid.RowContaining(e.Y), SharedSchemaExplorerInputKind.LeftClick)", StringComparison.Ordinal);
+            var activate = body.IndexOf("TryActivateSharedSchemaExplorerInput(grid, releaseRow, SharedSchemaExplorerInputKind.LeftClick)", StringComparison.Ordinal);
             var right = body.IndexOf("if (e.Button != MouseButtons.Right)", StringComparison.Ordinal);
 
-            Assert.IsTrue(consume >= 0 && gate > consume && activate > gate && right > activate);
+            Assert.IsTrue(release >= 0 && consume > release && gate > consume && activate > gate && right > activate);
         }
 
         private static string FormSource(string filename)

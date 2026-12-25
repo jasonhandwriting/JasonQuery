@@ -86,7 +86,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
         [TestMethod]
         public void TABRB2W03_RestoreMustNotReplaceDisplayNameWithSavedPath()
         {
-            var method = MethodBody(FormSource("QueryForm.FileBackup.cs"), "private void ApplyRestoredBackupFileState(string backupFileName)");
+            var method = MethodBody(FormSource("QueryForm.FileBackup.cs"), "private void ApplyRestoredBackupFileState()");
 
             Assert.IsFalse(method.Contains("{tabTitlePrefix}{BackupRealFullFileName}"), "Restored display name and saved file path must be restored independently.");
             Assert.IsFalse(Regex.IsMatch(method, @"(?<![\w.])Tag\b|\bbtnSave\s*\.\s*Tag\b"), "Restoration must not use QueryForm.Tag or btnSave.Tag as tab or file identity.");

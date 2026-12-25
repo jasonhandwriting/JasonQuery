@@ -1,6 +1,5 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Localization;
-using JasonQuery.Core.Text;
 using System;
 using System.IO;
 using System.Windows.Forms;
@@ -9,6 +8,8 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
+        private DateTime? _observedFileLastWriteTime;
+
         internal bool CanCheckWatchedFile => _isFormLoadFinished && !_isBusy && !IsDisposed && !Disposing
                                              && HasSavedFile && editor != null && !editor.IsDisposed && !editor.Disposing;
 
@@ -78,16 +79,14 @@ namespace JasonQuery.UI.Forms
 
         private void HandleWatchedFileModified(string fileName)
         {
-            var savedDateTime = TextHelper.GetSafeString(btnSaveRed.Tag);
-
-            if (string.IsNullOrEmpty(savedDateTime))
+            if (!_observedFileLastWriteTime.HasValue)
             {
                 return;
             }
 
-            var currentLastWriteTime = GetFileLastWriteTimeText(fileName);
+            var currentLastWriteTime = File.GetLastWriteTimeUtc(fileName);
 
-            if (string.Equals(savedDateTime, currentLastWriteTime, StringComparison.Ordinal))
+            if (_observedFileLastWriteTime.Value == currentLastWriteTime)
             {
                 return;
             }
@@ -111,7 +110,7 @@ namespace JasonQuery.UI.Forms
             }
 
             //Acknowledge only the timestamp observed before confirmation.
-            btnSaveRed.Tag = currentLastWriteTime;
+            _observedFileLastWriteTime = currentLastWriteTime;
 
             editor.Focus();
         }
@@ -159,11 +158,6 @@ namespace JasonQuery.UI.Forms
             tmrBackup.Enabled = false;
 
             CleanupEditorBackup(AccessibleName);
-        }
-
-        private static string GetFileLastWriteTimeText(string fileName)
-        {
-            return File.GetLastWriteTime(fileName).ToString(DateTimeFormat);
         }
     }
 }
