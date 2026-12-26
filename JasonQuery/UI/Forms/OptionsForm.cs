@@ -329,8 +329,6 @@ namespace JasonQuery.UI.Forms
                 _toolTip1.InitialDelay = 50;
                 _toolTip1.ReshowDelay = 30;
 
-                Cursor = Cursors.WaitCursor;
-
                 grpBuiltInFunctions.Text += $" ({DatabaseSqlExecutor.DataSourceDisplayName})";
                 grpBuiltInKeywords.Text += $" ({DatabaseSqlExecutor.DataSourceDisplayName})";
 
@@ -990,8 +988,6 @@ namespace JasonQuery.UI.Forms
                 {
                     ShowMainOptionTabsAfterLoading();
                 }
-
-                Cursor = Cursors.Default;
             }
         }
 
