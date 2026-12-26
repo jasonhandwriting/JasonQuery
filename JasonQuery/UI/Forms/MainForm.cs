@@ -5356,7 +5356,28 @@ namespace JasonQuery.UI.Forms
 
             if (!TrySelectSpecialTab<OptionsForm>())
             {
-                CreateNewTab(MyGlobal.OptionsTabName, MyGlobal.OptionsTabName); //從主選單開啟選項頁籤
+                //Keep the opening cursor active through construction, Load and tab creation.
+                var previousUseWaitCursor = Application.UseWaitCursor;
+                var previousCursor = Cursor.Current;
+
+                try
+                {
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
+
+                    CreateNewTab(MyGlobal.OptionsTabName, MyGlobal.OptionsTabName); //從主選單開啟選項頁籤
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = previousCursor;
+                    }
+                }
             }
 
             //20200825 改成可重複開啟 (第二次開啟，自動切換到該頁籤)
