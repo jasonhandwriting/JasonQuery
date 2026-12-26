@@ -21,15 +21,15 @@ namespace JasonQuery.UI.Forms
 
         internal bool TryShowSharedTabList()
         {
-            if (IsDisposed || Disposing || splitContainerMainWorkspace.IsDisposed || !splitContainerMainWorkspace.Visible
+            if (IsDisposed || Disposing || c1SplitContainerMainWorkspace.IsDisposed || !c1SplitContainerMainWorkspace.Visible
                 || c1DockingTabLeftPanel.IsDisposed || !LeftPanelAvailabilityPolicy.Resolve(CaptureLeftPanelContext()).IsEnabled(LeftPanelPage.TabList))
             {
                 return false;
             }
 
-            if (splitContainerMainWorkspace.Panel1Collapsed)
+            if (!_sharedWorkspaceLeftPanelVisible)
             {
-                splitContainerMainWorkspace.Panel1Collapsed = false;
+                SetSharedWorkspaceLeftPanelVisible(true);
             }
 
             c1DockingTabLeftPanel.SelectedTab = tabLeftTabList;

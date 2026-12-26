@@ -33,11 +33,13 @@ namespace JasonQuery.UI.Forms
                 TabStop = false
             };
 
-            //The Designer-owned MainForm SplitContainer controls workspace geometry.
+            //The Designer-owned C1SplitContainer controls workspace geometry.
             //The temporary preview host is a child of the shared F7 page, never a sibling of the workspace.
-            splitContainerMainWorkspace.Panel1Collapsed = true;
+            SetSharedWorkspaceLeftPanelVisible(false);
+
             tabLeftSchemaExplorer.Controls.Add(host);
             _sharedLeftPanelHostPanel = host;
+
             InitializeSharedSchemaExplorerGrid();
             InitializeSharedSchemaExplorerPreviewUI();
             InitializeSharedWorkspaceSplitterPersistence();
@@ -142,28 +144,57 @@ namespace JasonQuery.UI.Forms
         //L2-A: the shared MainForm width is independent from QueryForm/SchemaBrowserForm splitters.
         private const string SharedWorkspaceSplitterSettingKey = "SplitterConfig";
         private const string SharedWorkspaceSplitterSettingName = "MainForm_L/R";
+        private bool _sharedWorkspaceLeftPanelVisible = true;
         private bool _sharedWorkspaceSplitterUserDragging;
         private bool _sharedWorkspaceSplitterRestoring;
+        private bool _sharedWorkspaceSplitterMousePressed;
+        private bool _sharedWorkspaceSplitterMouseReleased;
+        private long _sharedWorkspaceSplitterGeneration;
+        private int _sharedWorkspaceSplitterStartDistance;
         private int? _sharedWorkspacePreferredDistance;
+        private (string DomainUser, string MotherPid, int Distance)? _pendingSharedWorkspaceSplitterPersistence;
 
         private void InitializeSharedWorkspaceSplitterPersistence()
         {
-            splitContainerMainWorkspace.SplitterMoving += SharedWorkspaceSplitterMoving;
-            splitContainerMainWorkspace.SplitterMoved += SharedWorkspaceSplitterMoved;
-            splitContainerMainWorkspace.Panel1.VisibleChanged += SharedWorkspaceLeftPanelVisibleChanged;
+            c1SplitContainerMainWorkspace.SplitterMoving += SharedWorkspaceSplitterMoving;
+            c1SplitContainerMainWorkspace.SplitterMoved += SharedWorkspaceSplitterMoved;
+            c1SplitterPanelLeft.VisibleChanged += SharedWorkspaceLeftPanelVisibleChanged;
+            c1SplitContainerMainWorkspace.VisibleChanged += SharedWorkspaceLeftPanelVisibleChanged;
+            c1SplitContainerMainWorkspace.SizeChanged += SharedWorkspaceHostSizeChanged;
         }
 
         private void DisposeSharedWorkspaceSplitterPersistence()
         {
-            splitContainerMainWorkspace.SplitterMoving -= SharedWorkspaceSplitterMoving;
-            splitContainerMainWorkspace.SplitterMoved -= SharedWorkspaceSplitterMoved;
-            splitContainerMainWorkspace.Panel1.VisibleChanged -= SharedWorkspaceLeftPanelVisibleChanged;
-            _sharedWorkspaceSplitterUserDragging = false;
+            CancelPendingSharedWorkspaceSplitterPersistence();
+            InvalidateSharedWorkspaceSplitterGesture();
+
+            c1SplitContainerMainWorkspace.SplitterMoving -= SharedWorkspaceSplitterMoving;
+            c1SplitContainerMainWorkspace.SplitterMoved -= SharedWorkspaceSplitterMoved;
+            c1SplitterPanelLeft.VisibleChanged -= SharedWorkspaceLeftPanelVisibleChanged;
+            c1SplitContainerMainWorkspace.VisibleChanged -= SharedWorkspaceLeftPanelVisibleChanged;
+            c1SplitContainerMainWorkspace.SizeChanged -= SharedWorkspaceHostSizeChanged;
+        }
+
+        private void SetSharedWorkspaceLeftPanelVisible(bool visible)
+        {
+            if (_sharedWorkspaceLeftPanelVisible == visible)
+            {
+                return;
+            }
+
+            InvalidateSharedWorkspaceSplitterGesture();
+
+            //Control.Visible inherits the parent visibility; keep the logical state independently.
+            _sharedWorkspaceLeftPanelVisible = visible;
+            c1SplitterPanelLeft.Visible = visible;
         }
 
         private void RestoreSharedWorkspaceSplitterDistance()
         {
-            var workspace = splitContainerMainWorkspace;
+            CancelPendingSharedWorkspaceSplitterPersistence();
+            InvalidateSharedWorkspaceSplitterGesture();
+
+            var workspace = c1SplitContainerMainWorkspace;
 
             if (IsDisposed || Disposing || workspace.IsDisposed)
             {
@@ -171,7 +202,7 @@ namespace JasonQuery.UI.Forms
             }
 
             //Like QueryForm, the setting uses the current DomainUser and database MPID.
-            //A missing or malformed setting leaves the VS2022 Designer width intact.
+            //A missing or malformed setting leaves the existing width intact.
             var saved = JasonQueryRepository.GetSettingValue
             (
                 SharedWorkspaceSplitterSettingKey,
@@ -190,43 +221,54 @@ namespace JasonQuery.UI.Forms
 
         private void SharedWorkspaceLeftPanelVisibleChanged(object sender, EventArgs e)
         {
-            if (!splitContainerMainWorkspace.Panel1.Visible)
+            if (!c1SplitContainerMainWorkspace.Visible || !_sharedWorkspaceLeftPanelVisible || !c1SplitterPanelLeft.Visible)
             {
+                InvalidateSharedWorkspaceSplitterGesture();
                 return;
             }
 
-            //Panel1 may have been collapsed while restoring; apply the saved width only after it becomes visible. Programmatic layout must never write SystemConfig.
             ApplySharedWorkspacePreferredDistance();
+        }
+
+        private void SharedWorkspaceHostSizeChanged(object sender, EventArgs e)
+        {
+            //A queued measurement is no longer attributable to the original drag after host resizing.
+            InvalidateSharedWorkspaceSplitterGesture();
         }
 
         private void ApplySharedWorkspacePreferredDistance()
         {
-            var workspace = splitContainerMainWorkspace;
+            var workspace = c1SplitContainerMainWorkspace;
+            var preferredDistance = ResolveSharedWorkspacePreferredDistanceForLayout();
 
-            if (!_sharedWorkspacePreferredDistance.HasValue || _sharedWorkspaceSplitterRestoring || workspace.IsDisposed || !workspace.Visible || workspace.Panel1Collapsed)
+            if (!preferredDistance.HasValue || _sharedWorkspaceSplitterRestoring
+                || IsDisposed || Disposing || workspace.IsDisposed || !workspace.Visible
+                || !_sharedWorkspaceLeftPanelVisible || !c1SplitterPanelLeft.Visible)
             {
                 return;
             }
 
             var distance = MainFormSplitterDistancePolicy.Clamp
             (
-                _sharedWorkspacePreferredDistance.Value,
+                preferredDistance.Value,
                 workspace.ClientSize.Width,
                 workspace.SplitterWidth,
-                workspace.Panel1MinSize,
-                workspace.Panel2MinSize
+                c1SplitterPanelLeft.MinWidth,
+                c1SplitterPanelRight.MinWidth
             );
 
-            if (distance < 0 || distance == workspace.SplitterDistance)
+            if (distance < 0 || distance == c1SplitterPanelLeft.Width)
             {
                 return;
             }
+
+            InvalidateSharedWorkspaceSplitterGesture();
 
             _sharedWorkspaceSplitterRestoring = true;
 
             try
             {
-                workspace.SplitterDistance = distance;
+                c1SplitterPanelLeft.Width = distance;
             }
             finally
             {
@@ -234,64 +276,313 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void SharedWorkspaceSplitterMoving(object sender, SplitterCancelEventArgs e)
+        private int? ResolveSharedWorkspacePreferredDistanceForLayout()
         {
-            var workspace = splitContainerMainWorkspace;
+            var pending = _pendingSharedWorkspaceSplitterPersistence;
 
-            if (_sharedWorkspaceSplitterRestoring || IsDisposed || Disposing || !workspace.Visible || workspace.Panel1Collapsed)
+            if (pending.HasValue && MatchesSharedWorkspaceSplitterScope(pending.Value.DomainUser, pending.Value.MotherPid))
+            {
+                return pending.Value.Distance;
+            }
+
+            return _sharedWorkspacePreferredDistance;
+        }
+
+        private void InvalidateSharedWorkspaceSplitterGesture()
+        {
+            //Only invalidate the provisional gesture; an accepted width owns its own receipt.
+            _sharedWorkspaceSplitterGeneration++;
+            _sharedWorkspaceSplitterUserDragging = false;
+            _sharedWorkspaceSplitterMousePressed = false;
+            _sharedWorkspaceSplitterMouseReleased = false;
+        }
+
+        private bool CanTrackSharedWorkspaceSplitter()
+        {
+            return !IsDisposed && !Disposing && !_isClosingApplication && _hasLogicalWorkspaceConnection
+                   && WindowState != FormWindowState.Minimized && !_sharedWorkspaceSplitterRestoring
+                   && !c1SplitContainerMainWorkspace.IsDisposed && c1SplitContainerMainWorkspace.Visible
+                   && _sharedWorkspaceLeftPanelVisible && c1SplitterPanelLeft.Visible && c1SplitterPanelRight.Visible;
+        }
+
+        //Use the same real mouse-message boundary and splitter gap qualified by the P3 probe.
+        //The existing workspace shortcut filter observes these messages but does not consume them.
+        private void ObserveSharedWorkspaceSplitterInput(Message message)
+        {
+            const int wmLeftButtonDown = 0x0201;
+            const int wmLeftButtonUp = 0x0202;
+            const int wmKeyDown = 0x0100;
+
+            if (message.Msg == wmLeftButtonDown)
+            {
+                if (_sharedWorkspaceSplitterMousePressed || _sharedWorkspaceSplitterMouseReleased || _sharedWorkspaceSplitterUserDragging)
+                {
+                    InvalidateSharedWorkspaceSplitterGesture();
+                }
+
+                if (!CanTrackSharedWorkspaceSplitter())
+                {
+                    return;
+                }
+
+                var workspace = c1SplitContainerMainWorkspace;
+                var point = workspace.PointToClient(Cursor.Position);
+
+                if (point.X < c1SplitterPanelLeft.Right || point.X >= c1SplitterPanelRight.Left
+                    || point.Y < Math.Max(c1SplitterPanelLeft.Top, c1SplitterPanelRight.Top)
+                    || point.Y >= Math.Min(c1SplitterPanelLeft.Bottom, c1SplitterPanelRight.Bottom))
+                {
+                    return;
+                }
+
+                var target = Control.FromChildHandle(message.HWnd);
+
+                if (target == null || (target != workspace && !workspace.Contains(target)))
+                {
+                    return;
+                }
+
+                InvalidateSharedWorkspaceSplitterGesture();
+
+                _sharedWorkspaceSplitterMousePressed = true;
+            }
+            else if (message.Msg == wmLeftButtonUp && _sharedWorkspaceSplitterMousePressed)
+            {
+                _sharedWorkspaceSplitterMousePressed = false;
+                _sharedWorkspaceSplitterMouseReleased = true;
+
+                var generation = _sharedWorkspaceSplitterGeneration;
+
+                //If C1 cancels the drag or no Moved arrives, do not leave a gesture authorized.
+                try
+                {
+                    BeginInvoke(new MethodInvoker(() =>
+                    {
+                        if (generation == _sharedWorkspaceSplitterGeneration && _sharedWorkspaceSplitterMouseReleased)
+                        {
+                            InvalidateSharedWorkspaceSplitterGesture();
+                        }
+                    }));
+                }
+                catch (InvalidOperationException)
+                {
+                    InvalidateSharedWorkspaceSplitterGesture();
+                }
+            }
+            else if (message.Msg == wmKeyDown && (Keys)message.WParam.ToInt32() == Keys.Escape
+                     && (_sharedWorkspaceSplitterMousePressed || _sharedWorkspaceSplitterMouseReleased || _sharedWorkspaceSplitterUserDragging))
+            {
+                InvalidateSharedWorkspaceSplitterGesture();
+            }
+        }
+
+        private void SharedWorkspaceSplitterMoving(object sender, EventArgs e)
+        {
+            if (_sharedWorkspaceSplitterRestoring || !CanTrackSharedWorkspaceSplitter())
+            {
+                InvalidateSharedWorkspaceSplitterGesture();
+
+                return;
+            }
+
+            if (!_sharedWorkspaceSplitterMousePressed || _sharedWorkspaceSplitterUserDragging)
             {
                 return;
             }
 
+            _sharedWorkspaceSplitterStartDistance = c1SplitterPanelLeft.Width;
             _sharedWorkspaceSplitterUserDragging = true;
         }
 
-        private void SharedWorkspaceSplitterMoved(object sender, SplitterEventArgs e)
+        private void SharedWorkspaceSplitterMoved(object sender, EventArgs e)
         {
-            var workspace = splitContainerMainWorkspace;
             var userDragging = _sharedWorkspaceSplitterUserDragging;
+            var mouseReleased = _sharedWorkspaceSplitterMouseReleased;
 
             _sharedWorkspaceSplitterUserDragging = false;
+            _sharedWorkspaceSplitterMousePressed = false;
+            _sharedWorkspaceSplitterMouseReleased = false;
 
             using var splitterMoveScope = userDragging ? TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Moved", context: null) : null;
 
-            if (IsDisposed || Disposing || workspace.IsDisposed)
-            {
-                return;
-            }
-
-            var currentDistance = workspace.SplitterDistance;
-
-            var allowedDistance = MainFormSplitterDistancePolicy.Clamp
-            (
-                currentDistance,
-                workspace.ClientSize.Width,
-                workspace.SplitterWidth,
-                workspace.Panel1MinSize,
-                workspace.Panel2MinSize
-            );
-
-            if (allowedDistance != currentDistance || !MainFormSplitterDistancePolicy.ShouldPersist(userDragging, _sharedWorkspaceSplitterRestoring, workspace.Visible, workspace.Panel1Collapsed, currentDistance, _sharedWorkspacePreferredDistance ?? -1))
+            if (!userDragging || !mouseReleased || !CanTrackSharedWorkspaceSplitter())
             {
                 return;
             }
 
             var domainUser = MyGlobal.DomainUser;
             var motherPid = JasonQueryRepository.DbMotherPid;
+            var generation = _sharedWorkspaceSplitterGeneration;
+            var startDistance = _sharedWorkspaceSplitterStartDistance;
+
+            //C1 Deferred raises Moved before the new panel width is published.
+            //Measure once after the event returns, not inside the C1 mouse/layout callback.
+            try
+            {
+                BeginInvoke(new MethodInvoker(() => CaptureSharedWorkspaceSplitterDistance(generation, startDistance, domainUser, motherPid)));
+            }
+            catch (InvalidOperationException)
+            {
+                InvalidateSharedWorkspaceSplitterGesture();
+            }
+        }
+
+        private bool MatchesSharedWorkspaceSplitterScope(string domainUser, string motherPid)
+        {
+            return _hasLogicalWorkspaceConnection
+                   && !string.IsNullOrWhiteSpace(domainUser)
+                   && !string.IsNullOrWhiteSpace(motherPid)
+                   && string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)
+                   && string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal);
+        }
+
+        private bool CanCaptureSharedWorkspaceSplitterDistance(long generation, string domainUser, string motherPid)
+        {
+            return generation == _sharedWorkspaceSplitterGeneration
+                   && CanTrackSharedWorkspaceSplitter()
+                   && MatchesSharedWorkspaceSplitterScope(domainUser, motherPid);
+        }
+
+        private void CaptureSharedWorkspaceSplitterDistance(long generation, int startDistance, string domainUser, string motherPid)
+        {
+            if (!CanCaptureSharedWorkspaceSplitterDistance(generation, domainUser, motherPid))
+            {
+                return;
+            }
+
+            var workspace = c1SplitContainerMainWorkspace;
+            var currentDistance = c1SplitterPanelLeft.Width;
+
+            if (currentDistance == startDistance)
+            {
+                return;
+            }
+
+            var allowedDistance = MainFormSplitterDistancePolicy.Clamp
+            (
+                currentDistance,
+                workspace.ClientSize.Width,
+                workspace.SplitterWidth,
+                c1SplitterPanelLeft.MinWidth,
+                c1SplitterPanelRight.MinWidth
+            );
+
+            if (allowedDistance != currentDistance)
+            {
+                return;
+            }
+
+            //A rare overlapping gesture must not overwrite an already accepted receipt.
+            //Drain it before checking the new width against the persisted baseline.
+            if (_pendingSharedWorkspaceSplitterPersistence.HasValue)
+            {
+                FlushPendingSharedWorkspaceSplitterPersistence();
+
+                //A failure dialog can pump messages; prove the original gesture still owns this width.
+                if (!CanCaptureSharedWorkspaceSplitterDistance(generation, domainUser, motherPid)
+                    || c1SplitterPanelLeft.Width != currentDistance
+                    || _pendingSharedWorkspaceSplitterPersistence.HasValue)
+                {
+                    return;
+                }
+            }
+
+            if (!MainFormSplitterDistancePolicy.ShouldPersist(true, _sharedWorkspaceSplitterRestoring, workspace.Visible, !_sharedWorkspaceLeftPanelVisible, currentDistance, _sharedWorkspacePreferredDistance ?? -1))
+            {
+                return;
+            }
+
+            QueueSharedWorkspaceSplitterPersistence(domainUser, motherPid, currentDistance);
+        }
+
+        private void QueueSharedWorkspaceSplitterPersistence(string domainUser, string motherPid, int currentDistance)
+        {
+            using var deferredScope = TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Persistence.DeferredUntilIdle", context: null);
+
+            _pendingSharedWorkspaceSplitterPersistence = (domainUser, motherPid, currentDistance);
+
+            Application.Idle -= SharedWorkspaceSplitterPersistenceOnIdle;
+            Application.Idle += SharedWorkspaceSplitterPersistenceOnIdle;
+        }
+
+        private void SharedWorkspaceSplitterPersistenceOnIdle(object sender, EventArgs e)
+        {
+            if (_isClosingApplication || _sharedWorkspaceSplitterMousePressed || _sharedWorkspaceSplitterUserDragging)
+            {
+                return;
+            }
+
+            FlushPendingSharedWorkspaceSplitterPersistence();
+        }
+
+        private void CancelPendingSharedWorkspaceSplitterPersistence()
+        {
+            Application.Idle -= SharedWorkspaceSplitterPersistenceOnIdle;
+            _pendingSharedWorkspaceSplitterPersistence = null;
+        }
+
+        private void FlushPendingSharedWorkspaceSplitterPersistence()
+        {
+            //Never start a settings write inside the transaction/dirty-editor close decision.
+            if (_isClosingApplication)
+            {
+                return;
+            }
+
+            var pending = _pendingSharedWorkspaceSplitterPersistence;
+
+            CancelPendingSharedWorkspaceSplitterPersistence();
+
+            if (!pending.HasValue)
+            {
+                return;
+            }
+
+            PersistSharedWorkspaceSplitterDistance(pending.Value.DomainUser, pending.Value.MotherPid, pending.Value.Distance);
+        }
+
+        private void PersistSharedWorkspaceSplitterDistance(string domainUser, string motherPid, int currentDistance)
+        {
+            //The captured width was already validated. A hide/resize or canceled newer drag must not substitute the new live panel width, or invalidate this accepted receipt.
+            if (IsDisposed || Disposing || !MatchesSharedWorkspaceSplitterScope(domainUser, motherPid)
+                || currentDistance < 0 || currentDistance == _sharedWorkspacePreferredDistance)
+            {
+                return;
+            }
 
             try
             {
-                using var splitterPersistenceScope = TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Persistence", context: null);
+                var previousUseWaitCursor = Application.UseWaitCursor;
+                var previousCursor = Cursor.Current;
 
-                JasonQueryRepository.WriteSplitterSettingOrThrow
-                (
-                    domainUser,
-                    motherPid,
-                    SharedWorkspaceSplitterSettingName,
-                    currentDistance
-                );
+                try
+                {
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
 
-                _sharedWorkspacePreferredDistance = currentDistance;
+                    using var splitterPersistenceScope = TraceLogger.Time("Performance.UI", "MainForm.Splitter.LR.Persistence", context: null);
+
+                    JasonQueryRepository.WriteSplitterSettingOrThrow
+                    (
+                        domainUser,
+                        motherPid,
+                        SharedWorkspaceSplitterSettingName,
+                        currentDistance
+                    );
+
+                    _sharedWorkspacePreferredDistance = currentDistance;
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = previousCursor;
+                    }
+                }
             }
             catch (Exception ex)
             {

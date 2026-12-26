@@ -1357,6 +1357,15 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
+            FlushPendingSharedWorkspaceSplitterPersistence();
+
+            //A settings error dialog may have pumped messages. Retain the existing Recovery gate.
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
             string temp;
             var isConnectToDatabase = true;
 
@@ -1444,7 +1453,7 @@ namespace JasonQuery.UI.Forms
                 ClearRecentFilesMenu();
 
                 tabControl1.Visible = false;
-                splitContainerMainWorkspace.Visible = false;
+                c1SplitContainerMainWorkspace.Visible = false;
 
                 RefreshSharedLeftPanelHostState();
             }
@@ -1462,7 +1471,7 @@ namespace JasonQuery.UI.Forms
 
                 _hasLogicalWorkspaceConnection = true;
                 tabControl1.Visible = true;
-                splitContainerMainWorkspace.Visible = true;
+                c1SplitContainerMainWorkspace.Visible = true;
 
                 //The shared left workspace belongs to MainForm, not to the selected right-hand Tab.
                 RefreshSharedLeftPanelHostState();
@@ -2158,6 +2167,12 @@ namespace JasonQuery.UI.Forms
                     c1ThemeController1.SetTheme(mnuMainForm, "ExpressionLight");
                     c1ThemeController1.SetTheme(c1StatusBar1, "ExpressionLight");
                 }
+                else
+                {
+                    c1SplitContainerMainWorkspace.SplitterColor = SystemColors.Control;
+                }
+
+                c1SplitContainerMainWorkspace.SplitterWidth = 2;
 
                 MyGlobal.SpecifiedSqlFile1 = GetStringValue("GeneralConfig", "SpecifiedSQLFile1");
                 MyGlobal.SpecifiedSqlFile2 = GetStringValue("GeneralConfig", "SpecifiedSQLFile2");
@@ -2584,6 +2599,11 @@ namespace JasonQuery.UI.Forms
             if (e.CloseReason == CloseReason.WindowsShutDown && !CanAcceptWindowsSessionEnding())
             {
                 e.Cancel = true;
+            }
+
+            if (!e.Cancel && e.CloseReason != CloseReason.WindowsShutDown)
+            {
+                FlushPendingSharedWorkspaceSplitterPersistence();
             }
         }
 
@@ -6583,6 +6603,15 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            FlushPendingSharedWorkspaceSplitterPersistence();
+
+            //A settings error dialog may have pumped messages. Retain the existing Recovery gate.
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             var descriptions = tabControl1.TabPages.Cast<TabPage>().Where(tab => tab.Control is QueryForm).Select(tab => tab.AccessibleDescription);
             var temp = $"AutoDisconnect`{string.Join(";", descriptions)};";
 
@@ -6598,6 +6627,14 @@ namespace JasonQuery.UI.Forms
 
         private void DisconnectDatabase(bool started = false)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                return;
+            }
+
+            FlushPendingSharedWorkspaceSplitterPersistence();
+
+            //A settings error dialog may have pumped messages. Retain the existing Recovery gate.
             if (TransactionRecoveryState.Current.IsRequired)
             {
                 return;

@@ -114,6 +114,8 @@
            Text="Missing C1.Win.Calendar.4.5.2.dll in $(ComponentOneAssembliesPath)." />
     <Error Condition="!Exists('$(ComponentOneAssembliesPath)\C1.Win.Ribbon.4.5.2.dll')"
            Text="Missing C1.Win.Ribbon.4.5.2.dll in $(ComponentOneAssembliesPath)." />
+    <Error Condition="!Exists('$(ComponentOneAssembliesPath)\C1.Win.C1SplitContainer.4.5.2.dll')"
+           Text="Missing C1.Win.C1SplitContainer.4.5.2.dll in $(ComponentOneAssembliesPath)." />
   </Target>
 
   <Target Name="ValidateJasonQueryDevartAssemblies"

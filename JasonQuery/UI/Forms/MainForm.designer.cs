@@ -115,7 +115,6 @@
             this.pnlWorkspaceOverlay = new System.Windows.Forms.Panel();
             this.lblPrompt4NewConnection = new System.Windows.Forms.Label();
             this.picArrow = new System.Windows.Forms.PictureBox();
-            this.splitContainerMainWorkspace = new System.Windows.Forms.SplitContainer();
             this.c1DockingTabLeftPanel = new C1.Win.C1Command.C1DockingTab();
             this.tabLeftAutoReplace = new C1.Win.C1Command.C1DockingTabPage();
             this.c1GridSharedAutoReplace = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
@@ -144,16 +143,15 @@
             this.c1GridSharedSqlNavigator = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
             this.tabControl1 = new Crownwood.Magic.Controls.TabControl();
             this.tmrPendingTransactionIdleCheck = new System.Windows.Forms.Timer(this.components);
+            this.c1SplitContainerMainWorkspace = new C1.Win.C1SplitContainer.C1SplitContainer();
+            this.c1SplitterPanelLeft = new C1.Win.C1SplitContainer.C1SplitterPanel();
+            this.c1SplitterPanelRight = new C1.Win.C1SplitContainer.C1SplitterPanel();
             this.mnuMainForm.SuspendLayout();
             this.tsMainMenuToolBar.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1StatusBar1)).BeginInit();
             this.pnlWorkspaceOverlay.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.picArrow)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.splitContainerMainWorkspace)).BeginInit();
-            this.splitContainerMainWorkspace.Panel1.SuspendLayout();
-            this.splitContainerMainWorkspace.Panel2.SuspendLayout();
-            this.splitContainerMainWorkspace.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTabLeftPanel)).BeginInit();
             this.c1DockingTabLeftPanel.SuspendLayout();
             this.tabLeftAutoReplace.SuspendLayout();
@@ -168,6 +166,10 @@
             ((System.ComponentModel.ISupportInitialize)(this.c1GridSharedTabList)).BeginInit();
             this.tabLeftSqlNavigator.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1GridSharedSqlNavigator)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1SplitContainerMainWorkspace)).BeginInit();
+            this.c1SplitContainerMainWorkspace.SuspendLayout();
+            this.c1SplitterPanelLeft.SuspendLayout();
+            this.c1SplitterPanelRight.SuspendLayout();
             this.SuspendLayout();
             // 
             // mnuMainForm
@@ -893,32 +895,6 @@
             this.picArrow.TabStop = false;
             this.picArrow.Visible = false;
             // 
-            // splitContainerMainWorkspace
-            // 
-            this.splitContainerMainWorkspace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.splitContainerMainWorkspace.FixedPanel = System.Windows.Forms.FixedPanel.Panel1;
-            this.splitContainerMainWorkspace.Location = new System.Drawing.Point(0, 26);
-            this.splitContainerMainWorkspace.Name = "splitContainerMainWorkspace";
-            // 
-            // splitContainerMainWorkspace.Panel1
-            // 
-            this.splitContainerMainWorkspace.Panel1.Controls.Add(this.c1DockingTabLeftPanel);
-            this.c1ThemeController1.SetTheme(this.splitContainerMainWorkspace.Panel1, "(default)");
-            this.splitContainerMainWorkspace.Panel1MinSize = 150;
-            // 
-            // splitContainerMainWorkspace.Panel2
-            // 
-            this.splitContainerMainWorkspace.Panel2.Controls.Add(this.tabControl1);
-            this.c1ThemeController1.SetTheme(this.splitContainerMainWorkspace.Panel2, "(default)");
-            this.splitContainerMainWorkspace.Panel2MinSize = 400;
-            this.splitContainerMainWorkspace.Size = new System.Drawing.Size(1008, 677);
-            this.splitContainerMainWorkspace.SplitterDistance = 250;
-            this.splitContainerMainWorkspace.TabIndex = 120;
-            this.c1ThemeController1.SetTheme(this.splitContainerMainWorkspace, "(default)");
-            this.splitContainerMainWorkspace.Visible = false;
-            // 
             // c1DockingTabLeftPanel
             // 
             this.c1DockingTabLeftPanel.Alignment = System.Windows.Forms.TabAlignment.Left;
@@ -1050,7 +1026,7 @@
             this.c1GridSharedSchemaExplorer.GroupByAreaVisible = false;
             this.c1GridSharedSchemaExplorer.GroupByCaption = "將欄位標題拖拽到這裡以便按照該欄位進行分組";
             this.c1GridSharedSchemaExplorer.Images.Add(((System.Drawing.Image)(resources.GetObject("c1GridSharedSchemaExplorer.Images"))));
-            this.c1GridSharedSchemaExplorer.Location = new System.Drawing.Point(1, 25);
+            this.c1GridSharedSchemaExplorer.Location = new System.Drawing.Point(0, 25);
             this.c1GridSharedSchemaExplorer.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.c1GridSharedSchemaExplorer.MultiSelect = C1.Win.C1TrueDBGrid.MultiSelectEnum.None;
             this.c1GridSharedSchemaExplorer.Name = "c1GridSharedSchemaExplorer";
@@ -1061,7 +1037,7 @@
             this.c1GridSharedSchemaExplorer.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
             this.c1GridSharedSchemaExplorer.PrintInfo.MeasurementPrinterName = null;
             this.c1GridSharedSchemaExplorer.RowHeight = 19;
-            this.c1GridSharedSchemaExplorer.Size = new System.Drawing.Size(221, 649);
+            this.c1GridSharedSchemaExplorer.Size = new System.Drawing.Size(222, 649);
             this.c1GridSharedSchemaExplorer.TabIndex = 96;
             this.c1ThemeController1.SetTheme(this.c1GridSharedSchemaExplorer, "(default)");
             this.c1GridSharedSchemaExplorer.UseCompatibleTextRendering = false;
@@ -1295,6 +1271,59 @@
             // 
             this.tmrPendingTransactionIdleCheck.Tick += new System.EventHandler(this.tmrPendingTransactionIdleCheck_Tick);
             // 
+            // c1SplitContainerMainWorkspace
+            //
+            this.c1SplitContainerMainWorkspace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.c1SplitContainerMainWorkspace.AutoSizeElement = C1.Framework.AutoSizeElement.Both;
+            this.c1SplitContainerMainWorkspace.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
+            this.c1SplitContainerMainWorkspace.CollapsingCueColor = System.Drawing.Color.FromArgb(((int)(((byte)(133)))), ((int)(((byte)(133)))), ((int)(((byte)(150)))));
+            this.c1SplitContainerMainWorkspace.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(0)))), ((int)(((byte)(0)))));
+            this.c1SplitContainerMainWorkspace.Location = new System.Drawing.Point(0, 26);
+            this.c1SplitContainerMainWorkspace.Name = "c1SplitContainerMainWorkspace";
+            this.c1SplitContainerMainWorkspace.Panels.Add(this.c1SplitterPanelLeft);
+            this.c1SplitContainerMainWorkspace.Panels.Add(this.c1SplitterPanelRight);
+            this.c1SplitContainerMainWorkspace.Size = new System.Drawing.Size(1008, 677);
+            this.c1SplitContainerMainWorkspace.BorderWidth = 0;
+            this.c1SplitContainerMainWorkspace.LineBelowHeader = false;
+            this.c1SplitContainerMainWorkspace.SplitterWidth = 2;
+            this.c1SplitContainerMainWorkspace.TabIndex = 120;
+            this.c1SplitContainerMainWorkspace.Visible = false;
+            this.c1ThemeController1.SetTheme(this.c1SplitContainerMainWorkspace, "(default)");
+            //
+            // c1SplitterPanelLeft
+            //
+            this.c1SplitterPanelLeft.Dock = C1.Win.C1SplitContainer.PanelDockStyle.Left;
+            this.c1SplitterPanelLeft.BorderWidth = 0;
+            this.c1SplitterPanelLeft.Collapsible = false;
+            this.c1SplitterPanelLeft.Controls.Add(this.c1DockingTabLeftPanel);
+            this.c1SplitterPanelLeft.KeepRelativeSize = false;
+            this.c1SplitterPanelLeft.Location = new System.Drawing.Point(0, 0);
+            this.c1SplitterPanelLeft.MinWidth = 150;
+            this.c1SplitterPanelLeft.Name = "c1SplitterPanelLeft";
+            this.c1SplitterPanelLeft.Resizable = true;
+            this.c1SplitterPanelLeft.ResizeWhileDragging = false;
+            this.c1SplitterPanelLeft.ShowCloseButton = false;
+            this.c1SplitterPanelLeft.Size = new System.Drawing.Size(250, 677);
+            this.c1SplitterPanelLeft.TabIndex = 0;
+            this.c1SplitterPanelLeft.Text = "";
+            this.c1SplitterPanelLeft.Width = 250;
+            //
+            // c1SplitterPanelRight
+            //
+            this.c1SplitterPanelRight.BorderWidth = 0;
+            this.c1SplitterPanelRight.Collapsible = false;
+            this.c1SplitterPanelRight.Controls.Add(this.tabControl1);
+            this.c1SplitterPanelRight.Height = 677;
+            this.c1SplitterPanelRight.Location = new System.Drawing.Point(252, 0);
+            this.c1SplitterPanelRight.MinWidth = 400;
+            this.c1SplitterPanelRight.Name = "c1SplitterPanelRight";
+            this.c1SplitterPanelRight.ShowCloseButton = false;
+            this.c1SplitterPanelRight.Size = new System.Drawing.Size(756, 677);
+            this.c1SplitterPanelRight.TabIndex = 1;
+            this.c1SplitterPanelRight.Text = "";
+            //
             // MainForm
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 16F);
@@ -1302,7 +1331,7 @@
             this.BackColor = System.Drawing.SystemColors.ButtonFace;
             this.ClientSize = new System.Drawing.Size(1008, 729);
             this.Controls.Add(this.pnlWorkspaceOverlay);
-            this.Controls.Add(this.splitContainerMainWorkspace);
+            this.Controls.Add(this.c1SplitContainerMainWorkspace);
             this.Controls.Add(this.c1StatusBar1);
             this.Controls.Add(this.tsMainMenuToolBar);
             this.Controls.Add(this.mnuMainForm);
@@ -1330,10 +1359,6 @@
             this.pnlWorkspaceOverlay.ResumeLayout(false);
             this.pnlWorkspaceOverlay.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.picArrow)).EndInit();
-            this.splitContainerMainWorkspace.Panel1.ResumeLayout(false);
-            this.splitContainerMainWorkspace.Panel2.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.splitContainerMainWorkspace)).EndInit();
-            this.splitContainerMainWorkspace.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTabLeftPanel)).EndInit();
             this.c1DockingTabLeftPanel.ResumeLayout(false);
             this.tabLeftAutoReplace.ResumeLayout(false);
@@ -1352,6 +1377,10 @@
             ((System.ComponentModel.ISupportInitialize)(this.c1GridSharedTabList)).EndInit();
             this.tabLeftSqlNavigator.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.c1GridSharedSqlNavigator)).EndInit();
+            this.c1SplitterPanelLeft.ResumeLayout(false);
+            this.c1SplitterPanelRight.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)(this.c1SplitContainerMainWorkspace)).EndInit();
+            this.c1SplitContainerMainWorkspace.ResumeLayout(false);
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -1445,7 +1474,6 @@
         private C1.Win.C1Ribbon.RibbonSeparator spNotCommitYet;
         private C1.Win.C1Ribbon.RibbonLabel lblNotCommitYet;
         private C1.Win.C1Ribbon.RibbonLabel lblNotCommitYetTime;
-        private System.Windows.Forms.SplitContainer splitContainerMainWorkspace;
         private C1.Win.C1Command.C1DockingTab c1DockingTabLeftPanel;
         private C1.Win.C1Command.C1DockingTabPage tabLeftAutoReplace;
         private System.Windows.Forms.Label lblAutoReplacePosition;
@@ -1472,5 +1500,8 @@
         private C1.Win.C1TrueDBGrid.C1TrueDBGrid c1GridSharedTabList;
         private C1.Win.C1TrueDBGrid.C1TrueDBGrid c1GridSharedSqlNavigator;
         private C1.Win.C1TrueDBGrid.C1TrueDBGrid c1GridSharedAutoReplace;
+        private C1.Win.C1SplitContainer.C1SplitContainer c1SplitContainerMainWorkspace;
+        private C1.Win.C1SplitContainer.C1SplitterPanel c1SplitterPanelLeft;
+        private C1.Win.C1SplitContainer.C1SplitterPanel c1SplitterPanelRight;
     }
 }
