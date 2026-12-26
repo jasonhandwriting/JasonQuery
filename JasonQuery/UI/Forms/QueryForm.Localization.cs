@@ -46,7 +46,8 @@ namespace JasonQuery.UI.Forms
             lblColumnFilter.Text = LocalizationHelper.GetLanguageString("Column Filter:", "form", GetType().Name, "object", "lblColumnFilter", "Text");
             lblColumnFilterPosition.Text = lblColumnFilter.Text;
             txtColumnFilter.Location = new Point(lblColumnFilterPosition.Left + lblColumnFilterPosition.Width + 3, txtColumnFilter.Top);
-            txtColumnFilter.Size = new Size(c1GridColumns.Width - lblColumnFilterPosition.Width - 4, 21);
+
+            ResizeColumnFilterTextBox();
             GridHelper.ReplaceColumnCaptionByLanguageInfo(c1GridColumns, Name, true, "gridheader");
 
             _operationObject = LocalizationHelper.GetLanguageString("Query Editor", "Global", "Global", "msg", "QueryEditor", "Text");

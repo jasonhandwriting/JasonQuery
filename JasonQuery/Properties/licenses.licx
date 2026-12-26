@@ -24,3 +24,4 @@ C1.Win.C1Command.C1DockingTab, C1.Win.C1Command.4.5.2, Version=4.5.20201.416, Cu
 Devart.Data.Oracle.OracleConnection, Devart.Data.Oracle, Version=10.4.193.0, Culture=neutral, PublicKeyToken=09af7300eec23701
 C1.Win.Calendar.C1DateEdit, C1.Win.Calendar.4.5.2, Version=4.5.20201.416, Culture=neutral, PublicKeyToken=79882d576c6336da
 C1.C1Excel.C1XLBook, C1.C1Excel.4.5.2, Version=4.5.20201.416, Culture=neutral, PublicKeyToken=79882d576c6336da
+C1.Win.C1SplitContainer.C1SplitContainer, C1.Win.C1SplitContainer.4.5.2, Version=4.5.20201.416, Culture=neutral, PublicKeyToken=79882d576c6336da

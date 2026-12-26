@@ -238,7 +238,7 @@ namespace JasonQuery.UI.Forms
 
         private int GetSharedSchemaPreviewAvailableWidth()
         {
-            return splitContainerMainWorkspace.ClientSize.Width;
+            return c1SplitContainerMainWorkspace.ClientSize.Width;
         }
 
         //The Designer Grid is a page sibling of the transient Preview header, not its child.
@@ -257,8 +257,8 @@ namespace JasonQuery.UI.Forms
             var areaHeight = Math.Max(0, tabLeftSchemaExplorer.ClientSize.Height - top);
             var bounds = SharedSchemaExplorerPreviewPolicy.GetGridBounds(tabLeftSchemaExplorer.ClientSize.Width, areaHeight, header.Height);
 
-            //Keep a small margin around the Designer-owned C1 Grid as the left SplitContainer is resized.
-            grid.Bounds = new Rectangle(4, top + bounds.Y, Math.Max(0, bounds.Width - 8), bounds.Height);
+            //Leave a one-pixel gap to avoid adjacent Grid and docking-tab borders.
+            grid.Bounds = new Rectangle(bounds.X, top + bounds.Y, Math.Max(0, bounds.Width - 1), bounds.Height);
 
             //In GroupBy mode, resizing the Grid control alone does not stretch its visible tree column.
             //The snapshot has an independent display copy; never modify global metadata here.
@@ -314,7 +314,7 @@ namespace JasonQuery.UI.Forms
             //This only changes visibility. It never authorizes Oracle DDL or relabels cached metadata.
             var keepPinned = SharedSchemaExplorerPreviewPolicy.ShouldKeepPermanentWorkspaceVisible
             (
-                state, splitContainerMainWorkspace.Visible, false
+                state, c1SplitContainerMainWorkspace.Visible, false
             );
 
             _sharedSchemaPreviewRequested = keepPinned;
@@ -331,17 +331,17 @@ namespace JasonQuery.UI.Forms
             }
 
             var host = _sharedLeftPanelHostPanel;
-            var workspace = splitContainerMainWorkspace;
+            var workspace = c1SplitContainerMainWorkspace;
             var showWorkspace = SharedSchemaExplorerPreviewPolicy.ShouldShowWorkspace(state, workspace.Visible);
 
             //The filter is useful only after the current metadata snapshot is bound.
-            txtSchemaFilter.Visible = showGrid && !workspace.Panel1Collapsed;
+            txtSchemaFilter.Visible = showGrid && _sharedWorkspaceLeftPanelVisible;
 
-            //L2-B: right-hand Tab selection and F7 Preview availability never own the left SplitContainer panel.
+            //L2-B: right-hand Tab selection and F7 Preview availability never own the left workspace panel.
             //The L1 paint transaction below is reserved for actual connected-workspace transitions only.
-            if (workspace.Panel1Collapsed == !showWorkspace)
+            if (_sharedWorkspaceLeftPanelVisible == showWorkspace)
             {
-                //Showing an existing F7 preview never relocates Panel2, but its bounds must still follow the current page size.
+                //Showing an existing F7 preview never relocates the right pane, but its bounds must still follow the current page size.
                 if (showPreview)
                 {
                     LayoutSharedSchemaPreviewHost();
@@ -356,12 +356,12 @@ namespace JasonQuery.UI.Forms
 
             _sharedSchemaPreviewChangingLayout = true;
 
-            var rightPanel = workspace.Panel2;
+            var rightPanel = c1SplitterPanelRight;
             var redrawWasSuspended = false;
 
             try
             {
-                //WM_SETREDRAW prevents native Crownwood/C1/Scintilla descendants from painting intermediate coordinates while Panel1Collapsed relocates Panel2.
+                //WM_SETREDRAW prevents native Crownwood/C1/Scintilla descendants from painting intermediate coordinates while left-pane visibility relocates the right pane.
                 //Always restore it in finally, even if a layout callback throws.
                 if (!rightPanel.IsDisposed && rightPanel.IsHandleCreated)
                 {
@@ -374,7 +374,8 @@ namespace JasonQuery.UI.Forms
                 rightPanel.SuspendLayout();
                 tabControl1.SuspendLayout();
 
-                workspace.Panel1Collapsed = !showWorkspace;
+                SetSharedWorkspaceLeftPanelVisible(showWorkspace);
+
                 host.Visible = showPreview;
 
                 if (showPreview)
@@ -404,8 +405,13 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
+            if (showWorkspace)
+            {
+                ApplySharedWorkspacePreferredDistance();
+            }
+
             //Restore the filter only after the grid and left panel are ready.
-            txtSchemaFilter.Visible = showGrid && !workspace.Panel1Collapsed;
+            txtSchemaFilter.Visible = showGrid && _sharedWorkspaceLeftPanelVisible;
 
             //WinForms/C1 child windows may paint asynchronously after the splitter moves.
             //Schedule one descendant redraw after the entire layout transaction completes.
@@ -440,14 +446,14 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            var workspace = splitContainerMainWorkspace;
+            var workspace = c1SplitContainerMainWorkspace;
 
             if (workspace.IsDisposed || !workspace.Visible || !workspace.IsHandleCreated || !tabControl1.Visible)
             {
                 return;
             }
 
-            var rightPanel = workspace.Panel2;
+            var rightPanel = c1SplitterPanelRight;
 
             if (rightPanel.IsDisposed || !rightPanel.Visible || !rightPanel.IsHandleCreated)
             {

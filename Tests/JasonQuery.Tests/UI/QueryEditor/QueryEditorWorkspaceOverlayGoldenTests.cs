@@ -99,8 +99,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(designer.Contains("this.pnlWorkspaceOverlay.Controls.Add(this.lblPrompt4NewConnection);"));
 
             //Retain the existing sibling relationship and docking order, not a new overlay inside MagicLibrary.
-            AssertBefore(designer, "this.Controls.Add(this.pnlWorkspaceOverlay);", "this.Controls.Add(this.splitContainerMainWorkspace);");
-            AssertBefore(designer, "this.Controls.Add(this.splitContainerMainWorkspace);", "this.Controls.Add(this.mnuMainForm);");
+            AssertBefore(designer, "this.Controls.Add(this.pnlWorkspaceOverlay);", "this.Controls.Add(this.c1SplitContainerMainWorkspace);");
+            AssertBefore(designer, "this.Controls.Add(this.c1SplitContainerMainWorkspace);", "this.Controls.Add(this.mnuMainForm);");
 
             Assert.IsFalse(FormSource("MainForm.resx").Contains("pnlArrow"), "No stale Designer resource key may remain.");
         }
@@ -115,7 +115,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             AssertBefore(load, "usingvarworkspaceOverlayScope=newWorkspaceOpeningOverlayScope(this);", "usingvaropeningVisualScope=newFileOpeningVisualScope(this);");
             AssertBefore(load, "if(DatabaseSqlExecutor.CurrentDataSource==DataSourceType.None||!isConnectToDatabase)", "workspaceOverlayScope.Show();");
             AssertBefore(load, "workspaceOverlayScope.Show();", "tabControl1.Visible=true;");
-            AssertBefore(load, "workspaceOverlayScope.Show();", "splitContainerMainWorkspace.Visible=true;");
+            AssertBefore(load, "workspaceOverlayScope.Show();", "c1SplitContainerMainWorkspace.Visible=true;");
             AssertBefore(load, "workspaceOverlayScope.Show();", "LoadDefaultSetting();");
 
             var disconnected = CompactBody(load, "if(DatabaseSqlExecutor.CurrentDataSource==DataSourceType.None||!isConnectToDatabase)");
@@ -144,7 +144,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
 
             var compactScope = Compact(scope);
 
-            Assert.IsFalse(Regex.IsMatch(compactScope, @"(?:tabControl1|splitContainerMainWorkspace)\.(?:Visible|Enabled)=|Application\.DoEvents\(|Thread\.Sleep\(|Task\.Run\(|LockWindowUpdate\(|SendRedrawMessage\(|\.Refresh\(\)|\.Update\(\)|\.Focus\(\)"));
+            Assert.IsFalse(Regex.IsMatch(compactScope, @"(?:tabControl1|c1SplitContainerMainWorkspace)\.(?:Visible|Enabled)=|Application\.DoEvents\(|Thread\.Sleep\(|Task\.Run\(|LockWindowUpdate\(|SendRedrawMessage\(|\.Refresh\(\)|\.Update\(\)|\.Focus\(\)"));
             Assert.IsFalse(compactScope.Contains("Application.UseWaitCursor=") || compactScope.Contains("Cursor.Current="), "The existing visual scope remains the sole busy-cursor owner.");
         }
 
@@ -177,7 +177,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(Regex.IsMatch(empty, @"(?:pnlArrow|pnlWorkspaceOverlay)\.Visible=true;"));
             Assert.IsTrue(empty.Contains("picArrow.Visible=true;") && empty.Contains("lblPrompt4NewConnection.Visible=true;"));
             Assert.IsTrue(empty.Contains("_hasLogicalWorkspaceConnection=false;"));
-            Assert.IsTrue(empty.Contains("tabControl1.Visible=false;") && empty.Contains("splitContainerMainWorkspace.Visible=false;"));
+            Assert.IsTrue(empty.Contains("tabControl1.Visible=false;") && empty.Contains("c1SplitContainerMainWorkspace.Visible=false;"));
             Assert.IsTrue(empty.Contains("RefreshSharedLeftPanelHostState();"));
 
             var modal = CompactBody(load, "using(varform=newConnectionForm())");
@@ -193,8 +193,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
         {
             var load = CompactBody(FormSource("MainForm.cs"), "private bool LoadConnectionForm()");
 
-            AssertBefore(load, "_hasLogicalWorkspaceConnection=true;", "splitContainerMainWorkspace.Visible=true;");
-            AssertBefore(load, "splitContainerMainWorkspace.Visible=true;", "RestoreSharedWorkspaceSplitterDistance();");
+            AssertBefore(load, "_hasLogicalWorkspaceConnection=true;", "c1SplitContainerMainWorkspace.Visible=true;");
+            AssertBefore(load, "c1SplitContainerMainWorkspace.Visible=true;", "RestoreSharedWorkspaceSplitterDistance();");
             AssertBefore(load, "InitializeSharedSchemaExplorerMetadata();", "CreateNewTab(\"Query\",temp,MyGlobal.SpecifiedSqlFile1,fileCompleted:startupBatch.Register());");
             AssertBefore(load, "AppConfigHelper.AskBeforeOpenUnsavedFiles", "usingvarrestoreRedrawScope=BeginFileOpeningRedraw();");
             AssertBefore(load, "usingvarrestoreRedrawScope=BeginFileOpeningRedraw();", "CreateNewTab(\"Query3\",tabTitle,fileNameBackup,fileNameSaved,backupCurrentPosition2.ToString());");

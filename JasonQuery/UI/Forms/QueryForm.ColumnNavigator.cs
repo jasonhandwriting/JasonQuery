@@ -13,8 +13,8 @@ namespace JasonQuery.UI.Forms
         private const int ColumnNavigatorMaxWidth = 700;
         private const int ColumnNavigatorMinColumnWidth = 60;
         private const int ColumnNavigatorFilterHeight = 21;
-        private const int ColumnNavigatorFilterPadding = 4;
-        private const int ColumnNavigatorGridPadding = 22;
+        private const int ColumnNavigatorFilterPadding = 1;
+        private const int ColumnNavigatorGridPadding = 21;
 
         private void txtColumnFilter_KeyDown(object sender, KeyEventArgs e)
         {
@@ -101,12 +101,7 @@ namespace JasonQuery.UI.Forms
 
         private void ResizeColumnFilterTextBox()
         {
-            var width = c1GridColumns.Width - lblColumnFilterPosition.Width - ColumnNavigatorFilterPadding;
-
-            if (width < ColumnNavigatorMinColumnWidth)
-            {
-                width = ColumnNavigatorMinColumnWidth;
-            }
+            var width = Math.Max(0, splitContainer4.Panel1.ClientSize.Width - txtColumnFilter.Left - ColumnNavigatorFilterPadding);
 
             txtColumnFilter.Size = new Size(width, ColumnNavigatorFilterHeight);
         }

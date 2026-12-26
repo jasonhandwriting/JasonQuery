@@ -40,8 +40,8 @@ namespace JasonQuery.UI.Forms
         private bool TrySelectSharedAutoReplaceFromShortcut()
         {
             if (IsDisposed || Disposing || !tabControl1.Visible
-                || splitContainerMainWorkspace.IsDisposed
-                || !splitContainerMainWorkspace.Visible
+                || c1SplitContainerMainWorkspace.IsDisposed
+                || !c1SplitContainerMainWorkspace.Visible
                 || c1DockingTabLeftPanel.IsDisposed
                 || c1GridSharedAutoReplace.IsDisposed
                 || !LeftPanelAvailabilityPolicy.Resolve(CaptureLeftPanelContext()).IsEnabled(LeftPanelPage.AutoReplace))
@@ -57,9 +57,9 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            if (splitContainerMainWorkspace.Panel1Collapsed)
+            if (!_sharedWorkspaceLeftPanelVisible)
             {
-                splitContainerMainWorkspace.Panel1Collapsed = false;
+                SetSharedWorkspaceLeftPanelVisible(true);
             }
 
             c1DockingTabLeftPanel.SelectedTab = tabLeftAutoReplace;
@@ -70,8 +70,8 @@ namespace JasonQuery.UI.Forms
         private bool TrySelectSharedSchemaExplorerFromShortcut()
         {
             if (IsDisposed || Disposing || !tabControl1.Visible
-                || splitContainerMainWorkspace.IsDisposed
-                || !splitContainerMainWorkspace.Visible
+                || c1SplitContainerMainWorkspace.IsDisposed
+                || !c1SplitContainerMainWorkspace.Visible
                 || c1DockingTabLeftPanel.IsDisposed
                 || tabLeftSchemaExplorer.IsDisposed
                 || c1GridSharedSchemaExplorer.IsDisposed
@@ -81,9 +81,9 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            if (splitContainerMainWorkspace.Panel1Collapsed)
+            if (!_sharedWorkspaceLeftPanelVisible)
             {
-                splitContainerMainWorkspace.Panel1Collapsed = false;
+                SetSharedWorkspaceLeftPanelVisible(true);
             }
 
             c1DockingTabLeftPanel.SelectedTab = tabLeftSchemaExplorer;
@@ -93,17 +93,17 @@ namespace JasonQuery.UI.Forms
 
         private bool TrySelectSharedTabListFromShortcut()
         {
-            if (IsDisposed || Disposing || !tabControl1.Visible || splitContainerMainWorkspace.IsDisposed
-                || !splitContainerMainWorkspace.Visible || c1DockingTabLeftPanel.IsDisposed
+            if (IsDisposed || Disposing || !tabControl1.Visible || c1SplitContainerMainWorkspace.IsDisposed
+                || !c1SplitContainerMainWorkspace.Visible || c1DockingTabLeftPanel.IsDisposed
                 || !LeftPanelAvailabilityPolicy.Resolve(CaptureLeftPanelContext()).IsEnabled(LeftPanelPage.TabList))
             {
                 return false;
             }
 
-            //Panel1 can be collapsed internally during initialization; this does not introduce a user-facing collapse/expand command.
-            if (splitContainerMainWorkspace.Panel1Collapsed)
+            //The left pane can be hidden internally during initialization; this does not introduce a user-facing collapse/expand command.
+            if (!_sharedWorkspaceLeftPanelVisible)
             {
-                splitContainerMainWorkspace.Panel1Collapsed = false;
+                SetSharedWorkspaceLeftPanelVisible(true);
             }
 
             c1DockingTabLeftPanel.SelectedTab = tabLeftTabList;
@@ -113,7 +113,7 @@ namespace JasonQuery.UI.Forms
         private bool TrySelectSharedSqlNavigatorFromShortcut()
         {
             if (IsDisposed || Disposing || !tabControl1.Visible
-                || splitContainerMainWorkspace.IsDisposed || !splitContainerMainWorkspace.Visible
+                || c1SplitContainerMainWorkspace.IsDisposed || !c1SplitContainerMainWorkspace.Visible
                 || c1DockingTabLeftPanel.IsDisposed || c1GridSharedSqlNavigator.IsDisposed
                 || !_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing
                 || _sharedSqlNavigatorApplyingLayout
@@ -135,9 +135,9 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            if (splitContainerMainWorkspace.Panel1Collapsed)
+            if (!_sharedWorkspaceLeftPanelVisible)
             {
-                splitContainerMainWorkspace.Panel1Collapsed = false;
+                SetSharedWorkspaceLeftPanelVisible(true);
             }
 
             c1DockingTabLeftPanel.SelectedTab = tabLeftSqlNavigator;
@@ -157,6 +157,9 @@ namespace JasonQuery.UI.Forms
 
             public bool PreFilterMessage(ref Message message)
             {
+                //Observe actual splitter input without consuming or redirecting mouse/key messages.
+                _owner.ObserveSharedWorkspaceSplitterInput(message);
+
                 //Accept only unmodified workspace function keys.
                 if (message.Msg != WmKeyDown || Control.ModifierKeys != Keys.None)
                 {

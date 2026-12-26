@@ -134,21 +134,30 @@ namespace JasonQuery.Tests.UI.QueryEditor
         public void UIPERFED2F501_MainWorkspacePersistsExactSettingBeforePublishingPreferredDistance()
         {
             var source = FormSource("MainForm.SharedLeftPanelHost.cs");
-            var moved = Body(source, "private void SharedWorkspaceSplitterMoved(");
+            var capture = Body(source, "private void CaptureSharedWorkspaceSplitterDistance(");
+            var scope = Body(source, "private bool MatchesSharedWorkspaceSplitterScope(");
+            var flush = Body(source, "private void FlushPendingSharedWorkspaceSplitterPersistence()");
+            var persist = Body(source, "private void PersistSharedWorkspaceSplitterDistance(");
 
             Assert.IsTrue(source.Contains("SharedWorkspaceSplitterSettingName = \"MainForm_L/R\""));
 
-            Before(moved, "MainFormSplitterDistancePolicy.ShouldPersist(", "JasonQueryRepository.WriteSplitterSettingOrThrow");
+            Before(capture, "MainFormSplitterDistancePolicy.ShouldPersist(", "QueueSharedWorkspaceSplitterPersistence(");
 
-            Assert.IsTrue(Regex.IsMatch(moved, @"WriteSplitterSettingOrThrow\s*\(\s*domainUser\s*,\s*motherPid\s*,\s*SharedWorkspaceSplitterSettingName\s*,\s*currentDistance\s*\)"));
+            Assert.IsTrue(scope.Contains("string.Equals(domainUser, MyGlobal.DomainUser, StringComparison.Ordinal)"));
+            Assert.IsTrue(scope.Contains("string.Equals(motherPid, JasonQueryRepository.DbMotherPid, StringComparison.Ordinal)"));
+            Assert.IsTrue(flush.Contains("PersistSharedWorkspaceSplitterDistance(pending.Value.DomainUser, pending.Value.MotherPid, pending.Value.Distance)"));
+            Assert.IsTrue(Regex.IsMatch(persist, @"WriteSplitterSettingOrThrow\s*\(\s*domainUser\s*,\s*motherPid\s*,\s*SharedWorkspaceSplitterSettingName\s*,\s*currentDistance\s*\)"));
 
-            Before(moved, "MyGlobal.DomainUser", "WriteSplitterSettingOrThrow");
-            Before(moved, "JasonQueryRepository.DbMotherPid", "WriteSplitterSettingOrThrow");
-            Before(moved, "WriteSplitterSettingOrThrow", "_sharedWorkspacePreferredDistance = currentDistance;");
+            Before(persist, "MatchesSharedWorkspaceSplitterScope(domainUser, motherPid)", "WriteSplitterSettingOrThrow");
+            Before(persist, "WriteSplitterSettingOrThrow", "_sharedWorkspacePreferredDistance = currentDistance;");
 
-            Assert.IsTrue(Regex.IsMatch(moved, @"try\s*\{[^{}]*WriteSplitterSettingOrThrow[^{}]*_sharedWorkspacePreferredDistance\s*=\s*currentDistance\s*;[^{}]*\}\s*catch\s*\(Exception\s+\w+\)", RegexOptions.Singleline), "A failed save must not publish the preferred distance.");
-            Assert.IsTrue(moved.Contains("ExceptionDialogService."));
-            Assert.IsFalse(Regex.IsMatch(moved, @"JasonQueryRepository\.UpdateSetting\s*\("));
+            Assert.AreEqual(1, Regex.Matches(persist, @"_sharedWorkspacePreferredDistance\s*=\s*currentDistance\s*;").Count);
+            Assert.IsTrue(Regex.IsMatch(persist, @"try\s*\{[^{}]*WriteSplitterSettingOrThrow[^{}]*_sharedWorkspacePreferredDistance\s*=\s*currentDistance\s*;[^{}]*\}\s*finally", RegexOptions.Singleline), "A failed save must not publish the preferred distance.");
+
+            Before(persist, "finally", "catch (Exception");
+
+            Assert.IsTrue(persist.Contains("ExceptionDialogService."));
+            Assert.IsFalse(Regex.IsMatch(persist, @"JasonQueryRepository\.UpdateSetting\s*\("));
         }
 
         [TestMethod]
@@ -254,8 +263,10 @@ namespace JasonQuery.Tests.UI.QueryEditor
 
             Before(moved, "var userDragging = _sharedWorkspaceSplitterUserDragging;", "_sharedWorkspaceSplitterUserDragging = false;");
 
-            Assert.IsTrue(moved.Contains("allowedDistance != currentDistance"));
-            Assert.IsTrue(moved.Contains("MainFormSplitterDistancePolicy.ShouldPersist(userDragging, _sharedWorkspaceSplitterRestoring, workspace.Visible, workspace.Panel1Collapsed"));
+            var capture = Body(main, "private void CaptureSharedWorkspaceSplitterDistance(");
+
+            Assert.IsTrue(capture.Contains("allowedDistance != currentDistance"));
+            Assert.IsTrue(capture.Contains("MainFormSplitterDistancePolicy.ShouldPersist(true, _sharedWorkspaceSplitterRestoring, workspace.Visible, !_sharedWorkspaceLeftPanelVisible"));
             Assert.IsTrue(apply.Contains("_sharedWorkspaceSplitterRestoring = true;"));
             Assert.IsTrue(apply.Contains("_sharedWorkspaceSplitterRestoring = false;"));
             Assert.IsFalse(apply.Contains("JasonQueryRepository."));
@@ -268,11 +279,22 @@ namespace JasonQuery.Tests.UI.QueryEditor
         }
 
         [TestMethod]
-        public void UIPERFED2F508_ExistingLayoutFocusAndTraceRemainWithoutDeferredPersistence()
+        public void UIPERFED2F508_ExistingLayoutFocusAndTraceRemainWithOnlyMainWorkspaceDeferredPersistence()
         {
             var query = FormSource("QueryForm.cs");
             var column = FormSource("QueryForm.ColumnNavigator.cs");
-            var main = Body(FormSource("MainForm.SharedLeftPanelHost.cs"), "private void SharedWorkspaceSplitterMoved(");
+            var mainSource = FormSource("MainForm.SharedLeftPanelHost.cs");
+            var mainMoved = Body(mainSource, "private void SharedWorkspaceSplitterMoved(");
+            var main = Body(mainSource, "private void PersistSharedWorkspaceSplitterDistance(");
+            var queue = Body(mainSource, "private void QueueSharedWorkspaceSplitterPersistence(");
+
+            Assert.AreEqual(1, Regex.Matches(mainMoved, @"\bBeginInvoke\s*\(").Count);
+
+            Before(mainMoved, "BeginInvoke(", "CaptureSharedWorkspaceSplitterDistance(");
+
+            Assert.IsFalse(mainMoved.Contains("WriteSplitterSettingOrThrow("));
+            Assert.IsFalse(Regex.IsMatch(mainMoved, @"\b(?:DoEvents|Task\.Run|Application\.Idle|Thread\.Sleep)\b"));
+
             var ud = Body(query, "private void splitContainer3_SplitterMoved(");
             var llrr = Body(column, "private void splitContainer4_SplitterMoved(");
             var save = Body(query, "private void SaveSplitterData(");
@@ -288,6 +310,8 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(ud.Contains("_isSplitterSaveRequired = false;"));
             Assert.IsTrue(llrr.Contains("_isSplitterSaveRequired = false;"));
             Assert.IsTrue(main.Contains("MainForm.Splitter.LR.Persistence"));
+            Assert.IsTrue(queue.Contains("MainForm.Splitter.LR.Persistence.DeferredUntilIdle"));
+            Assert.IsTrue(queue.Contains("Application.Idle += SharedWorkspaceSplitterPersistenceOnIdle;"));
             Assert.IsTrue(save.Contains("QueryForm.Splitter.Persistence"));
 
             foreach (var body in new[] { main, ud, llrr, save })
@@ -309,6 +333,30 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(read.Contains("GetRuntime().ExecuteQuery"));
             Assert.IsFalse(read.Contains("catch"));
             Assert.IsFalse(read.Contains("ExecuteBatchNonQuery"));
+        }
+
+        [TestMethod]
+        public void UIPERFED2F510_ColumnFilterFitsActualPanelAndReusesLayoutAfterLocalization()
+        {
+            var column = FormSource("QueryForm.ColumnNavigator.cs");
+            var resize = Body(column, "private void ResizeColumnFilterTextBox()");
+            var navigator = Body(column, "private void ResizeColumnNavigator()");
+            var localization = Body(FormSource("QueryForm.Localization.cs"), "private void ApplyLocalizationBaseTexts(");
+
+            Assert.IsTrue(Regex.IsMatch(column, @"ColumnNavigatorFilterPadding\s*=\s*1\s*;"));
+            Assert.IsTrue(Normalize(resize).Contains("Math.Max(0, splitContainer4.Panel1.ClientSize.Width - txtColumnFilter.Left - ColumnNavigatorFilterPadding)"));
+            Assert.IsTrue(Normalize(resize).Contains("txtColumnFilter.Size = new Size(width, ColumnNavigatorFilterHeight);"));
+            Assert.IsFalse(resize.Contains("ColumnNavigatorMinColumnWidth"));
+
+            Before(navigator, "ResizeColumnFilterTextBox();", "IsDataTableSourceNullOrEmpty()");
+            Before(localization, "txtColumnFilter.Location =", "ResizeColumnFilterTextBox();");
+
+            Assert.IsFalse(localization.Contains("txtColumnFilter.Size ="));
+
+            //The Grid column's own minimum and right-side allowance are independent of the filter textbox.
+            Assert.IsTrue(Regex.IsMatch(column, @"ColumnNavigatorGridPadding\s*=\s*21\s*;"));
+            Assert.IsTrue(Normalize(navigator).Contains("var columnWidth = c1GridColumns.Width - ColumnNavigatorGridPadding;"));
+            Assert.IsTrue(navigator.Contains("ColumnNavigatorMinColumnWidth"));
         }
     }
 }

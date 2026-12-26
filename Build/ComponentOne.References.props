@@ -83,5 +83,10 @@
       <HintPath>$(ComponentOneAssembliesPath)\C1.Win.Ribbon.4.5.2.dll</HintPath>
       <Private>true</Private>
     </Reference>
+
+    <Reference Include="C1.Win.C1SplitContainer.4.5.2">
+      <HintPath>$(ComponentOneAssembliesPath)\C1.Win.C1SplitContainer.4.5.2.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 </Project>

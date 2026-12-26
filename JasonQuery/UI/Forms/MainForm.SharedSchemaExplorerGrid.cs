@@ -368,7 +368,7 @@ namespace JasonQuery.UI.Forms
             {
                 HostState = state,
                 SourceType = _currentSourceType,
-                WorkspaceVisible = splitContainerMainWorkspace.Visible && !splitContainerMainWorkspace.Panel1Collapsed,
+                WorkspaceVisible = c1SplitContainerMainWorkspace.Visible && _sharedWorkspaceLeftPanelVisible,
                 WorkspaceWidth = GetSharedSchemaPreviewAvailableWidth(),
                 CurrentDatabaseScope = scope,
                 PublishedDatabaseScope = _sharedSchemaMetadataSnapshot?.DatabaseScope,
