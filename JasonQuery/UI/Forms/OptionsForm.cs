@@ -128,6 +128,7 @@ namespace JasonQuery.UI.Forms
             HideMainOptionTabsDuringLoading();
 
             InitializeDefaultSelectedTabs();
+            InitializeOptionScrollablePages();
 
             _currentSourceType = DatabaseSqlExecutor.CurrentDataSource;
         }
@@ -161,6 +162,9 @@ namespace JasonQuery.UI.Forms
             c1DockingTab4.Update();
 
             c1DockingTab.Visible = true;
+
+            ApplyOptionsPageBackgrounds();
+
             c1DockingTab.Invalidate(true);
             c1DockingTab.Update();
         }
@@ -197,7 +201,6 @@ namespace JasonQuery.UI.Forms
                 btnBrowseBackupPath.Enabled = false;
                 btnClear3.Enabled = false;
 
-                GridHelper.SetGridVisualStyle(c1GridAutoReplaceInfo, 10);
                 GridHelper.SetGridVisualStyle(c1GridVisualStyle, 10);
 
                 txtSpecifiedSQLFile1.Text = MyGlobal.SpecifiedSqlFile1;
@@ -271,8 +274,6 @@ namespace JasonQuery.UI.Forms
                 {
                     C1.Win.C1Themes.C1ThemeController.ApplicationTheme = "VS2013Dark";
                     c1ThemeController1.SetTheme(c1GridAutoReplaceInfo, "VS2013Dark");
-                    GridHelper.SetGridVisualStyle(c1GridAutoReplaceInfo, 10);
-                    c1GridAutoReplaceInfo.BackColor = ColorTranslator.FromHtml("#2D2D30");
                     c1ThemeController1.SetTheme(c1GridVisualStyle, "VS2013Dark");
                     GridHelper.SetGridVisualStyle(c1GridVisualStyle, 10);
                     c1GridVisualStyle.BackColor = ColorTranslator.FromHtml("#2D2D30");
@@ -939,6 +940,9 @@ namespace JasonQuery.UI.Forms
                     ChangeVisualStyle(false); //bPreview=true, 表示只要針對「c1GridVisualStyle」作用即可
                 }
 
+                ApplyOptionsPageBackgrounds();
+                ConfigureAutoReplaceGrid();
+
                 _rowHeight = c1GridVisualStyle.RowHeight;
                 lstLanguage.SelectedIndex = 0;
 
@@ -1166,6 +1170,12 @@ namespace JasonQuery.UI.Forms
             };
 
             CreateAndGetAutoReplaceInfoTable();
+
+            if (_isFormLoadFinished)
+            {
+                ApplyOptionsPageBackgrounds();
+                ConfigureAutoReplaceGrid();
+            }
         }
 
         private void LoadLargeTextPreviewLengthSettings()
@@ -1389,6 +1399,141 @@ namespace JasonQuery.UI.Forms
                         break;
                     }
             }
+        }
+
+        private void InitializeOptionScrollablePages()
+        {
+            BindOptionScrollCanvas(pnlGlobalSettingsScroll, pnlGlobalSettingsContent);
+            BindOptionScrollCanvas(pnlSafetySettingsScroll, pnlSafetySettingsContent);
+            BindOptionScrollCanvas(pnlQueryEditorScroll, pnlQueryEditorContent);
+
+            //初次顯示或切換頁籤時重套內容背景；不變更實際 C1 控件的主題。
+            foreach (var viewport in new[]
+            {
+                pnlGlobalSettingsScroll,
+                pnlSafetySettingsScroll,
+                pnlUpdateSettingsScroll,
+                pnlAutoReplaceScroll,
+                pnlQueryEditorScroll
+            })
+            {
+                viewport.VisibleChanged += OptionScrollPage_VisibleChanged;
+            }
+
+            c1DockingTab4.SelectedTabChanged += OptionScrollTabs_SelectedTabChanged;
+            c1DockingTab.SelectedTabChanged += OptionScrollTabs_SelectedTabChanged;
+        }
+
+        private static void BindOptionScrollCanvas(Panel viewport, Panel canvas)
+        {
+            EventHandler resize = (sender, e) =>
+            {
+                if (viewport.Visible)
+                {
+                    ResizeOptionScrollCanvas(viewport, canvas);
+                }
+            };
+
+            viewport.SizeChanged += resize;
+            viewport.VisibleChanged += resize;
+
+            ResizeOptionScrollCanvas(viewport, canvas);
+        }
+
+        private void OptionScrollPage_VisibleChanged(object sender, EventArgs e)
+        {
+            if (sender is Panel viewport && viewport.Visible)
+            {
+                ApplyOptionsPageBackgrounds();
+            }
+        }
+
+        private void OptionScrollTabs_SelectedTabChanged(object sender, EventArgs e)
+        {
+            //C1DockingTab 子頁籤選取後也重新確認尺寸；不依賴 Dock.Fill 產生虛擬畫布。
+            if (pnlGlobalSettingsScroll.Visible)
+            {
+                ResizeOptionScrollCanvas(pnlGlobalSettingsScroll, pnlGlobalSettingsContent);
+            }
+
+            if (pnlSafetySettingsScroll.Visible)
+            {
+                ResizeOptionScrollCanvas(pnlSafetySettingsScroll, pnlSafetySettingsContent);
+            }
+
+            if (pnlQueryEditorScroll.Visible)
+            {
+                ResizeOptionScrollCanvas(pnlQueryEditorScroll, pnlQueryEditorContent);
+            }
+
+            ApplyOptionsPageBackgrounds();
+        }
+
+        private static void ResizeOptionScrollCanvas(Panel viewport, Panel canvas)
+        {
+            var minimum = canvas.MinimumSize;
+
+            if (viewport.Width <= 0 || viewport.Height <= 0)
+            {
+                return;
+            }
+
+            //原生 Panel 無邊框、無 Padding；Width/Height 包含捲動軸所佔用的區域。
+            var width = viewport.Width;
+            var height = viewport.Height;
+            var verticalBarWidth = SystemInformation.VerticalScrollBarWidth;
+            var horizontalBarHeight = SystemInformation.HorizontalScrollBarHeight;
+            var needsHorizontal = width < minimum.Width;
+            var needsVertical = height < minimum.Height;
+
+            //一個方向的捲動軸可能使另一方向的可用尺寸不足。
+            needsHorizontal |= needsVertical && width - verticalBarWidth < minimum.Width;
+            needsVertical |= needsHorizontal && height - horizontalBarHeight < minimum.Height;
+
+            var target = new Size
+            (
+                Math.Max(minimum.Width, width - (needsVertical ? verticalBarWidth : 0)),
+                Math.Max(minimum.Height, height - (needsHorizontal ? horizontalBarHeight : 0))
+            );
+
+            if (viewport.AutoScrollMinSize != minimum)
+            {
+                viewport.AutoScrollMinSize = minimum;
+            }
+
+            if (!viewport.AutoScroll)
+            {
+                viewport.AutoScroll = true;
+            }
+
+            if (canvas.Size != target)
+            {
+                canvas.Size = target;
+            }
+        }
+
+        private void ApplyOptionsPageBackgrounds()
+        {
+            //C1 主題可能覆蓋 Designer 設定，兩種模式均於主題套用後指定內容區背景。
+            var pageBackColor = ColorTranslator.FromHtml(MyLibrary.IsDarkMode ? "#2D2D30" : "#EFF6FD");
+
+            pnlGlobalSettingsScroll.BackColor = pageBackColor;
+            pnlGlobalSettingsContent.BackColor = pageBackColor;
+            pnlSafetySettingsScroll.BackColor = pageBackColor;
+            pnlSafetySettingsContent.BackColor = pageBackColor;
+            pnlUpdateSettingsScroll.BackColor = pageBackColor;
+            pnlUpdateSettingsContent.BackColor = pageBackColor;
+            pnlAutoReplaceScroll.BackColor = pageBackColor;
+            pnlAutoReplaceContent.BackColor = pageBackColor;
+            pnlQueryEditorScroll.BackColor = pageBackColor;
+            pnlQueryEditorContent.BackColor = pageBackColor;
+            splitContainerAutoReplace.Panel1.BackColor = pageBackColor;
+            splitContainerAutoReplace.Panel2.BackColor = pageBackColor;
+            splitContainer5.BackColor = pageBackColor;
+            splitContainer5.Panel1.BackColor = pageBackColor;
+            splitContainer5.Panel2.BackColor = pageBackColor;
+            splitContainer6.Panel1.BackColor = pageBackColor;
+            splitContainer6.Panel2.BackColor = pageBackColor;
         }
 
         private void ApplyLocalizedControlColor()
@@ -3328,6 +3473,22 @@ namespace JasonQuery.UI.Forms
             btnDeleteAutoReplace.Enabled = _dtAutoReplaceInfo.Rows.Count > 0;
 
             c1GridAutoReplaceInfo.DataSource = _dtAutoReplaceInfo;
+        }
+
+        private void ConfigureAutoReplaceGrid()
+        {
+            //待主題與 VisualStyle 套用完成後，再固定字體並計算欄寬及列高。
+            GridHelper.SetGridVisualStyle(c1GridAutoReplaceInfo, 10);
+
+            c1GridAutoReplaceInfo.Styles["Normal"].Font = c1GridAutoReplaceInfo.Font;
+            c1GridAutoReplaceInfo.OddRowStyle.Font = c1GridAutoReplaceInfo.Font;
+            c1GridAutoReplaceInfo.EvenRowStyle.Font = c1GridAutoReplaceInfo.Font;
+            c1GridAutoReplaceInfo.SelectedStyle.Font = c1GridAutoReplaceInfo.Font;
+
+            if (MyLibrary.IsDarkMode)
+            {
+                c1GridAutoReplaceInfo.BackColor = ColorTranslator.FromHtml("#2D2D30");
+            }
 
             foreach (C1DisplayColumn col in c1GridAutoReplaceInfo.Splits[0].DisplayColumns)
             {
