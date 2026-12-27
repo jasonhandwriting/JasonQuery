@@ -193,9 +193,12 @@ namespace JasonQuery.UI.Forms
             this.lblStarAutoComplete = new System.Windows.Forms.Label();
             this.chkEnableAutoComplete = new C1.Win.C1Input.C1CheckBox();
             this.grpAutoReplace = new System.Windows.Forms.GroupBox();
-            this.lblAutoReplaceInfo2 = new System.Windows.Forms.Label();
-            this.chkShowFilterRowAutoReplace = new C1.Win.C1Input.C1CheckBox();
-            this.lblAutoReplaceInfo1 = new System.Windows.Forms.Label();
+            this.splitContainerAutoReplace = new System.Windows.Forms.SplitContainer();
+            this.grpDefinitionAutoReplace = new System.Windows.Forms.GroupBox();
+            this.btnDeleteAutoReplace = new C1.Win.C1Input.C1Button();
+            this.btnEditAutoReplace = new C1.Win.C1Input.C1Button();
+            this.btnAddAutoReplace = new C1.Win.C1Input.C1Button();
+            this.c1GridAutoReplaceInfo = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
             this.grpModifyDefinitionAutoReplace = new System.Windows.Forms.GroupBox();
             this.btnHelp_Symbol = new C1.Win.C1Input.C1Button();
             this.editorAutoReplace = new JasonLibrary.UI.Controls.ScintillaEditor();
@@ -206,11 +209,9 @@ namespace JasonQuery.UI.Forms
             this.btnSaveAutoReplace = new C1.Win.C1Input.C1Button();
             this.lblReplacement = new System.Windows.Forms.Label();
             this.lblKeyword = new System.Windows.Forms.Label();
-            this.grpDefinitionAutoReplace = new System.Windows.Forms.GroupBox();
-            this.btnDeleteAutoReplace = new C1.Win.C1Input.C1Button();
-            this.btnEditAutoReplace = new C1.Win.C1Input.C1Button();
-            this.btnAddAutoReplace = new C1.Win.C1Input.C1Button();
-            this.c1GridAutoReplaceInfo = new C1.Win.C1TrueDBGrid.C1TrueDBGrid();
+            this.lblAutoReplaceInfo2 = new System.Windows.Forms.Label();
+            this.chkShowFilterRowAutoReplace = new C1.Win.C1Input.C1CheckBox();
+            this.lblAutoReplaceInfo1 = new System.Windows.Forms.Label();
             this.btnHelp_EnableAutoReplace = new C1.Win.C1Input.C1Button();
             this.lblStarAutoReplace = new System.Windows.Forms.Label();
             this.chkEnableAutoReplace = new C1.Win.C1Input.C1CheckBox();
@@ -474,7 +475,11 @@ namespace JasonQuery.UI.Forms
             this.tabGlobal = new C1.Win.C1Command.C1DockingTabPage();
             this.c1DockingTab4 = new C1.Win.C1Command.C1DockingTab();
             this.tabGlobalSettings = new C1.Win.C1Command.C1DockingTabPage();
+            this.pnlGlobalSettingsScroll = new System.Windows.Forms.Panel();
+            this.pnlGlobalSettingsContent = new System.Windows.Forms.Panel();
             this.tabSafetySettings = new C1.Win.C1Command.C1DockingTabPage();
+            this.pnlSafetySettingsScroll = new System.Windows.Forms.Panel();
+            this.pnlSafetySettingsContent = new System.Windows.Forms.Panel();
             this.grpLargeBinaryDisplayStrategy = new System.Windows.Forms.GroupBox();
             this.lblLargeBinary = new System.Windows.Forms.Label();
             this.grpLargeTextDisplayStrategy = new System.Windows.Forms.GroupBox();
@@ -491,6 +496,8 @@ namespace JasonQuery.UI.Forms
             this.chkPendingWarning = new C1.Win.C1Input.C1CheckBox();
             this.chkDisconnectAfterSelect = new C1.Win.C1Input.C1CheckBox();
             this.tabUpdateSettings = new C1.Win.C1Command.C1DockingTabPage();
+            this.pnlUpdateSettingsScroll = new System.Windows.Forms.Panel();
+            this.pnlUpdateSettingsContent = new System.Windows.Forms.Panel();
             this.grpUpdateInformationSource = new System.Windows.Forms.GroupBox();
             this.btnHelp_LocalUpdateFolder = new C1.Win.C1Input.C1Button();
             this.lblGitHubUpdateUrl = new System.Windows.Forms.Label();
@@ -521,6 +528,8 @@ namespace JasonQuery.UI.Forms
             this.txtSpecifiedSQLFile1 = new C1.Win.C1Input.C1TextBox();
             this.lblFile1 = new System.Windows.Forms.Label();
             this.tabQueryEditor = new C1.Win.C1Command.C1DockingTabPage();
+            this.pnlQueryEditorScroll = new System.Windows.Forms.Panel();
+            this.pnlQueryEditorContent = new System.Windows.Forms.Panel();
             this.grpStatementCompletion = new System.Windows.Forms.GroupBox();
             this.btnHelp_AutoListMembers = new C1.Win.C1Input.C1Button();
             this.btnHelp_SavePoint = new C1.Win.C1Input.C1Button();
@@ -528,6 +537,8 @@ namespace JasonQuery.UI.Forms
             this.chkAutoListMembers = new System.Windows.Forms.CheckBox();
             this.tabAutoComplete = new C1.Win.C1Command.C1DockingTabPage();
             this.tabAutoReplace = new C1.Win.C1Command.C1DockingTabPage();
+            this.pnlAutoReplaceScroll = new System.Windows.Forms.Panel();
+            this.pnlAutoReplaceContent = new System.Windows.Forms.Panel();
             this.tabDataGrid = new C1.Win.C1Command.C1DockingTabPage();
             this.c1DockingTab2 = new C1.Win.C1Command.C1DockingTab();
             this.tabDataGridQueryResultBehavior = new C1.Win.C1Command.C1DockingTabPage();
@@ -630,18 +641,22 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_EnableAutoComplete)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.chkEnableAutoComplete)).BeginInit();
             this.grpAutoReplace.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.chkShowFilterRowAutoReplace)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.splitContainerAutoReplace)).BeginInit();
+            this.splitContainerAutoReplace.Panel1.SuspendLayout();
+            this.splitContainerAutoReplace.Panel2.SuspendLayout();
+            this.splitContainerAutoReplace.SuspendLayout();
+            this.grpDefinitionAutoReplace.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.btnDeleteAutoReplace)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnEditAutoReplace)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnAddAutoReplace)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoReplaceInfo)).BeginInit();
             this.grpModifyDefinitionAutoReplace.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_Symbol)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.txtKeyword)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnClearAutoReplace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnCancelAutoReplace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnSaveAutoReplace)).BeginInit();
-            this.grpDefinitionAutoReplace.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.btnDeleteAutoReplace)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnEditAutoReplace)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnAddAutoReplace)).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoReplaceInfo)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.chkShowFilterRowAutoReplace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_EnableAutoReplace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.chkEnableAutoReplace)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_ColumnComment)).BeginInit();
@@ -753,7 +768,11 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab4)).BeginInit();
             this.c1DockingTab4.SuspendLayout();
             this.tabGlobalSettings.SuspendLayout();
+            this.pnlGlobalSettingsScroll.SuspendLayout();
+            this.pnlGlobalSettingsContent.SuspendLayout();
             this.tabSafetySettings.SuspendLayout();
+            this.pnlSafetySettingsScroll.SuspendLayout();
+            this.pnlSafetySettingsContent.SuspendLayout();
             this.grpLargeBinaryDisplayStrategy.SuspendLayout();
             this.grpLargeTextDisplayStrategy.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.cboLargeTextPreviewLength)).BeginInit();
@@ -763,6 +782,8 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.chkPendingWarning)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.chkDisconnectAfterSelect)).BeginInit();
             this.tabUpdateSettings.SuspendLayout();
+            this.pnlUpdateSettingsScroll.SuspendLayout();
+            this.pnlUpdateSettingsContent.SuspendLayout();
             this.grpUpdateInformationSource.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_LocalUpdateFolder)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnLocalFolderOpenFolder)).BeginInit();
@@ -782,11 +803,15 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.btnSpecifiedSqlFile1)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.txtSpecifiedSQLFile1)).BeginInit();
             this.tabQueryEditor.SuspendLayout();
+            this.pnlQueryEditorScroll.SuspendLayout();
+            this.pnlQueryEditorContent.SuspendLayout();
             this.grpStatementCompletion.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_AutoListMembers)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_SavePoint)).BeginInit();
             this.tabAutoComplete.SuspendLayout();
             this.tabAutoReplace.SuspendLayout();
+            this.pnlAutoReplaceScroll.SuspendLayout();
+            this.pnlAutoReplaceContent.SuspendLayout();
             this.tabDataGrid.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab2)).BeginInit();
             this.c1DockingTab2.SuspendLayout();
@@ -2978,11 +3003,10 @@ namespace JasonQuery.UI.Forms
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.grpAutoReplace.BackColor = System.Drawing.Color.Transparent;
+            this.grpAutoReplace.Controls.Add(this.splitContainerAutoReplace);
             this.grpAutoReplace.Controls.Add(this.lblAutoReplaceInfo2);
             this.grpAutoReplace.Controls.Add(this.chkShowFilterRowAutoReplace);
             this.grpAutoReplace.Controls.Add(this.lblAutoReplaceInfo1);
-            this.grpAutoReplace.Controls.Add(this.grpModifyDefinitionAutoReplace);
-            this.grpAutoReplace.Controls.Add(this.grpDefinitionAutoReplace);
             this.grpAutoReplace.Location = new System.Drawing.Point(12, 9);
             this.grpAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.grpAutoReplace.Name = "grpAutoReplace";
@@ -2992,216 +3016,54 @@ namespace JasonQuery.UI.Forms
             this.grpAutoReplace.TabStop = false;
             this.grpAutoReplace.Text = "                             ";
             // 
-            // lblAutoReplaceInfo2
+            // splitContainerAutoReplace
             // 
-            this.lblAutoReplaceInfo2.AutoSize = true;
-            this.lblAutoReplaceInfo2.Location = new System.Drawing.Point(20, 51);
-            this.lblAutoReplaceInfo2.Name = "lblAutoReplaceInfo2";
-            this.lblAutoReplaceInfo2.Size = new System.Drawing.Size(404, 16);
-            this.lblAutoReplaceInfo2.TabIndex = 403;
-            this.lblAutoReplaceInfo2.Text = "Press Ctrl+Z to undo the replacement and restore the original keyword.";
-            this.c1ThemeController1.SetTheme(this.lblAutoReplaceInfo2, "(default)");
-            // 
-            // chkShowFilterRowAutoReplace
-            // 
-            this.chkShowFilterRowAutoReplace.AutoSize = true;
-            this.chkShowFilterRowAutoReplace.BackColor = System.Drawing.Color.Transparent;
-            this.chkShowFilterRowAutoReplace.BorderColor = System.Drawing.Color.Transparent;
-            this.chkShowFilterRowAutoReplace.BorderStyle = System.Windows.Forms.BorderStyle.None;
-            this.chkShowFilterRowAutoReplace.ForeColor = System.Drawing.Color.Black;
-            this.chkShowFilterRowAutoReplace.Location = new System.Drawing.Point(555, 60);
-            this.chkShowFilterRowAutoReplace.Name = "chkShowFilterRowAutoReplace";
-            this.chkShowFilterRowAutoReplace.Padding = new System.Windows.Forms.Padding(1);
-            this.chkShowFilterRowAutoReplace.Size = new System.Drawing.Size(117, 22);
-            this.chkShowFilterRowAutoReplace.TabIndex = 402;
-            this.chkShowFilterRowAutoReplace.Text = "Show Filter Row";
-            this.c1ThemeController1.SetTheme(this.chkShowFilterRowAutoReplace, "(default)");
-            this.chkShowFilterRowAutoReplace.UseVisualStyleBackColor = true;
-            this.chkShowFilterRowAutoReplace.Value = null;
-            this.chkShowFilterRowAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.chkShowFilterRowAutoReplace.CheckedChanged += new System.EventHandler(this.chkShowFilterRow_CheckedChanged);
-            // 
-            // lblAutoReplaceInfo1
-            // 
-            this.lblAutoReplaceInfo1.AutoSize = true;
-            this.lblAutoReplaceInfo1.Location = new System.Drawing.Point(20, 26);
-            this.lblAutoReplaceInfo1.Name = "lblAutoReplaceInfo1";
-            this.lblAutoReplaceInfo1.Size = new System.Drawing.Size(670, 16);
-            this.lblAutoReplaceInfo1.TabIndex = 62;
-            this.lblAutoReplaceInfo1.Text = "After typing a keyword and pressing the space key, JasonQuery automatically repla" +
-    "ces it with the defined replacement.";
-            // 
-            // grpModifyDefinitionAutoReplace
-            // 
-            this.grpModifyDefinitionAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
+            this.splitContainerAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            | System.Windows.Forms.AnchorStyles.Left)
             | System.Windows.Forms.AnchorStyles.Right)));
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnHelp_Symbol);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.editorAutoReplace);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblSymbolTips);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.txtKeyword);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnClearAutoReplace);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnCancelAutoReplace);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnSaveAutoReplace);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblReplacement);
-            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblKeyword);
-            this.grpModifyDefinitionAutoReplace.Location = new System.Drawing.Point(726, 77);
-            this.grpModifyDefinitionAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.grpModifyDefinitionAutoReplace.Name = "grpModifyDefinitionAutoReplace";
-            this.grpModifyDefinitionAutoReplace.Padding = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.grpModifyDefinitionAutoReplace.Size = new System.Drawing.Size(447, 572);
-            this.grpModifyDefinitionAutoReplace.TabIndex = 2;
-            this.grpModifyDefinitionAutoReplace.TabStop = false;
-            this.grpModifyDefinitionAutoReplace.Tag = "0";
-            this.grpModifyDefinitionAutoReplace.Text = "Modify definition";
+            this.splitContainerAutoReplace.Location = new System.Drawing.Point(13, 96);
+            this.splitContainerAutoReplace.Name = "splitContainerAutoReplace";
             // 
-            // btnHelp_Symbol
+            // splitContainerAutoReplace.Panel1
             // 
-            this.btnHelp_Symbol.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnHelp_Symbol.Image = ((System.Drawing.Image)(resources.GetObject("btnHelp_Symbol.Image")));
-            this.btnHelp_Symbol.Location = new System.Drawing.Point(267, 450);
-            this.btnHelp_Symbol.Name = "btnHelp_Symbol";
-            this.btnHelp_Symbol.Size = new System.Drawing.Size(21, 21);
-            this.btnHelp_Symbol.TabIndex = 413;
-            this.c1ThemeController1.SetTheme(this.btnHelp_Symbol, "(default)");
-            this.btnHelp_Symbol.UseVisualStyleBackColor = true;
-            this.btnHelp_Symbol.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.btnHelp_Symbol.Click += new System.EventHandler(this.btnHelp_Symbol_Click);
+            this.splitContainerAutoReplace.Panel1.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.splitContainerAutoReplace.Panel1.Controls.Add(this.grpDefinitionAutoReplace);
+            this.c1ThemeController1.SetTheme(this.splitContainerAutoReplace.Panel1, "(none)");
+            this.splitContainerAutoReplace.Panel1MinSize = 260;
             // 
-            // editorAutoReplace
+            // splitContainerAutoReplace.Panel2
             // 
-            this.editorAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.editorAutoReplace.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.editorAutoReplace.CaretLineVisible = true;
-            this.editorAutoReplace.IndentationGuides = ScintillaNET.IndentView.LookBoth;
-            this.editorAutoReplace.Location = new System.Drawing.Point(16, 107);
-            this.editorAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.editorAutoReplace.Name = "editorAutoReplace";
-            this.editorAutoReplace.ReadOnly = true;
-            this.editorAutoReplace.ScrollWidth = 3618;
-            this.editorAutoReplace.Size = new System.Drawing.Size(332, 339);
-            this.editorAutoReplace.Styler = null;
-            this.editorAutoReplace.TabIndex = 412;
-            this.editorAutoReplace.WhitespaceSize = 3;
-            this.editorAutoReplace.WrapIndentMode = ScintillaNET.WrapIndentMode.Same;
-            this.editorAutoReplace.WrapMode = ScintillaNET.WrapMode.Word;
-            // 
-            // lblSymbolTips
-            // 
-            this.lblSymbolTips.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.lblSymbolTips.AutoSize = true;
-            this.lblSymbolTips.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblSymbolTips.Location = new System.Drawing.Point(13, 452);
-            this.lblSymbolTips.Name = "lblSymbolTips";
-            this.lblSymbolTips.Size = new System.Drawing.Size(248, 16);
-            this.lblSymbolTips.TabIndex = 79;
-            this.lblSymbolTips.Text = "Using the symbol ^ to position your cursor.";
-            this.c1ThemeController1.SetTheme(this.lblSymbolTips, "(default)");
-            // 
-            // txtKeyword
-            // 
-            this.txtKeyword.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.txtKeyword.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(237)))), ((int)(((byte)(237)))), ((int)(((byte)(239)))));
-            this.txtKeyword.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.txtKeyword.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.txtKeyword.Location = new System.Drawing.Point(16, 44);
-            this.txtKeyword.Name = "txtKeyword";
-            this.txtKeyword.ReadOnly = true;
-            this.txtKeyword.Size = new System.Drawing.Size(332, 23);
-            this.txtKeyword.TabIndex = 407;
-            this.txtKeyword.Tag = null;
-            this.txtKeyword.TextDetached = true;
-            this.c1ThemeController1.SetTheme(this.txtKeyword, "(default)");
-            this.txtKeyword.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.txtKeyword.KeyDown += new System.Windows.Forms.KeyEventHandler(this.textBox_KeyDown);
-            // 
-            // btnClearAutoReplace
-            // 
-            this.btnClearAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnClearAutoReplace.Enabled = false;
-            this.btnClearAutoReplace.Location = new System.Drawing.Point(365, 121);
-            this.btnClearAutoReplace.Name = "btnClearAutoReplace";
-            this.btnClearAutoReplace.Size = new System.Drawing.Size(70, 31);
-            this.btnClearAutoReplace.TabIndex = 411;
-            this.btnClearAutoReplace.Text = "Clear";
-            this.c1ThemeController1.SetTheme(this.btnClearAutoReplace, "(default)");
-            this.btnClearAutoReplace.UseVisualStyleBackColor = true;
-            this.btnClearAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.btnClearAutoReplace.Click += new System.EventHandler(this.btnClear_Click);
-            // 
-            // btnCancelAutoReplace
-            // 
-            this.btnCancelAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnCancelAutoReplace.Enabled = false;
-            this.btnCancelAutoReplace.Location = new System.Drawing.Point(365, 61);
-            this.btnCancelAutoReplace.Name = "btnCancelAutoReplace";
-            this.btnCancelAutoReplace.Size = new System.Drawing.Size(70, 31);
-            this.btnCancelAutoReplace.TabIndex = 410;
-            this.btnCancelAutoReplace.Text = "Cancel";
-            this.c1ThemeController1.SetTheme(this.btnCancelAutoReplace, "(default)");
-            this.btnCancelAutoReplace.UseVisualStyleBackColor = true;
-            this.btnCancelAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.btnCancelAutoReplace.Click += new System.EventHandler(this.btnCancel_Click);
-            // 
-            // btnSaveAutoReplace
-            // 
-            this.btnSaveAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnSaveAutoReplace.Enabled = false;
-            this.btnSaveAutoReplace.Location = new System.Drawing.Point(365, 21);
-            this.btnSaveAutoReplace.Name = "btnSaveAutoReplace";
-            this.btnSaveAutoReplace.Size = new System.Drawing.Size(70, 31);
-            this.btnSaveAutoReplace.TabIndex = 409;
-            this.btnSaveAutoReplace.Text = "Save";
-            this.c1ThemeController1.SetTheme(this.btnSaveAutoReplace, "(default)");
-            this.btnSaveAutoReplace.UseVisualStyleBackColor = true;
-            this.btnSaveAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
-            this.btnSaveAutoReplace.Click += new System.EventHandler(this.btnSaveAutoReplace_Click);
-            // 
-            // lblReplacement
-            // 
-            this.lblReplacement.AutoSize = true;
-            this.lblReplacement.Location = new System.Drawing.Point(13, 88);
-            this.lblReplacement.Name = "lblReplacement";
-            this.lblReplacement.Size = new System.Drawing.Size(85, 16);
-            this.lblReplacement.TabIndex = 13;
-            this.lblReplacement.Text = "Replacement:";
-            this.lblReplacement.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            // 
-            // lblKeyword
-            // 
-            this.lblKeyword.AutoSize = true;
-            this.lblKeyword.Location = new System.Drawing.Point(13, 25);
-            this.lblKeyword.Name = "lblKeyword";
-            this.lblKeyword.Size = new System.Drawing.Size(59, 16);
-            this.lblKeyword.TabIndex = 12;
-            this.lblKeyword.Text = "Keyword:";
-            this.lblKeyword.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.splitContainerAutoReplace.Panel2.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.splitContainerAutoReplace.Panel2.Controls.Add(this.grpModifyDefinitionAutoReplace);
+            this.c1ThemeController1.SetTheme(this.splitContainerAutoReplace.Panel2, "(none)");
+            this.splitContainerAutoReplace.Panel2MinSize = 350;
+            this.splitContainerAutoReplace.Size = new System.Drawing.Size(1160, 553);
+            this.splitContainerAutoReplace.SplitterDistance = 579;
+            this.splitContainerAutoReplace.SplitterWidth = 2;
+            this.splitContainerAutoReplace.TabIndex = 1;
+            this.c1ThemeController1.SetTheme(this.splitContainerAutoReplace, "(default)");
             // 
             // grpDefinitionAutoReplace
-            // 
-            this.grpDefinitionAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left)));
+            //
             this.grpDefinitionAutoReplace.Controls.Add(this.btnDeleteAutoReplace);
             this.grpDefinitionAutoReplace.Controls.Add(this.btnEditAutoReplace);
             this.grpDefinitionAutoReplace.Controls.Add(this.btnAddAutoReplace);
             this.grpDefinitionAutoReplace.Controls.Add(this.c1GridAutoReplaceInfo);
-            this.grpDefinitionAutoReplace.Location = new System.Drawing.Point(13, 77);
+            this.grpDefinitionAutoReplace.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.grpDefinitionAutoReplace.Location = new System.Drawing.Point(0, 0);
             this.grpDefinitionAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.grpDefinitionAutoReplace.Name = "grpDefinitionAutoReplace";
             this.grpDefinitionAutoReplace.Padding = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.grpDefinitionAutoReplace.Size = new System.Drawing.Size(702, 572);
+            this.grpDefinitionAutoReplace.Size = new System.Drawing.Size(579, 553);
             this.grpDefinitionAutoReplace.TabIndex = 1;
             this.grpDefinitionAutoReplace.TabStop = false;
             this.grpDefinitionAutoReplace.Tag = "";
             this.grpDefinitionAutoReplace.Text = "Definitions";
-            // 
+            //
             // btnDeleteAutoReplace
-            // 
+            //
             this.btnDeleteAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnDeleteAutoReplace.Location = new System.Drawing.Point(620, 121);
+            this.btnDeleteAutoReplace.Location = new System.Drawing.Point(497, 121);
             this.btnDeleteAutoReplace.Name = "btnDeleteAutoReplace";
             this.btnDeleteAutoReplace.Size = new System.Drawing.Size(70, 31);
             this.btnDeleteAutoReplace.TabIndex = 406;
@@ -3210,11 +3072,11 @@ namespace JasonQuery.UI.Forms
             this.btnDeleteAutoReplace.UseVisualStyleBackColor = true;
             this.btnDeleteAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
             this.btnDeleteAutoReplace.Click += new System.EventHandler(this.btnDeleteAutoReplace_Click);
-            // 
+            //
             // btnEditAutoReplace
-            // 
+            //
             this.btnEditAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnEditAutoReplace.Location = new System.Drawing.Point(620, 61);
+            this.btnEditAutoReplace.Location = new System.Drawing.Point(497, 61);
             this.btnEditAutoReplace.Name = "btnEditAutoReplace";
             this.btnEditAutoReplace.Size = new System.Drawing.Size(70, 31);
             this.btnEditAutoReplace.TabIndex = 405;
@@ -3223,11 +3085,11 @@ namespace JasonQuery.UI.Forms
             this.btnEditAutoReplace.UseVisualStyleBackColor = true;
             this.btnEditAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
             this.btnEditAutoReplace.Click += new System.EventHandler(this.btnEdit_Click);
-            // 
+            //
             // btnAddAutoReplace
-            // 
+            //
             this.btnAddAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.btnAddAutoReplace.Location = new System.Drawing.Point(620, 21);
+            this.btnAddAutoReplace.Location = new System.Drawing.Point(497, 21);
             this.btnAddAutoReplace.Name = "btnAddAutoReplace";
             this.btnAddAutoReplace.Size = new System.Drawing.Size(70, 31);
             this.btnAddAutoReplace.TabIndex = 404;
@@ -3236,13 +3098,13 @@ namespace JasonQuery.UI.Forms
             this.btnAddAutoReplace.UseVisualStyleBackColor = true;
             this.btnAddAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
             this.btnAddAutoReplace.Click += new System.EventHandler(this.btnAdd_Click);
-            // 
+            //
             // c1GridAutoReplaceInfo
             // 
             this.c1GridAutoReplaceInfo.AllowUpdate = false;
             this.c1GridAutoReplaceInfo.AllowUpdateOnBlur = false;
             this.c1GridAutoReplaceInfo.AlternatingRows = true;
-            this.c1GridAutoReplaceInfo.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
+            this.c1GridAutoReplaceInfo.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
             | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.c1GridAutoReplaceInfo.CaptionHeight = 19;
@@ -3258,12 +3120,198 @@ namespace JasonQuery.UI.Forms
             this.c1GridAutoReplaceInfo.PrintInfo.MeasurementDevice = C1.Win.C1TrueDBGrid.PrintInfo.MeasurementDeviceEnum.Screen;
             this.c1GridAutoReplaceInfo.PrintInfo.MeasurementPrinterName = null;
             this.c1GridAutoReplaceInfo.RowHeight = 17;
-            this.c1GridAutoReplaceInfo.Size = new System.Drawing.Size(599, 540);
+            this.c1GridAutoReplaceInfo.Size = new System.Drawing.Size(476, 521);
             this.c1GridAutoReplaceInfo.TabIndex = 403;
             this.c1GridAutoReplaceInfo.UseCompatibleTextRendering = false;
             this.c1GridAutoReplaceInfo.VisualStyle = C1.Win.C1TrueDBGrid.VisualStyle.Office2010Blue;
             this.c1GridAutoReplaceInfo.RowColChange += new C1.Win.C1TrueDBGrid.RowColChangeEventHandler(this.c1GridAutoReplaceInfo_RowColChange);
             this.c1GridAutoReplaceInfo.PropBag = resources.GetString("c1GridAutoReplaceInfo.PropBag");
+            //
+            // grpModifyDefinitionAutoReplace
+            //
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnHelp_Symbol);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.editorAutoReplace);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblSymbolTips);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.txtKeyword);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnClearAutoReplace);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnCancelAutoReplace);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.btnSaveAutoReplace);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblReplacement);
+            this.grpModifyDefinitionAutoReplace.Controls.Add(this.lblKeyword);
+            this.grpModifyDefinitionAutoReplace.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.grpModifyDefinitionAutoReplace.Location = new System.Drawing.Point(0, 0);
+            this.grpModifyDefinitionAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
+            this.grpModifyDefinitionAutoReplace.Name = "grpModifyDefinitionAutoReplace";
+            this.grpModifyDefinitionAutoReplace.Padding = new System.Windows.Forms.Padding(3, 4, 3, 4);
+            this.grpModifyDefinitionAutoReplace.Size = new System.Drawing.Size(579, 553);
+            this.grpModifyDefinitionAutoReplace.TabIndex = 2;
+            this.grpModifyDefinitionAutoReplace.TabStop = false;
+            this.grpModifyDefinitionAutoReplace.Tag = "0";
+            this.grpModifyDefinitionAutoReplace.Text = "Modify definition";
+            //
+            // btnHelp_Symbol
+            //
+            this.btnHelp_Symbol.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.btnHelp_Symbol.Image = ((System.Drawing.Image)(resources.GetObject("btnHelp_Symbol.Image")));
+            this.btnHelp_Symbol.Location = new System.Drawing.Point(264, 431);
+            this.btnHelp_Symbol.Name = "btnHelp_Symbol";
+            this.btnHelp_Symbol.Size = new System.Drawing.Size(21, 21);
+            this.btnHelp_Symbol.TabIndex = 413;
+            this.c1ThemeController1.SetTheme(this.btnHelp_Symbol, "(default)");
+            this.btnHelp_Symbol.UseVisualStyleBackColor = true;
+            this.btnHelp_Symbol.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.btnHelp_Symbol.Click += new System.EventHandler(this.btnHelp_Symbol_Click);
+            //
+            // editorAutoReplace
+            //
+            this.editorAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom)
+            | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.editorAutoReplace.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.editorAutoReplace.CaretLineVisible = true;
+            this.editorAutoReplace.IndentationGuides = ScintillaNET.IndentView.LookBoth;
+            this.editorAutoReplace.Location = new System.Drawing.Point(16, 107);
+            this.editorAutoReplace.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
+            this.editorAutoReplace.Name = "editorAutoReplace";
+            this.editorAutoReplace.ReadOnly = true;
+            this.editorAutoReplace.ScrollWidth = 3618;
+            this.editorAutoReplace.Size = new System.Drawing.Size(464, 320);
+            this.editorAutoReplace.Styler = null;
+            this.editorAutoReplace.TabIndex = 412;
+            this.editorAutoReplace.WhitespaceSize = 3;
+            this.editorAutoReplace.WrapIndentMode = ScintillaNET.WrapIndentMode.Same;
+            this.editorAutoReplace.WrapMode = ScintillaNET.WrapMode.Word;
+            //
+            // lblSymbolTips
+            //
+            this.lblSymbolTips.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
+            this.lblSymbolTips.AutoSize = true;
+            this.lblSymbolTips.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.lblSymbolTips.Location = new System.Drawing.Point(13, 433);
+            this.lblSymbolTips.Name = "lblSymbolTips";
+            this.lblSymbolTips.Size = new System.Drawing.Size(248, 16);
+            this.lblSymbolTips.TabIndex = 79;
+            this.lblSymbolTips.Text = "Using the symbol ^ to position your cursor.";
+            this.c1ThemeController1.SetTheme(this.lblSymbolTips, "(default)");
+            //
+            // txtKeyword
+            //
+            this.txtKeyword.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.txtKeyword.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(237)))), ((int)(((byte)(237)))), ((int)(((byte)(239)))));
+            this.txtKeyword.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+            this.txtKeyword.Font = new System.Drawing.Font("微軟正黑體", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
+            this.txtKeyword.Location = new System.Drawing.Point(16, 44);
+            this.txtKeyword.Name = "txtKeyword";
+            this.txtKeyword.ReadOnly = true;
+            this.txtKeyword.Size = new System.Drawing.Size(464, 23);
+            this.txtKeyword.TabIndex = 407;
+            this.txtKeyword.Tag = null;
+            this.txtKeyword.TextDetached = true;
+            this.c1ThemeController1.SetTheme(this.txtKeyword, "(default)");
+            this.txtKeyword.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.txtKeyword.KeyDown += new System.Windows.Forms.KeyEventHandler(this.textBox_KeyDown);
+            //
+            // btnClearAutoReplace
+            //
+            this.btnClearAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnClearAutoReplace.Enabled = false;
+            this.btnClearAutoReplace.Location = new System.Drawing.Point(497, 121);
+            this.btnClearAutoReplace.Name = "btnClearAutoReplace";
+            this.btnClearAutoReplace.Size = new System.Drawing.Size(70, 31);
+            this.btnClearAutoReplace.TabIndex = 411;
+            this.btnClearAutoReplace.Text = "Clear";
+            this.c1ThemeController1.SetTheme(this.btnClearAutoReplace, "(default)");
+            this.btnClearAutoReplace.UseVisualStyleBackColor = true;
+            this.btnClearAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.btnClearAutoReplace.Click += new System.EventHandler(this.btnClear_Click);
+            //
+            // btnCancelAutoReplace
+            //
+            this.btnCancelAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnCancelAutoReplace.Enabled = false;
+            this.btnCancelAutoReplace.Location = new System.Drawing.Point(497, 61);
+            this.btnCancelAutoReplace.Name = "btnCancelAutoReplace";
+            this.btnCancelAutoReplace.Size = new System.Drawing.Size(70, 31);
+            this.btnCancelAutoReplace.TabIndex = 410;
+            this.btnCancelAutoReplace.Text = "Cancel";
+            this.c1ThemeController1.SetTheme(this.btnCancelAutoReplace, "(default)");
+            this.btnCancelAutoReplace.UseVisualStyleBackColor = true;
+            this.btnCancelAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.btnCancelAutoReplace.Click += new System.EventHandler(this.btnCancel_Click);
+            //
+            // btnSaveAutoReplace
+            //
+            this.btnSaveAutoReplace.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.btnSaveAutoReplace.Enabled = false;
+            this.btnSaveAutoReplace.Location = new System.Drawing.Point(497, 21);
+            this.btnSaveAutoReplace.Name = "btnSaveAutoReplace";
+            this.btnSaveAutoReplace.Size = new System.Drawing.Size(70, 31);
+            this.btnSaveAutoReplace.TabIndex = 409;
+            this.btnSaveAutoReplace.Text = "Save";
+            this.c1ThemeController1.SetTheme(this.btnSaveAutoReplace, "(default)");
+            this.btnSaveAutoReplace.UseVisualStyleBackColor = true;
+            this.btnSaveAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.btnSaveAutoReplace.Click += new System.EventHandler(this.btnSaveAutoReplace_Click);
+            //
+            // lblReplacement
+            //
+            this.lblReplacement.AutoSize = true;
+            this.lblReplacement.Location = new System.Drawing.Point(13, 88);
+            this.lblReplacement.Name = "lblReplacement";
+            this.lblReplacement.Size = new System.Drawing.Size(85, 16);
+            this.lblReplacement.TabIndex = 13;
+            this.lblReplacement.Text = "Replacement:";
+            this.lblReplacement.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            //
+            // lblKeyword
+            //
+            this.lblKeyword.AutoSize = true;
+            this.lblKeyword.Location = new System.Drawing.Point(13, 25);
+            this.lblKeyword.Name = "lblKeyword";
+            this.lblKeyword.Size = new System.Drawing.Size(59, 16);
+            this.lblKeyword.TabIndex = 12;
+            this.lblKeyword.Text = "Keyword:";
+            this.lblKeyword.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
+            //
+            // lblAutoReplaceInfo2
+            //
+            this.lblAutoReplaceInfo2.AutoSize = true;
+            this.lblAutoReplaceInfo2.Location = new System.Drawing.Point(20, 51);
+            this.lblAutoReplaceInfo2.Name = "lblAutoReplaceInfo2";
+            this.lblAutoReplaceInfo2.Size = new System.Drawing.Size(404, 16);
+            this.lblAutoReplaceInfo2.TabIndex = 403;
+            this.lblAutoReplaceInfo2.Text = "Press Ctrl+Z to undo the replacement and restore the original keyword.";
+            this.c1ThemeController1.SetTheme(this.lblAutoReplaceInfo2, "(default)");
+            //
+            // chkShowFilterRowAutoReplace
+            //
+            this.chkShowFilterRowAutoReplace.AutoSize = true;
+            this.chkShowFilterRowAutoReplace.BackColor = System.Drawing.Color.Transparent;
+            this.chkShowFilterRowAutoReplace.BorderColor = System.Drawing.Color.Transparent;
+            this.chkShowFilterRowAutoReplace.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.chkShowFilterRowAutoReplace.ForeColor = System.Drawing.Color.Black;
+            this.chkShowFilterRowAutoReplace.Location = new System.Drawing.Point(20, 70);
+            this.chkShowFilterRowAutoReplace.Name = "chkShowFilterRowAutoReplace";
+            this.chkShowFilterRowAutoReplace.Padding = new System.Windows.Forms.Padding(1);
+            this.chkShowFilterRowAutoReplace.Size = new System.Drawing.Size(117, 22);
+            this.chkShowFilterRowAutoReplace.TabIndex = 402;
+            this.chkShowFilterRowAutoReplace.Text = "Show Filter Row";
+            this.c1ThemeController1.SetTheme(this.chkShowFilterRowAutoReplace, "(default)");
+            this.chkShowFilterRowAutoReplace.UseVisualStyleBackColor = true;
+            this.chkShowFilterRowAutoReplace.Value = null;
+            this.chkShowFilterRowAutoReplace.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.chkShowFilterRowAutoReplace.CheckedChanged += new System.EventHandler(this.chkShowFilterRow_CheckedChanged);
+            //
+            // lblAutoReplaceInfo1
+            //
+            this.lblAutoReplaceInfo1.AutoSize = true;
+            this.lblAutoReplaceInfo1.Location = new System.Drawing.Point(20, 26);
+            this.lblAutoReplaceInfo1.Name = "lblAutoReplaceInfo1";
+            this.lblAutoReplaceInfo1.Size = new System.Drawing.Size(670, 16);
+            this.lblAutoReplaceInfo1.TabIndex = 62;
+            this.lblAutoReplaceInfo1.Text = "After typing a keyword and pressing the space key, JasonQuery automatically repla" +
+    "ces it with the defined replacement.";
             // 
             // btnHelp_EnableAutoReplace
             // 
@@ -6593,7 +6641,7 @@ namespace JasonQuery.UI.Forms
             this.grpCheckForUpdate.Controls.Add(this.rdoDonotCheck);
             this.grpCheckForUpdate.Location = new System.Drawing.Point(13, 12);
             this.grpCheckForUpdate.Name = "grpCheckForUpdate";
-            this.grpCheckForUpdate.Size = new System.Drawing.Size(606, 123);
+            this.grpCheckForUpdate.Size = new System.Drawing.Size(1158, 123);
             this.grpCheckForUpdate.TabIndex = 17;
             this.grpCheckForUpdate.TabStop = false;
             this.grpCheckForUpdate.Text = "Check for Updates";
@@ -6620,7 +6668,7 @@ namespace JasonQuery.UI.Forms
             this.grpCheckOnly.Controls.Add(this.rdoCheckForUpdates7);
             this.grpCheckOnly.Location = new System.Drawing.Point(11, 51);
             this.grpCheckOnly.Name = "grpCheckOnly";
-            this.grpCheckOnly.Size = new System.Drawing.Size(582, 60);
+            this.grpCheckOnly.Size = new System.Drawing.Size(1134, 60);
             this.grpCheckOnly.TabIndex = 68;
             this.grpCheckOnly.TabStop = false;
             this.grpCheckOnly.Text = "  ";
@@ -6798,31 +6846,81 @@ namespace JasonQuery.UI.Forms
             // 
             // tabGlobalSettings
             // 
-            this.tabGlobalSettings.Controls.Add(this.lblStarBackup);
-            this.tabGlobalSettings.Controls.Add(this.grpGeneral);
-            this.tabGlobalSettings.Controls.Add(this.grpMainFormTabVisualStyle);
-            this.tabGlobalSettings.Controls.Add(this.chkEnableBackup);
-            this.tabGlobalSettings.Controls.Add(this.grpBackup);
-            this.tabGlobalSettings.Controls.Add(this.grpMaxEntries);
-            this.tabGlobalSettings.Controls.Add(this.grpOptionsTab);
+            this.tabGlobalSettings.Controls.Add(this.pnlGlobalSettingsScroll);
             this.tabGlobalSettings.Location = new System.Drawing.Point(1, 27);
             this.tabGlobalSettings.Name = "tabGlobalSettings";
             this.tabGlobalSettings.Size = new System.Drawing.Size(1184, 610);
             this.tabGlobalSettings.TabIndex = 9;
             this.tabGlobalSettings.Text = "Global Settings";
+            //
+            // pnlGlobalSettingsScroll
+            //
+            this.pnlGlobalSettingsScroll.AutoScroll = true;
+            this.pnlGlobalSettingsScroll.AutoScrollMinSize = new System.Drawing.Size(1184, 500);
+            this.pnlGlobalSettingsScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlGlobalSettingsScroll.Controls.Add(this.pnlGlobalSettingsContent);
+            this.pnlGlobalSettingsScroll.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlGlobalSettingsScroll.Location = new System.Drawing.Point(0, 0);
+            this.pnlGlobalSettingsScroll.Name = "pnlGlobalSettingsScroll";
+            this.pnlGlobalSettingsScroll.Size = new System.Drawing.Size(1184, 610);
+            this.pnlGlobalSettingsScroll.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlGlobalSettingsScroll, "(none)");
+            //
+            // pnlGlobalSettingsContent
+            //
+            this.pnlGlobalSettingsContent.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlGlobalSettingsContent.Controls.Add(this.lblStarBackup);
+            this.pnlGlobalSettingsContent.Controls.Add(this.grpGeneral);
+            this.pnlGlobalSettingsContent.Controls.Add(this.grpMainFormTabVisualStyle);
+            this.pnlGlobalSettingsContent.Controls.Add(this.chkEnableBackup);
+            this.pnlGlobalSettingsContent.Controls.Add(this.grpBackup);
+            this.pnlGlobalSettingsContent.Controls.Add(this.grpMaxEntries);
+            this.pnlGlobalSettingsContent.Controls.Add(this.grpOptionsTab);
+            this.pnlGlobalSettingsContent.Anchor = ((System.Windows.Forms.AnchorStyles)(System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left));
+            this.pnlGlobalSettingsContent.Location = new System.Drawing.Point(0, 0);
+            this.pnlGlobalSettingsContent.MinimumSize = new System.Drawing.Size(1184, 500);
+            this.pnlGlobalSettingsContent.Name = "pnlGlobalSettingsContent";
+            this.pnlGlobalSettingsContent.Size = new System.Drawing.Size(1184, 610);
+            this.pnlGlobalSettingsContent.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlGlobalSettingsContent, "(none)");
             // 
             // tabSafetySettings
             // 
             this.tabSafetySettings.CaptionText = "Safety Settings";
-            this.tabSafetySettings.Controls.Add(this.grpLargeBinaryDisplayStrategy);
-            this.tabSafetySettings.Controls.Add(this.grpLargeTextDisplayStrategy);
-            this.tabSafetySettings.Controls.Add(this.grpConnectionSafety);
-            this.tabSafetySettings.Controls.Add(this.grpCommitRollbackIcon);
+            this.tabSafetySettings.Controls.Add(this.pnlSafetySettingsScroll);
             this.tabSafetySettings.Location = new System.Drawing.Point(1, 27);
             this.tabSafetySettings.Name = "tabSafetySettings";
             this.tabSafetySettings.Size = new System.Drawing.Size(1184, 610);
             this.tabSafetySettings.TabIndex = 1;
             this.tabSafetySettings.Text = "Safety Settings";
+            //
+            // pnlSafetySettingsScroll
+            //
+            this.pnlSafetySettingsScroll.AutoScroll = true;
+            this.pnlSafetySettingsScroll.AutoScrollMinSize = new System.Drawing.Size(1184, 340);
+            this.pnlSafetySettingsScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlSafetySettingsScroll.Controls.Add(this.pnlSafetySettingsContent);
+            this.pnlSafetySettingsScroll.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlSafetySettingsScroll.Location = new System.Drawing.Point(0, 0);
+            this.pnlSafetySettingsScroll.Name = "pnlSafetySettingsScroll";
+            this.pnlSafetySettingsScroll.Size = new System.Drawing.Size(1184, 610);
+            this.pnlSafetySettingsScroll.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlSafetySettingsScroll, "(none)");
+            //
+            // pnlSafetySettingsContent
+            //
+            this.pnlSafetySettingsContent.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlSafetySettingsContent.Controls.Add(this.grpLargeBinaryDisplayStrategy);
+            this.pnlSafetySettingsContent.Controls.Add(this.grpLargeTextDisplayStrategy);
+            this.pnlSafetySettingsContent.Controls.Add(this.grpConnectionSafety);
+            this.pnlSafetySettingsContent.Controls.Add(this.grpCommitRollbackIcon);
+            this.pnlSafetySettingsContent.Anchor = ((System.Windows.Forms.AnchorStyles)(System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left));
+            this.pnlSafetySettingsContent.Location = new System.Drawing.Point(0, 0);
+            this.pnlSafetySettingsContent.MinimumSize = new System.Drawing.Size(1184, 340);
+            this.pnlSafetySettingsContent.Name = "pnlSafetySettingsContent";
+            this.pnlSafetySettingsContent.Size = new System.Drawing.Size(1184, 610);
+            this.pnlSafetySettingsContent.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlSafetySettingsContent, "(none)");
             // 
             // grpLargeBinaryDisplayStrategy
             // 
@@ -7034,14 +7132,39 @@ namespace JasonQuery.UI.Forms
             // 
             // tabUpdateSettings
             // 
-            this.tabUpdateSettings.Controls.Add(this.grpUpdateInformationSource);
-            this.tabUpdateSettings.Controls.Add(this.grpCheckForUpdate);
+            this.tabUpdateSettings.Controls.Add(this.pnlUpdateSettingsScroll);
             this.tabUpdateSettings.Location = new System.Drawing.Point(1, 27);
             this.tabUpdateSettings.Name = "tabUpdateSettings";
             this.tabUpdateSettings.Size = new System.Drawing.Size(1184, 610);
             this.tabUpdateSettings.TabIndex = 10;
             this.tabUpdateSettings.Text = "Update Settings";
             // 
+            // pnlUpdateSettingsScroll
+            //
+            this.pnlUpdateSettingsScroll.AutoScroll = true;
+            this.pnlUpdateSettingsScroll.AutoScrollMinSize = new System.Drawing.Size(640, 330);
+            this.pnlUpdateSettingsScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlUpdateSettingsScroll.Controls.Add(this.pnlUpdateSettingsContent);
+            this.pnlUpdateSettingsScroll.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlUpdateSettingsScroll.Location = new System.Drawing.Point(0, 0);
+            this.pnlUpdateSettingsScroll.Name = "pnlUpdateSettingsScroll";
+            this.pnlUpdateSettingsScroll.Size = new System.Drawing.Size(1184, 610);
+            this.pnlUpdateSettingsScroll.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlUpdateSettingsScroll, "(none)");
+            //
+            // pnlUpdateSettingsContent
+            //
+            this.pnlUpdateSettingsContent.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlUpdateSettingsContent.Controls.Add(this.grpUpdateInformationSource);
+            this.pnlUpdateSettingsContent.Controls.Add(this.grpCheckForUpdate);
+            this.pnlUpdateSettingsContent.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlUpdateSettingsContent.Location = new System.Drawing.Point(0, 0);
+            this.pnlUpdateSettingsContent.MinimumSize = new System.Drawing.Size(640, 330);
+            this.pnlUpdateSettingsContent.Name = "pnlUpdateSettingsContent";
+            this.pnlUpdateSettingsContent.Size = new System.Drawing.Size(1184, 610);
+            this.pnlUpdateSettingsContent.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlUpdateSettingsContent, "(none)");
+            //
             // grpUpdateInformationSource
             // 
             this.grpUpdateInformationSource.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
@@ -7058,7 +7181,7 @@ namespace JasonQuery.UI.Forms
             this.grpUpdateInformationSource.Controls.Add(this.rdoUpdateSourceOfficialWebsite);
             this.grpUpdateInformationSource.Location = new System.Drawing.Point(13, 142);
             this.grpUpdateInformationSource.Name = "grpUpdateInformationSource";
-            this.grpUpdateInformationSource.Size = new System.Drawing.Size(606, 167);
+            this.grpUpdateInformationSource.Size = new System.Drawing.Size(1158, 167);
             this.grpUpdateInformationSource.TabIndex = 18;
             this.grpUpdateInformationSource.TabStop = false;
             this.grpUpdateInformationSource.Text = "Update Information Source";
@@ -7095,9 +7218,10 @@ namespace JasonQuery.UI.Forms
             // 
             // btnLocalFolderOpenFolder
             // 
+            this.btnLocalFolderOpenFolder.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.btnLocalFolderOpenFolder.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
             this.btnLocalFolderOpenFolder.Image = ((System.Drawing.Image)(resources.GetObject("btnLocalFolderOpenFolder.Image")));
-            this.btnLocalFolderOpenFolder.Location = new System.Drawing.Point(571, 130);
+            this.btnLocalFolderOpenFolder.Location = new System.Drawing.Point(1123, 130);
             this.btnLocalFolderOpenFolder.Name = "btnLocalFolderOpenFolder";
             this.btnLocalFolderOpenFolder.Size = new System.Drawing.Size(22, 21);
             this.btnLocalFolderOpenFolder.TabIndex = 319;
@@ -7108,8 +7232,9 @@ namespace JasonQuery.UI.Forms
             // 
             // btnBrowseLocalFolder
             // 
+            this.btnBrowseLocalFolder.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.btnBrowseLocalFolder.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.btnBrowseLocalFolder.Location = new System.Drawing.Point(544, 130);
+            this.btnBrowseLocalFolder.Location = new System.Drawing.Point(1096, 130);
             this.btnBrowseLocalFolder.Name = "btnBrowseLocalFolder";
             this.btnBrowseLocalFolder.Size = new System.Drawing.Size(22, 21);
             this.btnBrowseLocalFolder.TabIndex = 318;
@@ -7121,11 +7246,13 @@ namespace JasonQuery.UI.Forms
             // 
             // txtLocalFolder
             // 
+            this.txtLocalFolder.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)
+            | System.Windows.Forms.AnchorStyles.Right)));
             this.txtLocalFolder.BackColor = System.Drawing.SystemColors.Window;
             this.txtLocalFolder.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.txtLocalFolder.Location = new System.Drawing.Point(215, 130);
             this.txtLocalFolder.Name = "txtLocalFolder";
-            this.txtLocalFolder.Size = new System.Drawing.Size(323, 21);
+            this.txtLocalFolder.Size = new System.Drawing.Size(875, 21);
             this.txtLocalFolder.TabIndex = 317;
             this.txtLocalFolder.Tag = null;
             this.txtLocalFolder.TextDetached = true;
@@ -7429,10 +7556,7 @@ namespace JasonQuery.UI.Forms
             // tabQueryEditor
             // 
             this.tabQueryEditor.CaptionText = "Data Grid";
-            this.tabQueryEditor.Controls.Add(this.grpStatementCompletion);
-            this.tabQueryEditor.Controls.Add(this.grpEditorColors);
-            this.tabQueryEditor.Controls.Add(this.grpPreferences);
-            this.tabQueryEditor.Controls.Add(this.grpQueryEditorPreview);
+            this.tabQueryEditor.Controls.Add(this.pnlQueryEditorScroll);
             this.tabQueryEditor.Location = new System.Drawing.Point(1, 27);
             this.tabQueryEditor.Name = "tabQueryEditor";
             this.tabQueryEditor.Size = new System.Drawing.Size(1210, 686);
@@ -7440,6 +7564,34 @@ namespace JasonQuery.UI.Forms
             this.tabQueryEditor.TabIndex = 1;
             this.tabQueryEditor.Tag = "";
             this.tabQueryEditor.Text = "Query Editor";
+            //
+            // pnlQueryEditorScroll
+            //
+            this.pnlQueryEditorScroll.AutoScroll = true;
+            this.pnlQueryEditorScroll.AutoScrollMinSize = new System.Drawing.Size(1210, 540);
+            this.pnlQueryEditorScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlQueryEditorScroll.Controls.Add(this.pnlQueryEditorContent);
+            this.pnlQueryEditorScroll.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlQueryEditorScroll.Location = new System.Drawing.Point(0, 0);
+            this.pnlQueryEditorScroll.Name = "pnlQueryEditorScroll";
+            this.pnlQueryEditorScroll.Size = new System.Drawing.Size(1210, 686);
+            this.pnlQueryEditorScroll.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlQueryEditorScroll, "(none)");
+            //
+            // pnlQueryEditorContent
+            //
+            this.pnlQueryEditorContent.Anchor = ((System.Windows.Forms.AnchorStyles)(System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left));
+            this.pnlQueryEditorContent.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlQueryEditorContent.Controls.Add(this.grpStatementCompletion);
+            this.pnlQueryEditorContent.Controls.Add(this.grpEditorColors);
+            this.pnlQueryEditorContent.Controls.Add(this.grpPreferences);
+            this.pnlQueryEditorContent.Controls.Add(this.grpQueryEditorPreview);
+            this.pnlQueryEditorContent.Location = new System.Drawing.Point(0, 0);
+            this.pnlQueryEditorContent.MinimumSize = new System.Drawing.Size(1210, 540);
+            this.pnlQueryEditorContent.Name = "pnlQueryEditorContent";
+            this.pnlQueryEditorContent.Size = new System.Drawing.Size(1210, 686);
+            this.pnlQueryEditorContent.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlQueryEditorContent, "(none)");
             // 
             // grpStatementCompletion
             // 
@@ -7518,16 +7670,41 @@ namespace JasonQuery.UI.Forms
             // 
             // tabAutoReplace
             // 
-            this.tabAutoReplace.Controls.Add(this.btnHelp_EnableAutoReplace);
-            this.tabAutoReplace.Controls.Add(this.lblStarAutoReplace);
-            this.tabAutoReplace.Controls.Add(this.chkEnableAutoReplace);
-            this.tabAutoReplace.Controls.Add(this.grpAutoReplace);
+            this.tabAutoReplace.Controls.Add(this.pnlAutoReplaceScroll);
             this.tabAutoReplace.Location = new System.Drawing.Point(1, 27);
             this.tabAutoReplace.Name = "tabAutoReplace";
             this.tabAutoReplace.Size = new System.Drawing.Size(1210, 686);
             this.tabAutoReplace.TabBackColorSelected = System.Drawing.Color.LightCyan;
             this.tabAutoReplace.TabIndex = 3;
             this.tabAutoReplace.Text = "Auto Replace";
+            //
+            // pnlAutoReplaceScroll
+            //
+            this.pnlAutoReplaceScroll.AutoScroll = true;
+            this.pnlAutoReplaceScroll.AutoScrollMinSize = new System.Drawing.Size(720, 460);
+            this.pnlAutoReplaceScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlAutoReplaceScroll.Controls.Add(this.pnlAutoReplaceContent);
+            this.pnlAutoReplaceScroll.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlAutoReplaceScroll.Location = new System.Drawing.Point(0, 0);
+            this.pnlAutoReplaceScroll.Name = "pnlAutoReplaceScroll";
+            this.pnlAutoReplaceScroll.Size = new System.Drawing.Size(1210, 686);
+            this.pnlAutoReplaceScroll.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlAutoReplaceScroll, "(none)");
+            //
+            // pnlAutoReplaceContent
+            //
+            this.pnlAutoReplaceContent.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
+            this.pnlAutoReplaceContent.Controls.Add(this.btnHelp_EnableAutoReplace);
+            this.pnlAutoReplaceContent.Controls.Add(this.lblStarAutoReplace);
+            this.pnlAutoReplaceContent.Controls.Add(this.chkEnableAutoReplace);
+            this.pnlAutoReplaceContent.Controls.Add(this.grpAutoReplace);
+            this.pnlAutoReplaceContent.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.pnlAutoReplaceContent.Location = new System.Drawing.Point(0, 0);
+            this.pnlAutoReplaceContent.MinimumSize = new System.Drawing.Size(720, 460);
+            this.pnlAutoReplaceContent.Name = "pnlAutoReplaceContent";
+            this.pnlAutoReplaceContent.Size = new System.Drawing.Size(1210, 686);
+            this.pnlAutoReplaceContent.TabIndex = 0;
+            this.c1ThemeController1.SetTheme(this.pnlAutoReplaceContent, "(none)");
             // 
             // tabDataGrid
             // 
@@ -7874,6 +8051,7 @@ namespace JasonQuery.UI.Forms
             // 
             // splitContainer5
             // 
+            this.splitContainer5.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
             this.splitContainer5.Dock = System.Windows.Forms.DockStyle.Fill;
             this.splitContainer5.Location = new System.Drawing.Point(0, 0);
             this.splitContainer5.Name = "splitContainer5";
@@ -7899,10 +8077,12 @@ namespace JasonQuery.UI.Forms
             // 
             // splitContainer6.Panel1
             // 
+            this.splitContainer6.Panel1.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
             this.splitContainer6.Panel1.Controls.Add(this.grpBuiltInKeywords);
             // 
             // splitContainer6.Panel2
             // 
+            this.splitContainer6.Panel2.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
             this.splitContainer6.Panel2.Controls.Add(this.grpUserDefinedKeywords);
             this.splitContainer6.Size = new System.Drawing.Size(1210, 344);
             this.splitContainer6.SplitterDistance = 166;
@@ -8244,6 +8424,7 @@ namespace JasonQuery.UI.Forms
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(1226, 780);
             this.Controls.Add(this.btnCopySettings);
+            this.Controls.Add(this.btnRestoreDefaults);
             this.Controls.Add(this.pnlCopySettings);
             this.Controls.Add(this.c1DockingTab);
             this.Controls.Add(this.lblRequireRestart);
@@ -8253,7 +8434,6 @@ namespace JasonQuery.UI.Forms
             this.Controls.Add(this.txtHeightCode);
             this.Controls.Add(this.btnClose);
             this.Controls.Add(this.btnApply);
-            this.Controls.Add(this.btnRestoreDefaults);
             this.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
             this.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.MaximizeBox = false;
@@ -8327,7 +8507,15 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.chkEnableAutoComplete)).EndInit();
             this.grpAutoReplace.ResumeLayout(false);
             this.grpAutoReplace.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)(this.chkShowFilterRowAutoReplace)).EndInit();
+            this.splitContainerAutoReplace.Panel1.ResumeLayout(false);
+            this.splitContainerAutoReplace.Panel2.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)(this.splitContainerAutoReplace)).EndInit();
+            this.splitContainerAutoReplace.ResumeLayout(false);
+            this.grpDefinitionAutoReplace.ResumeLayout(false);
+            ((System.ComponentModel.ISupportInitialize)(this.btnDeleteAutoReplace)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnEditAutoReplace)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnAddAutoReplace)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoReplaceInfo)).EndInit();
             this.grpModifyDefinitionAutoReplace.ResumeLayout(false);
             this.grpModifyDefinitionAutoReplace.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_Symbol)).EndInit();
@@ -8335,11 +8523,7 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.btnClearAutoReplace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnCancelAutoReplace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnSaveAutoReplace)).EndInit();
-            this.grpDefinitionAutoReplace.ResumeLayout(false);
-            ((System.ComponentModel.ISupportInitialize)(this.btnDeleteAutoReplace)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnEditAutoReplace)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.btnAddAutoReplace)).EndInit();
-            ((System.ComponentModel.ISupportInitialize)(this.c1GridAutoReplaceInfo)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.chkShowFilterRowAutoReplace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_EnableAutoReplace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.chkEnableAutoReplace)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_ColumnComment)).EndInit();
@@ -8480,8 +8664,12 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab4)).EndInit();
             this.c1DockingTab4.ResumeLayout(false);
             this.tabGlobalSettings.ResumeLayout(false);
-            this.tabGlobalSettings.PerformLayout();
+            this.pnlGlobalSettingsScroll.ResumeLayout(false);
+            this.pnlGlobalSettingsContent.ResumeLayout(false);
+            this.pnlGlobalSettingsContent.PerformLayout();
             this.tabSafetySettings.ResumeLayout(false);
+            this.pnlSafetySettingsScroll.ResumeLayout(false);
+            this.pnlSafetySettingsContent.ResumeLayout(false);
             this.grpLargeBinaryDisplayStrategy.ResumeLayout(false);
             this.grpLargeBinaryDisplayStrategy.PerformLayout();
             this.grpLargeTextDisplayStrategy.ResumeLayout(false);
@@ -8494,6 +8682,8 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.chkPendingWarning)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.chkDisconnectAfterSelect)).EndInit();
             this.tabUpdateSettings.ResumeLayout(false);
+            this.pnlUpdateSettingsScroll.ResumeLayout(false);
+            this.pnlUpdateSettingsContent.ResumeLayout(false);
             this.grpUpdateInformationSource.ResumeLayout(false);
             this.grpUpdateInformationSource.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_LocalUpdateFolder)).EndInit();
@@ -8517,6 +8707,8 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.btnSpecifiedSqlFile1)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.txtSpecifiedSQLFile1)).EndInit();
             this.tabQueryEditor.ResumeLayout(false);
+            this.pnlQueryEditorScroll.ResumeLayout(false);
+            this.pnlQueryEditorContent.ResumeLayout(false);
             this.grpStatementCompletion.ResumeLayout(false);
             this.grpStatementCompletion.PerformLayout();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_AutoListMembers)).EndInit();
@@ -8524,7 +8716,9 @@ namespace JasonQuery.UI.Forms
             this.tabAutoComplete.ResumeLayout(false);
             this.tabAutoComplete.PerformLayout();
             this.tabAutoReplace.ResumeLayout(false);
-            this.tabAutoReplace.PerformLayout();
+            this.pnlAutoReplaceScroll.ResumeLayout(false);
+            this.pnlAutoReplaceContent.ResumeLayout(false);
+            this.pnlAutoReplaceContent.PerformLayout();
             this.tabDataGrid.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.c1DockingTab2)).EndInit();
             this.c1DockingTab2.ResumeLayout(false);
@@ -8768,8 +8962,12 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.Label lblGridRowHeightResizing;
         private C1.Win.C1Command.C1DockingTab c1DockingTab;
         private C1.Win.C1Command.C1DockingTabPage tabQueryEditor;
+        private System.Windows.Forms.Panel pnlQueryEditorScroll;
+        private System.Windows.Forms.Panel pnlQueryEditorContent;
         private C1.Win.C1Command.C1DockingTabPage tabAutoComplete;
         private C1.Win.C1Command.C1DockingTabPage tabAutoReplace;
+        private System.Windows.Forms.Panel pnlAutoReplaceScroll;
+        private System.Windows.Forms.Panel pnlAutoReplaceContent;
         private C1.Win.C1Command.C1DockingTabPage tabDataGrid;
         private C1.Win.C1Command.C1DockingTabPage tabKeywords;
         private C1.Win.C1Command.C1DockingTabPage tabSqlToCode;
@@ -9084,7 +9282,11 @@ namespace JasonQuery.UI.Forms
         private C1.Win.C1Input.C1CheckBox c1CheckBox5;
         private C1.Win.C1Command.C1DockingTab c1DockingTab4;
         private C1.Win.C1Command.C1DockingTabPage tabGlobalSettings;
+        private System.Windows.Forms.Panel pnlGlobalSettingsScroll;
+        private System.Windows.Forms.Panel pnlGlobalSettingsContent;
         private C1.Win.C1Command.C1DockingTabPage tabSafetySettings;
+        private System.Windows.Forms.Panel pnlSafetySettingsScroll;
+        private System.Windows.Forms.Panel pnlSafetySettingsContent;
         private C1.Win.C1Input.C1CheckBox c1CheckBox18;
         private C1.Win.C1Input.C1CheckBox c1CheckBox19;
         private C1.Win.C1Input.C1CheckBox c1CheckBox20;
@@ -9127,6 +9329,8 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.SplitContainer splitContainer1;
         private System.Windows.Forms.SplitContainer splitContainer2;
         private C1.Win.C1Command.C1DockingTabPage tabUpdateSettings;
+        private System.Windows.Forms.Panel pnlUpdateSettingsScroll;
+        private System.Windows.Forms.Panel pnlUpdateSettingsContent;
         private System.Windows.Forms.GroupBox grpUpdateInformationSource;
         private C1.Win.C1Input.C1Button btnHelp_LocalUpdateFolder;
         private C1.Win.C1Input.C1Button btnLocalFolderOpenFolder;
@@ -9140,5 +9344,6 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.GroupBox grpSqlHistory;
         private C1.Win.C1Input.C1ComboBox cboSqlHistoryRetentionDays;
         private System.Windows.Forms.CheckBox chkAutoDeleteSqlHistory;
+        private System.Windows.Forms.SplitContainer splitContainerAutoReplace;
     }
 }
