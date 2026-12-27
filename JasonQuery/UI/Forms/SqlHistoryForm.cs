@@ -20,6 +20,7 @@ using System.Data;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -44,6 +45,7 @@ namespace JasonQuery.UI.Forms
         private bool _isCtrlKeyDown;
         private int _totalDelta;
         private bool _isFormLoadFinished; //表單是否載入完畢 (避免觸發事件)
+        private bool _initialHistoryPrepared;
         private int _iSelectedCount;
 
         private Dictionary<string, string> _dicHistoryPeriod = new Dictionary<string, string>();
@@ -276,75 +278,31 @@ namespace JasonQuery.UI.Forms
             chkShowFilterRow.Location = new Point(picSeparator2.Left + picSeparator2.Width - 2, chkShowFilterRow.Top);
         }
 
+        internal void PrepareForHostOpening()
+        {
+            if (Visible)
+            {
+                throw new InvalidOperationException("SQL History must be prepared before publication.");
+            }
+
+            //A hidden form needs its binding context and grid handle before the first data binding.
+            if (BindingContext == null)
+            {
+                BindingContext = new BindingContext();
+            }
+
+            _ = c1GridSqlHistory.Handle;
+
+            PerformLayout();
+            InitializeHistory();
+        }
+
         private void Form_Load(object sender, EventArgs e)
         {
+            //The normal Load event still fires on first Show, but must not repeat preparation.
             try
             {
-                //20260726 統一圖示風格
-                btnSelectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
-                btnUnselectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Unselect All 16x16.ico");
-
-                ApplyLocalizationSetting();
-
-                myFindReplace = new FindAndReplace();
-                myFindReplace.Scintilla = editorSql;
-
-                //Start:取得下拉選單項目
-                cboDataSource.Items.Add("*");
-
-                var sbSql = new StringBuilder();
-
-                sbSql.AppendLine("SELECT DISTINCT DataSource FROM DBInfo");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                sbSql.Append(" ORDER BY DataSource");
-
-                var sql = sbSql.ToString();
-                var dtData = JasonQueryRepository.ExecQuery(sql);
-
-                for (var i = 0; i < dtData.Rows.Count; i++)
-                {
-                    cboDataSource.Items.Add(dtData.Rows[i]["DataSource"].ToString());
-                }
-
-                cboDataSource.SelectedIndex = 0;
-                //End:取得下拉選單項目
-
-                chkCopyAsHTML.Checked = MyLibrary.CopyAsHTML;
-
-                btnWordWrap.Visible = !MyLibrary.WordWrap;
-                btnWordWrap2.Visible = !btnWordWrap.Visible;
-                editorSql.WrapMode = !MyLibrary.WordWrap ? ScintillaNET.WrapMode.None : ScintillaNET.WrapMode.Word;
-                editorSql.WrapVisualFlags = (MyLibrary.WordWrapVisualFlags_Start ? ScintillaNET.WrapVisualFlags.Start : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_End ? ScintillaNET.WrapVisualFlags.End : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_Margin ? ScintillaNET.WrapVisualFlags.Margin : ScintillaNET.WrapVisualFlags.None);
-
-                //Message 不要折行，因為有可能包含「錯誤定位點」
-                //editorMessage.WrapMode = !MyLibrary.WordWrap ? ScintillaNET.WrapMode.None : ScintillaNET.WrapMode.Word;
-                //editorMessage.WrapVisualFlags = (MyLibrary.WordWrapVisualFlags_Start ? ScintillaNET.WrapVisualFlags.Start : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_End ? ScintillaNET.WrapVisualFlags.End : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_Margin ? ScintillaNET.WrapVisualFlags.Margin : ScintillaNET.WrapVisualFlags.None);
-
-                //Begin:取得此使用者所有的 Connection Name 設定值
-                cboConnectionName.Items.Add("*");
-
-                sbSql.Clear();
-                sbSql.AppendLine("SELECT ConnectionName AS DisplayName, PID AS DisplayValue");
-                sbSql.AppendLine("  FROM DBInfo");
-                sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
-                sbSql.Append(" ORDER BY ConnectionName");
-
-                sql = sbSql.ToString();
-                dtData = JasonQueryRepository.ExecQuery(sql);
-
-                for (var i = 0; i < dtData.Rows.Count; i++)
-                {
-                    cboConnectionName.Items.Add(dtData.Rows[i]["DisplayName"].ToString());
-                }
-
-                CreateAndGetSqlHistoryInfoTable();
-
-                //設定放大縮小功能
-                c1GridSqlHistory.MouseWheel += c1GridSqlHistory_MouseWheel;
-
-                _isFormLoadFinished = true;
-
-                btnSearch.PerformClick();
+                InitializeHistory();
             }
             catch (Exception ex)
             {
@@ -352,6 +310,79 @@ namespace JasonQuery.UI.Forms
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             }
+        }
+
+        private void InitializeHistory()
+        {
+            if (_initialHistoryPrepared)
+            {
+                return;
+            }
+
+            //20260726 統一圖示風格
+            btnSelectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+            btnUnselectAll.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Unselect All 16x16.ico");
+
+            ApplyLocalizationSetting();
+
+            myFindReplace = new FindAndReplace();
+            myFindReplace.Scintilla = editorSql;
+
+            //Start:取得下拉選單項目
+            cboDataSource.Items.Add("*");
+
+            var sbSql = new StringBuilder();
+
+            sbSql.AppendLine("SELECT DISTINCT DataSource FROM DBInfo");
+            sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+            sbSql.Append(" ORDER BY DataSource");
+
+            var sql = sbSql.ToString();
+            var dtData = JasonQueryRepository.ExecQuery(sql);
+
+            for (var i = 0; i < dtData.Rows.Count; i++)
+            {
+                cboDataSource.Items.Add(dtData.Rows[i]["DataSource"].ToString());
+            }
+
+            cboDataSource.SelectedIndex = 0;
+            //End:取得下拉選單項目
+
+            chkCopyAsHTML.Checked = MyLibrary.CopyAsHTML;
+
+            btnWordWrap.Visible = !MyLibrary.WordWrap;
+            btnWordWrap2.Visible = MyLibrary.WordWrap;
+            editorSql.WrapMode = !MyLibrary.WordWrap ? ScintillaNET.WrapMode.None : ScintillaNET.WrapMode.Word;
+            editorSql.WrapVisualFlags = (MyLibrary.WordWrapVisualFlags_Start ? ScintillaNET.WrapVisualFlags.Start : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_End ? ScintillaNET.WrapVisualFlags.End : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_Margin ? ScintillaNET.WrapVisualFlags.Margin : ScintillaNET.WrapVisualFlags.None);
+
+            //Message 不要折行，因為有可能包含「錯誤定位點」
+            //editorMessage.WrapMode = !MyLibrary.WordWrap ? ScintillaNET.WrapMode.None : ScintillaNET.WrapMode.Word;
+            //editorMessage.WrapVisualFlags = (MyLibrary.WordWrapVisualFlags_Start ? ScintillaNET.WrapVisualFlags.Start : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_End ? ScintillaNET.WrapVisualFlags.End : ScintillaNET.WrapVisualFlags.None) | (MyLibrary.WordWrapVisualFlags_Margin ? ScintillaNET.WrapVisualFlags.Margin : ScintillaNET.WrapVisualFlags.None);
+
+            //Begin:取得此使用者所有的 Connection Name 設定值
+            cboConnectionName.Items.Add("*");
+
+            sbSql.Clear();
+            sbSql.AppendLine("SELECT ConnectionName AS DisplayName, PID AS DisplayValue");
+            sbSql.AppendLine("  FROM DBInfo");
+            sbSql.AppendLine($" WHERE DomainUser = '{MyGlobal.DomainUser}'");
+            sbSql.Append(" ORDER BY ConnectionName");
+
+            sql = sbSql.ToString();
+            dtData = JasonQueryRepository.ExecQuery(sql);
+
+            for (var i = 0; i < dtData.Rows.Count; i++)
+            {
+                cboConnectionName.Items.Add(dtData.Rows[i]["DisplayName"].ToString());
+            }
+
+            CreateAndGetSqlHistoryInfoTable();
+
+            //設定放大縮小功能
+            c1GridSqlHistory.MouseWheel += c1GridSqlHistory_MouseWheel;
+
+            _isFormLoadFinished = true;
+            _initialHistoryPrepared = true;
         }
 
         private void C1TrueDBGrid_Filter(object sender, FilterEventArgs e)
@@ -416,12 +447,37 @@ namespace JasonQuery.UI.Forms
 
         private void CreateAndGetSqlHistoryInfoTable()
         {
+            //Keep the opening Busy cursor intact when this query runs inside the host opening scope.
+            var previousUseWaitCursor = Application.UseWaitCursor;
+            var previousCursor = Cursor.Current;
+
+            try
+            {
+                Application.UseWaitCursor = true;
+                Cursor.Current = Cursors.WaitCursor;
+
+                LoadAndBindSqlHistoryInfoTable();
+            }
+            finally
+            {
+                try
+                {
+                    Application.UseWaitCursor = previousUseWaitCursor;
+                }
+                finally
+                {
+                    Cursor.Current = previousCursor;
+                }
+            }
+        }
+
+        private void LoadAndBindSqlHistoryInfoTable()
+        {
             var dateCondition = string.Empty;
             var dbTypeCondition = string.Empty;
             var connectionNameCondition = string.Empty;
             var enabled = false;
 
-            Cursor = Cursors.WaitCursor;
             _dt = new DataTable();
 
             switch (TextHelper.GetKeyFromDictionary(_dicHistoryPeriod, cboHistoryPeriod.Text))
@@ -549,6 +605,9 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
+            //Only the grid publication is suppressed; all repository reads and row building are already complete.
+            using var publicationRedraw = new GridPublicationRedrawScope(c1GridSqlHistory);
+
             c1GridSqlHistory.DataSource = _dtSqlHistoryInfo;
 
             foreach (C1DisplayColumn col in c1GridSqlHistory.Splits[0].DisplayColumns)
@@ -559,6 +618,14 @@ namespace JasonQuery.UI.Forms
                 {
                     col.Visible = false;
                     col.Frozen = true;
+                }
+                else if (name == _lstGridHeader[MapColumn.Message])
+                {
+                    col.Width = 200;
+                }
+                else if (name == _lstGridHeader[MapColumn.SqlStatement])
+                {
+                    col.Width = 600;
                 }
                 else
                 {
@@ -576,14 +643,6 @@ namespace JasonQuery.UI.Forms
                         col.AllowSizing = false;
                         col.Frozen = true;
                     }
-                    else if (name == _lstGridHeader[MapColumn.Message])
-                    {
-                        col.Width = 200;
-                    }
-                    else if (name == _lstGridHeader[MapColumn.SqlStatement])
-                    {
-                        col.Width = 600;
-                    }
                 }
             }
 
@@ -598,8 +657,58 @@ namespace JasonQuery.UI.Forms
             btnSelectAll.Enabled = enabled;
             btnUnselectAll.Enabled = enabled;
             btnDelete.Enabled = false;
+        }
 
-            Cursor = Cursors.Default;
+        //SQL History only. Never suspend the MainForm, tab host, or shared workspace.
+        private sealed class GridPublicationRedrawScope : IDisposable
+        {
+            private const uint SetRedrawMessage = 0x000B;
+            private const uint RedrawInvalidate = 0x0001;
+            private const uint RedrawErase = 0x0004;
+            private const uint RedrawAllChildren = 0x0080;
+            private const uint RedrawFrame = 0x0400;
+
+            [DllImport("user32.dll", EntryPoint = "SendMessageW", ExactSpelling = true)]
+            private static extern IntPtr SendRedrawMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+
+            [DllImport("user32.dll", ExactSpelling = true)]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static extern bool RedrawWindow(IntPtr handle, IntPtr updateRectangle, IntPtr updateRegion, uint flags);
+
+            private readonly Control _grid;
+            private IntPtr _handle;
+
+            internal GridPublicationRedrawScope(Control grid)
+            {
+                _grid = grid;
+
+                if (grid.IsDisposed || grid.Disposing || !grid.IsHandleCreated || !grid.Visible)
+                {
+                    return;
+                }
+
+                _handle = grid.Handle;
+
+                SendRedrawMessage(_handle, SetRedrawMessage, IntPtr.Zero, IntPtr.Zero);
+            }
+
+            public void Dispose()
+            {
+                var handle = _handle;
+
+                _handle = IntPtr.Zero;
+
+                //WM_SETREDRAW can alter native visibility; never require Visible when restoring.
+                if (handle == IntPtr.Zero || _grid.IsDisposed || _grid.Disposing || !_grid.IsHandleCreated || _grid.Handle != handle)
+                {
+                    return;
+                }
+
+                SendRedrawMessage(handle, SetRedrawMessage, new IntPtr(1), IntPtr.Zero);
+
+                //Queue one complete native/client repaint, including the scrollbar; do not force synchronous painting.
+                RedrawWindow(handle, IntPtr.Zero, IntPtr.Zero, RedrawInvalidate | RedrawErase | RedrawAllChildren | RedrawFrame);
+            }
         }
 
         private void TransferValueToMainForm(string value)

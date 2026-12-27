@@ -3287,16 +3287,35 @@ namespace JasonQuery.UI.Forms
                             }
                             else if (functionName == MyGlobal.SqlHistoryTabName)
                             {
-                                _sqlHistoryForm = new SqlHistoryForm
-                                {
-                                    MdiParent = this,
-                                    Tag = tabTitle,
-                                    AccessibleDescription = accessibleDescription
-                                };
+                                var history = new SqlHistoryForm();
 
+                                try
+                                {
+                                    //Match the tab host's eventual parent and bounds, but do not publish or show the page yet.
+                                    history.MdiParent = this;
+                                    history.Tag = tabTitle;
+                                    history.AccessibleDescription = accessibleDescription;
+                                    history.TopLevel = false;
+                                    history.Parent = tabControl1;
+                                    history.FormBorderStyle = FormBorderStyle.None;
+
+                                    if (previousPage?.Control != null)
+                                    {
+                                        history.Bounds = previousPage.Control.Bounds;
+                                    }
+
+                                    history.PrepareForHostOpening();
+                                }
+                                catch
+                                {
+                                    history.Dispose();
+                                    throw;
+                                }
+
+                                _sqlHistoryForm = history;
                                 MyGlobal.FormSqlHistoryKey = accessibleDescription;
-                                _sqlHistoryForm.ValueUpdated += ValueUpdated;
-                                controlToAdd = _sqlHistoryForm;
+                                history.ValueUpdated += ValueUpdated;
+                                controlToAdd = history;
                             }
                             else if (functionName == MyGlobal.CreateTableTabName)
                             {
@@ -5388,10 +5407,31 @@ namespace JasonQuery.UI.Forms
         {
             if (!TrySelectSpecialTab<SqlHistoryForm>())
             {
-                CreateNewTab(MyGlobal.SqlHistoryTabName, MyGlobal.SqlHistoryTabName); //從主選單開啟SQL歷史記錄頁籤
+                //Keep the opening cursor active through construction, Load and tab creation.
+                var previousUseWaitCursor = Application.UseWaitCursor;
+                var previousCursor = Cursor.Current;
+
+                try
+                {
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
+
+                    CreateNewTab(MyGlobal.SqlHistoryTabName, MyGlobal.SqlHistoryTabName); //從主選單開啟SQL歷史記錄頁籤
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = previousCursor;
+                    }
+                }
             }
 
-            mnuSqlHistory.Checked = true;
+            mnuSqlHistory.Checked = tabControl1.TabPages.Cast<TabPage>().Any(page => page.Control is SqlHistoryForm history && !history.IsDisposed && !history.Disposing);
         }
 
         private void mnuSchemaBrowser_Click(object sender, EventArgs e)
