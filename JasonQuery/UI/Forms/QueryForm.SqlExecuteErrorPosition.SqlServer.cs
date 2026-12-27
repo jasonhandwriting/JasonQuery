@@ -13,15 +13,10 @@ namespace JasonQuery.UI.Forms
         {
             var errorInfo = ParseSqlExecuteErrorInfo(messageInfo);
 
-            if (_queryStatus == "Cancel")
-            {
-                ShowSqlExecuteCancelMessage(errorInfo);
-                return;
-            }
-
             if (string.IsNullOrEmpty(errorInfo.ExecutedSql))
             {
                 ShowSqlExecuteSimpleErrorMessage(errorInfo);
+
                 return;
             }
 

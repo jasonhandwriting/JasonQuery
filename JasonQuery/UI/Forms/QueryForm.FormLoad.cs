@@ -43,7 +43,6 @@ namespace JasonQuery.UI.Forms
             btnHighlightAllGrid.Tag = "0";
 
             lblFindGrid.Tag = string.Empty;
-            btnCancelQuery.Tag = string.Empty;
             btnNextPage.Tag = string.Empty;
             btnPaginationOff.Tag = string.Empty;
             btnPaginationOn.Tag = MyLibrary.GridRowsPerPage;
@@ -118,6 +117,7 @@ namespace JasonQuery.UI.Forms
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForPeriod, 10);
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForSpace, 10);
                 GridHelper.SetGridVisualStyle(c1GridAutoCompleteForAll, 10);
+
                 SetGridToolStripBackColor(false);
             }
 
@@ -207,10 +207,12 @@ namespace JasonQuery.UI.Forms
             using (TraceLogger.Time("Set Grid Style for Query Grid"))
             {
                 ApplyQueryResultGridVisualStyle(c1TrueDBGrid1);
+
                 GridHelper.SetGridVisualStyle(c1TrueDBGrid1, MyLibrary.GridFontSize);
             }
 
             CreateNullTable();
+
             c1TrueDBGrid1.DataSource = _dtNullTable;
 
             using (TraceLogger.Time("Set Grid Style for Columns"))
@@ -247,6 +249,7 @@ namespace JasonQuery.UI.Forms
                 && string.IsNullOrEmpty(DatabaseSqlExecutor.DatabaseName))
             {
                 _languageText = LocalizationHelper.GetLanguageString("Please use the USE statement to select a particular database first.", "form", GetType().Name, "msg", "SelectDatabaseFirst", "Text");
+
                 SetEditorStatusBarInfo(_languageText, Color.DarkRed);
             }
 

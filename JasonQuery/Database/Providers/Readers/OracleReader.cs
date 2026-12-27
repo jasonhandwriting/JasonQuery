@@ -486,6 +486,8 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteQueryPaged(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
             var startRow = 0;
             var pageLength = 0;
             var selectionStart = 0;
@@ -501,7 +503,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 20)
                 {
@@ -540,6 +542,11 @@ namespace JasonQuery.Database.Providers.Readers
                     //A separate KeyInfo probe would execute the locking SQL a second time. Automatic paging is also bypassed.
                     TryDisposeAndClearDataReader();
 
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -551,6 +558,11 @@ namespace JasonQuery.Database.Providers.Readers
                 {
                     //20241105 原廠建議，將 CommandBehavior.Default 改為 CommandBehavior.KeyInfo，可以獲取到更多資訊
                     //20250929 改為從第 0 筆開始取資料，只取 0筆 (目的是要取得 SchemaInfo)，取得後立即釋放資源
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     using (var schemaReader = _command.ExecutePageReader(CommandBehavior.KeyInfo, 0, 0))
                     {
                         //20250929 取得 SchemaInfo
@@ -561,6 +573,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                     //20250929 此處改用 CommandBehavior.Default，因為 CommandBehavior.KeyInfo 會強制生成 DataTable Constraint
                     //         可能會干擾 SQL 的查詢結果，尤其是複雜的 SQL (例如 JOIN 很多資料表)
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecutePageReader
                     (
                         CommandBehavior.Default,
@@ -577,21 +594,36 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (OracleException ex)
             {
-                offset = ex.Offset;
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1013);
+
+                if (executionRequest?.ProviderCancellationConfirmed == true)
+                {
+                    TryDisposeAndClearDataReader();
+
+                    dtQuerySchema = null;
+                }
+
+                offset = executionRequest?.ProviderCancellationConfirmed == true ? Math.Max(0, ex.Offset) : ex.Offset;
                 errorMessage = ex.Message;
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
@@ -606,6 +638,7 @@ namespace JasonQuery.Database.Providers.Readers
                         if (errorMessage == "ORA-03114: not connected to ORACLE")
                         {
                             Disconnect();
+
                             errorMessage += "\r\nPlease try again!";
                         }
                     }
@@ -783,6 +816,8 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteQuery(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
             var selectionStart = 0;
             var positionOffset = 0;
             var sql = string.Empty;
@@ -796,7 +831,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 10)
                 {
@@ -832,6 +867,11 @@ namespace JasonQuery.Database.Providers.Readers
                     //Obtain data and schema from the same execution. This avoids executing SELECT ... FOR UPDATE / locking table hints twice.
                     TryDisposeAndClearDataReader();
 
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -842,6 +882,11 @@ namespace JasonQuery.Database.Providers.Readers
                 else
                 {
                     //20250929 改為從第 0 筆開始取資料，只取 0筆 (目的是要取得 SchemaInfo)，取得後立即釋放資源
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     using (var schemaReader = _command.ExecutePageReader(CommandBehavior.KeyInfo, 0, 0))
                     {
                         //20250929 取得 SchemaInfo
@@ -852,6 +897,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                     //20250929 此處改用 CommandBehavior.Default，因為 CommandBehavior.KeyInfo 會強制生成 DataTable Constraint
                     //         可能會干擾 SQL 的查詢結果，尤其是複雜的 SQL (例如 JOIN 很多資料表)
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -866,7 +916,16 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (OracleException ex)
             {
-                offset = ex.Offset;
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1013);
+
+                if (executionRequest?.ProviderCancellationConfirmed == true)
+                {
+                    TryDisposeAndClearDataReader();
+
+                    dtQuerySchema = null;
+                }
+
+                offset = executionRequest?.ProviderCancellationConfirmed == true ? Math.Max(0, ex.Offset) : ex.Offset;
                 errorCode = string.Empty;
                 errorHint = string.Empty;
                 errorMessage = ex.Message;
@@ -890,16 +949,22 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
@@ -964,6 +1029,9 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteNonQuery(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+            int? diagnosticBatchStatement = null;
             var i = 0;
             var selectionStart = 0;
             var affectedRows = 0;
@@ -988,7 +1056,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 10)
                 {
@@ -1024,6 +1092,7 @@ namespace JasonQuery.Database.Providers.Readers
 
                                 for (i = 0; i < batchRunQty; i++)
                                 {
+                                    diagnosticBatchStatement = i + 1;
                                     dtStartTime = DateTime.Now;
                                     positionOffset = script.Statements[i].Offset;
                                     sqlExecuted = script.Statements[i].Text;
@@ -1058,12 +1127,16 @@ namespace JasonQuery.Database.Providers.Readers
 
                                     var batch = $"/*Batch {i + 1} of {batchRunQty}*/{sqlExecuted}";
                                     var seqNoTemp = $"{_sqlType}{seqNo}";
+                                    var historyMessage = executionRequest?.PrepareNonQueryHistoryMessage(result) ?? result;
 
-                                    //20241110 定義 seqNo 的值
-                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", result, batch, queryEditor, seqNoTemp);
+                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", historyMessage, batch, queryEditor, seqNoTemp);
+
+                                    executionRequest?.MarkNonQueryHistoryMessagePublished(historyMessage);
 
                                     MyGlobal.ProgressInsertInto = i + 1;
                                     Thread.Sleep(1);
+
+                                    diagnosticBatchStatement = null;
 
                                     if (MyGlobal.IsProgressCancel)
                                     {
@@ -1080,9 +1153,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                                     var batch = $"/*Batch {i + 1} of {batchRunQty}*/";
                                     var seqNoTemp = $"{_sqlType}_Cancel{seqNo}";
+                                    var cancelHistoryMessage = executionRequest?.PrepareNonQueryHistoryMessage(temp) ?? temp;
 
-                                    //20241110 定義 seqNo 的值
-                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), "00:00.001", "00:00.001", affectedRows, "Cancel", temp, batch, queryEditor, seqNoTemp);
+                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), "00:00.001", "00:00.001", affectedRows, "Cancel", cancelHistoryMessage, batch, queryEditor, seqNoTemp);
+
+                                    executionRequest?.MarkNonQueryHistoryMessagePublished(cancelHistoryMessage);
                                 }
                             }
                             finally
@@ -1122,9 +1197,11 @@ namespace JasonQuery.Database.Providers.Readers
                         MyGlobal.ExecuteNonQuerySqlHistoryScript = "OK";
 
                         var seqNoTemp = $"{_sqlType}{seqNo}";
+                        var historyMessage = executionRequest?.PrepareNonQueryHistoryMessage(result) ?? result;
 
-                        //20241110 定義 seqNo 的值
-                        JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", result, sqlExecuted, queryEditor, seqNoTemp);
+                        JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", historyMessage, sqlExecuted, queryEditor, seqNoTemp);
+
+                        executionRequest?.MarkNonQueryHistoryMessagePublished(historyMessage);
                     }
                 }
 
@@ -1145,6 +1222,8 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (OracleException ex)
             {
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1013);
+
                 if (batchRunQty > 0)
                 {
                     MyGlobal.ProgressInsertInto = batchRunQty; //for Batch Run
@@ -1161,22 +1240,30 @@ namespace JasonQuery.Database.Providers.Readers
                 var errorMessageTemp = $"ErrorMsg: {errorMessage}";
                 var batch = (batchRunQty == 0 ? string.Empty : $"/*Batch {i + 1} of {batchRunQty}*/") + sqlExecuted;
                 var seqNoTemp = $"{_sqlType}{seqNo}";
+                var errorHistoryMessage = executionRequest?.PrepareNonQueryHistoryMessage(errorMessageTemp) ?? errorMessageTemp;
 
-                //20240723 寫入 SQL 歷史記錄
-                JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Error", errorMessageTemp, batch, queryEditor, seqNoTemp);
+                JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, executionRequest?.ProviderCancellationConfirmed == true ? "Cancel" : "Error", errorHistoryMessage, batch, queryEditor, seqNoTemp);
+
+                executionRequest?.MarkNonQueryHistoryMessagePublished(errorHistoryMessage);
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 offset = 0;
                 errorMessage = ex.Message;
             }
@@ -1239,12 +1326,12 @@ namespace JasonQuery.Database.Providers.Readers
 
         //Q2-98B1: used ONLY after the F7 execute-time authorization has checked this physical session.
         //No EnsureConnectionOpen here: an unexpected disconnection must never silently switch sessions.
-        // Q2-98B2: live, read-only last-mile verification on the very connection used for DDL.
-        // Never call EnsureConnectionOpen or retry here. Reconnection happens BEFORE this gate.
+        //Q2-98B2: live, read-only last-mile verification on the very connection used for DDL.
+        //Never call EnsureConnectionOpen or retry here. Reconnection happens BEFORE this gate.
         public string VerifyF7DdlTargetOnCurrentConnection(Guid expectedConnectionId,
-                                                            string expectedUser, string expectedDatabase, string expectedContainer,
-                                                            string selectedOwner, string selectedTable, string selectedColumn,
-                                                            bool requireExistingColumn)
+                                                           string expectedUser, string expectedDatabase, string expectedContainer,
+                                                           string selectedOwner, string selectedTable, string selectedColumn,
+                                                           bool requireExistingColumn)
         {
             if (TransactionRecoveryState.Current.IsRequired)
             {
@@ -1301,9 +1388,7 @@ namespace JasonQuery.Database.Providers.Readers
                     targetCommand.Connection = _conn;
                     targetCommand.CommandType = CommandType.Text;
                     targetCommand.CommandTimeout = QueryTimeout;
-                    targetCommand.CommandText = requireExistingColumn
-                        ? "SELECT 1 FROM ALL_TAB_COLUMNS WHERE OWNER = :f7Owner AND TABLE_NAME = :f7Table AND COLUMN_NAME = :f7Column AND ROWNUM = 1"
-                        : "SELECT 1 FROM ALL_TABLES WHERE OWNER = :f7Owner AND TABLE_NAME = :f7Table AND ROWNUM = 1";
+                    targetCommand.CommandText = requireExistingColumn ? "SELECT 1 FROM ALL_TAB_COLUMNS WHERE OWNER = :f7Owner AND TABLE_NAME = :f7Table AND COLUMN_NAME = :f7Column AND ROWNUM = 1" : "SELECT 1 FROM ALL_TABLES WHERE OWNER = :f7Owner AND TABLE_NAME = :f7Table AND ROWNUM = 1";
 
                     targetCommand.Parameters.Add("f7Owner", OracleDbType.VarChar).Value = selectedOwner;
                     targetCommand.Parameters.Add("f7Table", OracleDbType.VarChar).Value = selectedTable;
@@ -1378,6 +1463,7 @@ namespace JasonQuery.Database.Providers.Readers
                     affectedRows = _command.ExecuteNonQuery();
 
                     GetResultString(statementType, GetFirstWord(scriptText), affectedRows, out _sqlStatementType, scriptText);
+
                     DatabaseTransactionStatePolicy.Apply
                     (
                         DataSourceType.Oracle,
@@ -1423,6 +1509,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DML";
                         result = "Select script - process ignored! (ExecuteNonQuery)";
                         sqlStatementType = "Select";
+
                         break;
                     }
                 case "WITH":
@@ -1477,6 +1564,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DDL";
                         result = "Create script - process OK!";
                         sqlStatementType = "Create";
+
                         break;
                     }
                 case "ALTER":
@@ -1484,6 +1572,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DDL";
                         result = "Alter script - process OK!";
                         sqlStatementType = "Alter";
+
                         break;
                     }
                 case "BATCH":
@@ -1491,6 +1580,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "Batch";
                         result = "Batch script - process OK!";
                         sqlStatementType = "Batch";
+
                         break;
                     }
                 case "DROP":
@@ -1498,6 +1588,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DDL";
                         result = "Drop script - process OK!";
                         sqlStatementType = "Drop";
+
                         break;
                     }
                 case "EXECUTE":
@@ -1512,6 +1603,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "Extended";
                         result = "Extended script - process OK!";
                         sqlStatementType = "Extended";
+
                         break;
                     }
                 case "TRUNCATE":
@@ -1519,6 +1611,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DDL";
                         result = "Truncate script - process OK!";
                         sqlStatementType = "Truncate";
+
                         break;
                     }
                 case "ROLLBACK":
@@ -1526,6 +1619,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "TCL";
                         result = "Rollback script - process OK!";
                         sqlStatementType = "Rollback";
+
                         break;
                     }
                 case "COMMIT":
@@ -1533,6 +1627,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "TCL";
                         result = "Commit script - process OK!";
                         sqlStatementType = "Commit";
+
                         break;
                     }
                 case "UNKNOWN":
@@ -1544,6 +1639,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DCL";
                                     result = "Grant script - process OK!";
                                     sqlStatementType = "Grant";
+
                                     break;
                                 }
                             case "REVOKE":
@@ -1551,6 +1647,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DCL";
                                     result = "Revoke script - process OK!";
                                     sqlStatementType = "Revoke";
+
                                     break;
                                 }
                             case "SAVEPOINT":
@@ -1558,6 +1655,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "TCL";
                                     result = "Savepoint script - process OK!";
                                     sqlStatementType = "Savepoint";
+
                                     break;
                                 }
                             case "MERGE":
@@ -1565,6 +1663,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DML";
                                     result = "Merge script - process OK!";
                                     sqlStatementType = "Merge";
+
                                     break;
                                 }
                             case "CALL":
@@ -1572,6 +1671,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DML";
                                     result = "Call script - process OK!";
                                     sqlStatementType = "Call";
+
                                     break;
                                 }
                             case "EXPLAIN":
@@ -1579,6 +1679,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DML";
                                     result = "Explain script - process OK!";
                                     sqlStatementType = "Explain";
+
                                     break;
                                 }
                             case "LOCK":
@@ -1586,6 +1687,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DML";
                                     result = "Lock script - process OK!";
                                     sqlStatementType = "Lock";
+
                                     break;
                                 }
                             case "COMMENT":
@@ -1593,6 +1695,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DDL";
                                     result = "Comment script - process OK!";
                                     sqlStatementType = "Comment";
+
                                     break;
                                 }
                             case "RENAME":
@@ -1600,6 +1703,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = "DDL";
                                     result = "Rename script - process OK!";
                                     sqlStatementType = "Rename";
+
                                     break;
                                 }
                             default:
@@ -1607,6 +1711,7 @@ namespace JasonQuery.Database.Providers.Readers
                                     _sqlType = firstWord;
                                     result = $"{firstWord} script - process OK!";
                                     sqlStatementType = "Unknown";
+
                                     break;
                                 }
                         }
@@ -1618,6 +1723,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DML";
                         result = $"{affectedRows} inserted.";
                         sqlStatementType = "Insert";
+
                         break;
                     }
                 case "UPDATE":
@@ -1625,6 +1731,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DML";
                         result = $"{affectedRows} updated.";
                         sqlStatementType = "Update";
+
                         break;
                     }
                 case "DELETE":
@@ -1632,6 +1739,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = "DML";
                         result = $"{affectedRows} deleted.";
                         sqlStatementType = "Delete";
+
                         break;
                     }
                 default:
@@ -1639,6 +1747,7 @@ namespace JasonQuery.Database.Providers.Readers
                         _sqlType = firstWord;
                         result = $"{affectedRows} {mode} (undefineMode@JasonQuery)";
                         sqlStatementType = "Unknown";
+
                         break;
                     }
             }
@@ -1773,6 +1882,20 @@ namespace JasonQuery.Database.Providers.Readers
                 ConnectTo,
                 out errorMessage
             );
+        }
+
+        private bool TryStopCancelledEditorQuery(QueryExecutionRequest executionRequest)
+        {
+            if (executionRequest?.IsCancellationRequested != true)
+            {
+                return false;
+            }
+
+            //A skipped data dispatch must not publish a previous Reader or the metadata probe's schema.
+            TryDisposeAndClearDataReader();
+
+            dtQuerySchema = null;
+            return true;
         }
 
         private bool TryDisposeAndClearDataReader()

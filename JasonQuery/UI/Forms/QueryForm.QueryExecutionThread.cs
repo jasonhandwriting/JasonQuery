@@ -1,6 +1,7 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
-using JasonQuery.Database.Providers.Readers;
+using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Localization;
 using System;
 using System.Threading;
 
@@ -8,20 +9,28 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
-        private void StartQueryExecutionThread(string queryText, QueryExecutionKindResult queryKind)
+        private bool StartQueryExecutionThread(string queryText, QueryExecutionKindResult queryKind, string executedSql)
         {
             _threadQuery = CreateQueryExecutionThread(queryKind);
 
             if (_threadQuery == null)
             {
-                ResetLockingQueryExecutionState();
-                return;
+                return false;
             }
 
             _threadQuery.IsBackground = true;
-            _threadQuery.Start(queryText);
 
+            //Publish the locking-query intent before the worker can complete.
+            //The undispatched recovery boundary clears it if Thread.Start fails.
             MarkLockingQueryExecutionStarted(queryKind);
+
+            //Capture the audit note in the language active when this execution starts.
+            var cancellationNote = LocalizationHelper.GetLanguageString(QueryExecutionHistoryPolicy.UserCancellationNote, "Global", "Global", "msg", "SqlExecutionCancelRequestedByUser", "Text");
+
+            _activeQueryExecutionRequest = new QueryExecutionRequest(queryText, executedSql, queryKind.IsQuery, cancellationNote);
+            _threadQuery.Start(_activeQueryExecutionRequest);
+
+            return true;
         }
 
         private Thread CreateQueryExecutionThread(QueryExecutionKindResult queryKind)

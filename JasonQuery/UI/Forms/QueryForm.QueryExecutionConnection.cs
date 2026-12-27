@@ -9,6 +9,8 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
+        private Action _detachQueryExecutionCompleted;
+
         private bool TryPrepareQueryExecutionReader()
         {
             if (TransactionRecoveryState.Current.IsRequired)
@@ -30,7 +32,8 @@ namespace JasonQuery.UI.Forms
                             {
                                 reader.QueryCompleted -= QueryCompleted;
                                 reader.QueryCompleted += QueryCompleted;
-                            }
+                            },
+                            reader => reader.QueryCompleted -= QueryCompleted
                         );
                     }
 
@@ -45,7 +48,8 @@ namespace JasonQuery.UI.Forms
                             {
                                 reader.QueryCompleted -= QueryCompleted;
                                 reader.QueryCompleted += QueryCompleted;
-                            }
+                            },
+                            reader => reader.QueryCompleted -= QueryCompleted
                         );
                     }
 
@@ -60,7 +64,8 @@ namespace JasonQuery.UI.Forms
                             {
                                 reader.QueryCompleted -= QueryCompleted;
                                 reader.QueryCompleted += QueryCompleted;
-                            }
+                            },
+                            reader => reader.QueryCompleted -= QueryCompleted
                         );
                     }
 
@@ -75,7 +80,8 @@ namespace JasonQuery.UI.Forms
                             {
                                 reader.QueryCompleted -= QueryCompleted;
                                 reader.QueryCompleted += QueryCompleted;
-                            }
+                            },
+                            reader => reader.QueryCompleted -= QueryCompleted
                         );
                     }
 
@@ -87,7 +93,7 @@ namespace JasonQuery.UI.Forms
         }
 
         private bool TryPrepareQueryReader<TReader>(TReader reader, string readerName, Func<TReader, string> ensureConnection,
-                                                    Action<TReader> subscribeCompleted) where TReader : class
+                                                    Action<TReader> subscribeCompleted, Action<TReader> unsubscribeCompleted) where TReader : class
         {
             if (reader == null)
             {
@@ -101,8 +107,20 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
+            //Capture the exact Reader before subscribing, including a partially completed setup.
+            _detachQueryExecutionCompleted = () => unsubscribeCompleted(reader);
+
             subscribeCompleted(reader);
+
             return true;
+        }
+
+        private void DetachQueryExecutionCompleted()
+        {
+            var unsubscribe = _detachQueryExecutionCompleted;
+
+            _detachQueryExecutionCompleted = null;
+            unsubscribe?.Invoke();
         }
 
         private bool ShowQueryConnectionErrorIfNeeded(string result)

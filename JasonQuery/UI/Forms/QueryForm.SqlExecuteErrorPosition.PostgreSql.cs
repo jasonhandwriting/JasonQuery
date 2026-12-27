@@ -26,12 +26,6 @@ namespace JasonQuery.UI.Forms
             var positionOriginal = errorInfo.Position;
             var specialLength = 0;
 
-            if (_queryStatus == "Cancel")
-            {
-                ShowSqlExecuteCancelMessage(errorInfo);
-                return;
-            }
-
             //202410123 錯誤的定位點若往前抓，就要調整這個地方 (判斷 "permission denied for" 開頭)
             if (errorMessage.StartsWith("permission denied for", StringComparison.OrdinalIgnoreCase) || errorMessage.StartsWith("current transaction is aborted, commands ignored", StringComparison.OrdinalIgnoreCase))
             {
@@ -301,6 +295,7 @@ namespace JasonQuery.UI.Forms
                             if (isResult)
                             {
                                 positionOriginal = resultPosition;
+
                                 SetSquiggle(false, resultPosition, tempWord.Length);
                             }
                             else

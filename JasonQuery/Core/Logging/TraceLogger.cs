@@ -1,5 +1,4 @@
-﻿using JasonLibrary.Core;
-using JasonQuery.Core.Config;
+﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.SystemInfo;
 using System;
 using System.Diagnostics;
@@ -191,6 +190,35 @@ namespace JasonQuery.Core.Logging
             }
         }
 
+        internal static void LogSqlExecutionFailure(string safeMessage)
+        {
+            if (string.IsNullOrEmpty(safeMessage))
+            {
+                return;
+            }
+
+            lock (SyncRoot)
+            {
+                if (!AppConfigHelper.HasGenerateLogFile || _writer == null)
+                {
+                    return;
+                }
+
+                var parent = CurrentScope.Value;
+
+                //Do not inherit the ambient provider, connection name, object name or message.
+                //The stage is an observation; this is not a verified SQL/transaction failure receipt.
+                WriteEntryUnsafe
+                (
+                    CreateEntry("Error", "Error", CreateOperationId(),
+                                parent?.OperationId ?? string.Empty,
+                                parent == null ? 0 : parent.Depth + 1, "QueryExecution", "SqlExecutionFailure",
+                                "Observed", null, null, null, null, string.Empty, string.Empty, 0,
+                                safeMessage, resolveDefaultContext: false)
+                );
+            }
+        }
+
         public static IDisposable Time(string label, [CallerMemberName] string callerName = "",
                                        [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
         {
@@ -357,9 +385,12 @@ namespace JasonQuery.Core.Logging
                                                  string action, string status, long? durationMs,
                                                  double? privateMemoryMb, double? memoryDeltaMb,
                                                  TraceLogContext context, string method, string sourceFile,
-                                                 int sourceLine, string message)
+                                                 int sourceLine, string message, bool resolveDefaultContext = true)
         {
-            context = ResolveContext(context);
+            if (resolveDefaultContext)
+            {
+                context = ResolveContext(context);
+            }
 
             return new TraceLogEntry
             {

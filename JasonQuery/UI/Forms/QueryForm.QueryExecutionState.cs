@@ -17,7 +17,6 @@ namespace JasonQuery.UI.Forms
             _hadPendingTransactionBeforeExecution = AppConfigHelper.IsNotCommitYet;
 
             ResetLockingQueryExecutionState();
-            btnCancelQuery.Tag = string.Empty;
 
             MyGlobal.ClearMemory(); //20250913 執行 SQL 前，判斷是否要 GC Collect (避免上一次查詢殘留大量查詢結果)
 
@@ -64,9 +63,8 @@ namespace JasonQuery.UI.Forms
             lblQueryTime.Tag = "00:00:00";
         }
 
-        private bool TryHandleCancelledNonQueryCompletion(string cancelQueryTag)
+        private bool TryHandleCancelledNonQueryCompletion(bool cancellationRequested)
         {
-            var cancellationRequested = string.Equals(cancelQueryTag, "CANCEL", StringComparison.OrdinalIgnoreCase);
             var wasNonQuery = string.Equals(btnQuery.AccessibleDescription, "NonQuery", StringComparison.OrdinalIgnoreCase);
 
             var decision = CancelledNonQueryCompletionPolicy.Evaluate

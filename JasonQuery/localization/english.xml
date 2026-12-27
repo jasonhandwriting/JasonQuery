@@ -2180,4 +2180,7 @@
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryRequired" attribute="Text" name="The final outcome of the original database transaction could not be verified. Do not retry the transaction or make further data changes until its state has been verified. Preserve any unsaved changes you need." />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCloseConsent" attribute="Text" name="The final outcome of the original database transaction could not be verified. Continuing to close JasonQuery will end the current connection. After reconnecting, verify the affected data. Do you want to continue closing JasonQuery?" />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCleanupFailed" attribute="Text" name="The current connection could not be completely released. The transaction outcome is still unverified. After JasonQuery closes, reconnect and verify the affected data." />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionCancelRequestedByUser" attribute="Text" name="Cancellation requested by user (Cancel button)." />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryCancelRequestOnly" attribute="Text" name="Cancellation request only; actual statement results are recorded separately." />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryOutcomeUnconfirmed" attribute="Text" name="Database statement outcome was not confirmed." />
 </JasonQuery>
