@@ -11,15 +11,10 @@ namespace JasonQuery.UI.Forms
         {
             var errorInfo = ParseSqlExecuteErrorInfo(messageInfo);
 
-            if (_queryStatus == "Cancel")
-            {
-                ShowSqlExecuteCancelMessage(errorInfo);
-                return;
-            }
-
             if (string.IsNullOrEmpty(errorInfo.ExecutedSql))
             {
                 ShowSqlExecuteSimpleErrorMessage(errorInfo);
+
                 return;
             }
 
@@ -80,6 +75,7 @@ namespace JasonQuery.UI.Forms
             if (result.ShouldSetSquiggle && result.Length > 0)
             {
                 SetSquiggle(false, result.Position, result.Length);
+
                 editor.SelectionStart = result.Position + result.Length;
             }
             else

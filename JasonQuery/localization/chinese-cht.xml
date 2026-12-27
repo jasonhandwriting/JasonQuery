@@ -2180,4 +2180,7 @@
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryRequired" attribute="Text" name="無法確認原有資料庫交易的最終執行結果。請先保留需要的未儲存內容，並在確認交易狀態之前，不要重試交易或繼續修改資料。" />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCloseConsent" attribute="Text" name="無法確認原有資料庫交易的最終執行結果。繼續關閉 JasonQuery 將結束目前的連線。請於重新連線後確認相關資料是否正確。是否繼續關閉 JasonQuery？" />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCleanupFailed" attribute="Text" name="目前的連線未能完整釋放，交易結果仍未確認。JasonQuery 關閉後，請重新連線並確認相關資料是否正確。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionCancelRequestedByUser" attribute="Text" name="使用者已按下「取消」按鈕，要求取消執行。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryCancelRequestOnly" attribute="Text" name="此筆僅記錄取消請求；各 SQL 語句的實際執行結果另有記錄。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryOutcomeUnconfirmed" attribute="Text" name="SQL 語句的執行結果尚未確認。" />
 </JasonQuery>

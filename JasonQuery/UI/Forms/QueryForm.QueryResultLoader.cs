@@ -1,5 +1,6 @@
 ﻿using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.Execution;
 using System;
 using System.Data;
 
@@ -47,21 +48,25 @@ namespace JasonQuery.UI.Forms
                     case DataSourceType.Oracle:
                         {
                             LoadOracleQueryResultData(result);
+
                             break;
                         }
                     case DataSourceType.PostgreSql:
                         {
                             LoadPostgreSqlQueryResultData(result);
+
                             break;
                         }
                     case DataSourceType.SqlServer:
                         {
                             LoadSqlServerQueryResultData(result);
+
                             break;
                         }
                     case DataSourceType.MySql:
                         {
                             LoadMySqlQueryResultData(result);
+
                             break;
                         }
                 }
@@ -137,6 +142,8 @@ namespace JasonQuery.UI.Forms
 
         private void LoadOracleQueryResultData(QueryResultLoadResult result)
         {
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+
             _oracleDataReader = MyGlobal.OracleReader.DataReader;
 
             try
@@ -150,10 +157,14 @@ namespace JasonQuery.UI.Forms
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, GetOracleErrorOffset(0));
             }
             catch (Devart.Data.Oracle.OracleException ex)
             {
+                _activeQueryExecutionRequest?.ObserveProviderCancellation(ex.Code == 1013);
+
                 SetQueryLoadError
                 (
                     result,
@@ -164,12 +175,16 @@ namespace JasonQuery.UI.Forms
             }
             catch (ArgumentOutOfRangeException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.Oracle, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, GetOracleErrorOffset(0));
             }
         }
 
         private void LoadPostgreSqlQueryResultData(QueryResultLoadResult result)
         {
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+
             _postgreSqlDataReader = MyGlobal.PostgreSqlReader.DataReader;
 
             try
@@ -183,24 +198,34 @@ namespace JasonQuery.UI.Forms
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.PostgreSql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, GetPostgreSqlErrorOffset(0));
             }
             catch (Devart.Data.PostgreSql.PgSqlException ex)
             {
+                _activeQueryExecutionRequest?.ObserveProviderCancellation(string.Equals(ex.ErrorCode, "57014", StringComparison.Ordinal) && string.Equals(ex.Message, "canceling statement due to user request", StringComparison.OrdinalIgnoreCase));
+
                 SetQueryLoadError(result, ex, GetPostgreSqlErrorOffset(ex.Position));
             }
             catch (ArgumentException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.PostgreSql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, GetPostgreSqlErrorOffset(0));
             }
             catch (ConstraintException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.PostgreSql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, GetPostgreSqlErrorOffset(0));
             }
         }
 
         private void LoadSqlServerQueryResultData(QueryResultLoadResult result)
         {
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+
             _sqlServerDataReader = MyGlobal.SqlServerReader.DataReader;
 
             try
@@ -214,6 +239,8 @@ namespace JasonQuery.UI.Forms
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.SqlServer, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, 0);
             }
             catch (Devart.Data.SqlServer.SqlException ex)
@@ -222,12 +249,16 @@ namespace JasonQuery.UI.Forms
             }
             catch (ArgumentOutOfRangeException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.SqlServer, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, 0);
             }
         }
 
         private void LoadMySqlQueryResultData(QueryResultLoadResult result)
         {
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+
             _mySqlDataReader = MyGlobal.MySqlReader.DataReader;
 
             try
@@ -241,20 +272,28 @@ namespace JasonQuery.UI.Forms
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, 0);
             }
             catch (ConstraintException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 //某些 SQL 會引發 ConstraintException 錯誤，例如：
                 //SELECT * FROM Information_Schema.Triggers cc WHERE Trigger_Schema = 'sakila';
                 SetQueryLoadError(result, ex, 0);
             }
             catch (Devart.Data.MySql.MySqlException ex)
             {
+                _activeQueryExecutionRequest?.ObserveProviderCancellation(ex.Code == 1317);
+
                 SetQueryLoadErrorFromQuotedWord(result, ex, 0);
             }
             catch (ArgumentOutOfRangeException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ResultLoading, getTabIdentity: () => AccessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 SetQueryLoadError(result, ex, 0);
             }
         }

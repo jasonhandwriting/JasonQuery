@@ -1,4 +1,6 @@
 ﻿using JasonQuery.Core.Config;
+using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Transactions;
 using System;
 using System.Windows.Forms;
 
@@ -6,6 +8,129 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
+        private bool _queryExecutionPreparing;
+        private bool _pagingBusyStateOwned;
+        private bool _previousPagingWaitCursor;
+        private bool _previousPagingTabsEnabled;
+
+        private void ApplyQueryExecutionPagingBusyState(bool isNextPage)
+        {
+            if (!isNextPage || _pagingBusyStateOwned)
+            {
+                return;
+            }
+
+            _previousPagingWaitCursor = Application.UseWaitCursor;
+            _previousPagingTabsEnabled = c1DockingTab1.Enabled;
+            _pagingBusyStateOwned = true;
+
+            Application.UseWaitCursor = true;
+            c1DockingTab1.Enabled = false;
+        }
+
+        private void RestoreQueryExecutionPagingBusyState()
+        {
+            if (!_pagingBusyStateOwned)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    c1DockingTab1.Enabled = _previousPagingTabsEnabled;
+                }
+            }
+            finally
+            {
+                try
+                {
+                    Application.UseWaitCursor = _previousPagingWaitCursor;
+                }
+                finally
+                {
+                    _pagingBusyStateOwned = false;
+                }
+            }
+        }
+
+        private void RecoverUnstartedQueryExecution(bool uiPreparationStarted, bool isNextPage)
+        {
+            //No SQL was handed off. Never run the normal completion/transaction path here.
+            try
+            {
+                _threadQuery = null;
+                _queryStatus = QueryExecutionHandoffState.None;
+                _activeQueryExecutionRequest = null;
+                _queryMessageKind = QueryExecutionMessageKind.None;
+                _f7PendingEditorStructuralDdl = false;
+                _f7EditorTransactionCloseAction = string.Empty;
+
+                ResetLockingQueryExecutionState();
+
+                _isNextPageQuery = false;
+
+                if (isNextPage)
+                {
+                    _dtNextPage = null;
+                }
+
+                DetachQueryExecutionCompleted();
+
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
+
+                if (uiPreparationStarted)
+                {
+                    tmrExecTime.Enabled = false;
+                    tmrQueryTime.Enabled = false;
+
+                    //Keep automatic scroll paging disabled after a rejected/failed request.
+                    btnNextPage.Enabled = false;
+
+                    btnCancelQuery.Enabled = false;
+                    btnQuery.AccessibleDescription = string.Empty;
+                    btnQuery.Tag = string.Empty;
+                    c1TrueDBGrid1.Enabled = true;
+                    Cursor = Cursors.Default;
+                    c1TrueDBGrid1.Cursor = Cursors.Default;
+
+                    btnQuery.Enabled = !TransactionRecoveryState.Current.IsRequired;
+                    btnExecuteCurrentBlock.Enabled = !TransactionRecoveryState.Current.IsRequired;
+                }
+
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    btnQuery.Enabled = false;
+                    btnExecuteCurrentBlock.Enabled = false;
+                    btnNextPage.Enabled = false;
+                }
+                else if (isNextPage)
+                {
+                    btnNextPage.Enabled = false;
+                }
+            }
+            finally
+            {
+                if (uiPreparationStarted)
+                {
+                    _isBusy = false;
+                }
+
+                try
+                {
+                    RestoreQueryExecutionPagingBusyState();
+                }
+                finally
+                {
+                    _queryExecutionPreparing = false;
+                }
+            }
+        }
+
         private void ApplyQueryExecutionTimerBusyState()
         {
             _startTime = DateTime.Now;
@@ -24,6 +149,7 @@ namespace JasonQuery.UI.Forms
             if (!queryKind.IsQuery)
             {
                 ApplyBeforeNonQueryExecutionUiState(queryKind);
+
                 return;
             }
 
@@ -101,7 +227,8 @@ namespace JasonQuery.UI.Forms
         {
             //清除訊息
             UpdateMessage(string.Empty);
-            editorMessage.Tag = string.Empty;
+
+            _queryMessageKind = QueryExecutionMessageKind.None;
 
             lblInfo.Text = string.Empty;
             lblInfo.Tag = string.Empty;

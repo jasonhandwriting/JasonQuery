@@ -2180,4 +2180,7 @@
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryRequired" attribute="Text" name="无法确认原有数据库事务的最终执行结果。请先保留需要的未保存内容，并在确认事务状态之前，不要重试事务或继续修改数据。" />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCloseConsent" attribute="Text" name="无法确认原有数据库事务的最终执行结果。继续关闭 JasonQuery 将结束当前连接。请在重新连接后确认相关数据是否正确。是否继续关闭 JasonQuery？" />
   <language category="Global" class="Global" type="msg" id="TransactionRecoveryCleanupFailed" attribute="Text" name="当前连接未能完整释放，事务结果仍未确认。JasonQuery 关闭后，请重新连接并确认相关数据是否正确。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionCancelRequestedByUser" attribute="Text" name="用户已点击“取消”按钮，请求取消执行。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryCancelRequestOnly" attribute="Text" name="此条仅记录取消请求；各 SQL 语句的实际执行结果另有记录。" />
+  <language category="Global" class="Global" type="msg" id="SqlExecutionNonQueryOutcomeUnconfirmed" attribute="Text" name="SQL 语句的执行结果尚未确认。" />
 </JasonQuery>

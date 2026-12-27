@@ -11,15 +11,10 @@ namespace JasonQuery.UI.Forms
         {
             var errorInfo = ParseSqlExecuteErrorInfo(messageInfo);
 
-            if (_queryStatus == "Cancel")
-            {
-                ShowSqlExecuteCancelMessage(errorInfo);
-                return;
-            }
-
             if (string.IsNullOrEmpty(errorInfo.ExecutedSql)) //errorInfo.ExecutedSql 為空，表示錯誤不是在 ExecuteQuery() 攔截到的，不需要處理
             {
                 ShowSqlExecuteSimpleErrorMessage(errorInfo);
+
                 return;
             }
 
@@ -93,9 +88,7 @@ namespace JasonQuery.UI.Forms
                     positionResult.Length
                 );
 
-                editor.SelectionStart =
-                    positionResult.Position
-                    + positionResult.Length;
+                editor.SelectionStart = positionResult.Position + positionResult.Length;
             }
             else
             {

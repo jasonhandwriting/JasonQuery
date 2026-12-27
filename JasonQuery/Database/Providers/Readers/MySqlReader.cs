@@ -612,6 +612,7 @@ namespace JasonQuery.Database.Providers.Readers
                     var catalogSql = "SELECT COLLATION_NAME, CHARACTER_SET_NAME "
                                      + "FROM INFORMATION_SCHEMA.COLLATIONS "
                                      + "WHERE COLLATION_NAME = '" + collation + "'";
+
                     var catalogRows = 0;
                     var catalogCharset = string.Empty;
                     var catalogCollation = string.Empty;
@@ -1059,6 +1060,8 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteQueryPaged(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
             var startRow = 0;
             var pageLength = 0;
             var selectionStart = 0;
@@ -1076,7 +1079,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 25)
                 {
@@ -1119,6 +1122,11 @@ namespace JasonQuery.Database.Providers.Readers
                     //A separate KeyInfo probe would execute the locking SQL a second time. Automatic paging is also bypassed.
                     TryDisposeAndClearDataReader();
 
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -1130,6 +1138,11 @@ namespace JasonQuery.Database.Providers.Readers
                 {
                     //20241105 原廠建議，將 CommandBehavior.Default 改為 CommandBehavior.KeyInfo，可以獲取到更多資訊
                     //20250929 改為從第 0 筆開始取資料，只取 0筆 (目的是要取得 SchemaInfo)，取得後立即釋放資源
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     using (var schemaReader = _command.ExecutePageReader(CommandBehavior.KeyInfo, 0, 0))
                     {
                         //20250929 取得 SchemaInfo
@@ -1140,6 +1153,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                     //20250929 此處改用 CommandBehavior.Default，因為 CommandBehavior.KeyInfo 會強制生成 DataTable Constraint
                     //         可能會干擾 SQL 的查詢結果，尤其是複雜的 SQL (例如 JOIN 很多資料表)
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecutePageReader
                     (
                         CommandBehavior.Default,
@@ -1156,6 +1174,15 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (MySqlException ex)
             {
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1317);
+
+                if (executionRequest?.ProviderCancellationConfirmed == true)
+                {
+                    TryDisposeAndClearDataReader();
+
+                    dtQuerySchema = null;
+                }
+
                 position = 0;
                 errorCode = string.IsNullOrEmpty(ex.SqlState) ? string.Empty : $"ErrorCode: {ex.SqlState}\r\n";
                 errorHint = string.Empty;
@@ -1235,16 +1262,22 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderPagedQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
@@ -1407,6 +1440,8 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteQuery(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
             var selectionStart = 0;
             var positionAdjust = 0;
             var positionOffset = 0;
@@ -1422,7 +1457,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 15)
                 {
@@ -1462,6 +1497,11 @@ namespace JasonQuery.Database.Providers.Readers
                     //Obtain data and schema from the same execution. This avoids executing SELECT ... FOR UPDATE / locking table hints twice.
                     TryDisposeAndClearDataReader();
 
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -1472,6 +1512,11 @@ namespace JasonQuery.Database.Providers.Readers
                 else
                 {
                     //20250929 改為從第 0 筆開始取資料，只取 0筆 (目的是要取得 SchemaInfo)，取得後立即釋放資源
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     using (var schemaReader = _command.ExecutePageReader(CommandBehavior.KeyInfo, 0, 0))
                     {
                         //20250929 取得 SchemaInfo
@@ -1482,6 +1527,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                     //20250929 此處改用 CommandBehavior.Default，因為 CommandBehavior.KeyInfo 會強制生成 DataTable Constraint
                     //         可能會干擾 SQL 的查詢結果，尤其是複雜的 SQL (例如 JOIN 很多資料表)
+                    if (TryStopCancelledEditorQuery(executionRequest))
+                    {
+                        return;
+                    }
+
                     DataReader = _command.ExecuteReader
                     (
                         CommandBehavior.Default
@@ -1496,6 +1546,15 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (MySqlException ex)
             {
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1317);
+
+                if (executionRequest?.ProviderCancellationConfirmed == true)
+                {
+                    TryDisposeAndClearDataReader();
+
+                    dtQuerySchema = null;
+                }
+
                 position = 0;
                 errorMessage = ex.Message;
 
@@ -1526,16 +1585,22 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderQuery, accessibleDescription, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
@@ -1566,6 +1631,9 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void ExecuteNonQuery(object sqlQuery)
         {
+            var executionRequest = sqlQuery as QueryExecutionRequest;
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+            int? diagnosticBatchStatement = null;
             var i = 0;
             var selectionStart = 0;
             var affectedRows = 0;
@@ -1593,7 +1661,7 @@ namespace JasonQuery.Database.Providers.Readers
 
             try
             {
-                var temp = Convert.ToString(sqlQuery);
+                var temp = executionRequest?.Payload ?? Convert.ToString(sqlQuery);
 
                 if (temp.Length > 10 && temp.Length - temp.Replace(MyGlobal.Separator5, string.Empty).Length == 15)
                 {
@@ -1646,6 +1714,7 @@ namespace JasonQuery.Database.Providers.Readers
 
                                 for (i = 0; i < batchRunQty; i++)
                                 {
+                                    diagnosticBatchStatement = i + 1;
                                     dtStartTime = DateTime.Now;
                                     positionOffset = script.Statements[i].Offset;
                                     sqlExecuted = script.Statements[i].Text;
@@ -1679,11 +1748,16 @@ namespace JasonQuery.Database.Providers.Readers
 
                                     var batch = $"/*Batch {i + 1} of {batchRunQty}*/{sqlExecuted}";
                                     var seqNoTemp = $"{_sqlType}{seqNo}";
+                                    var historyMessage = executionRequest?.PrepareNonQueryHistoryMessage(result) ?? result;
 
-                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", result, batch, queryEditor, seqNoTemp);
+                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", historyMessage, batch, queryEditor, seqNoTemp);
+
+                                    executionRequest?.MarkNonQueryHistoryMessagePublished(historyMessage);
 
                                     MyGlobal.ProgressInsertInto = i + 1;
                                     Thread.Sleep(1);
+
+                                    diagnosticBatchStatement = null;
 
                                     if (MyGlobal.IsProgressCancel)
                                     {
@@ -1701,8 +1775,11 @@ namespace JasonQuery.Database.Providers.Readers
 
                                     var batch = $"/*Batch {i + 1} of {batchRunQty}*/";
                                     var seqNoTemp = $"{_sqlType}_Cancel{seqNo}";
+                                    var cancelHistoryMessage = executionRequest?.PrepareNonQueryHistoryMessage(temp) ?? temp;
 
-                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), "00:00.001", "00:00.001", affectedRows, "Cancel", temp, batch, queryEditor, seqNoTemp);
+                                    JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), "00:00.001", "00:00.001", affectedRows, "Cancel", cancelHistoryMessage, batch, queryEditor, seqNoTemp);
+
+                                    executionRequest?.MarkNonQueryHistoryMessagePublished(cancelHistoryMessage);
                                 }
                             }
                             finally
@@ -1799,8 +1876,11 @@ namespace JasonQuery.Database.Providers.Readers
                         MyGlobal.ExecuteNonQuerySqlHistoryScript = "OK";
 
                         var seqNoTemp = $"{_sqlType}{seqNo}";
+                        var historyMessage = executionRequest?.PrepareNonQueryHistoryMessage(result) ?? result;
 
-                        JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", result, sqlExecuted, queryEditor, seqNoTemp);
+                        JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Complete", historyMessage, sqlExecuted, queryEditor, seqNoTemp);
+
+                        executionRequest?.MarkNonQueryHistoryMessagePublished(historyMessage);
                     }
                 }
 
@@ -1821,6 +1901,8 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (MySqlException ex)
             {
+                executionRequest?.ObserveProviderCancellation(ex.Code == 1317);
+
                 if (batchRunQty > 0)
                 {
                     MyGlobal.ProgressInsertInto = batchRunQty; //for Batch Run
@@ -1843,20 +1925,35 @@ namespace JasonQuery.Database.Providers.Readers
                 var seqNoTemp = $"{_sqlType}{seqNo}";
 
                 //20240723 寫入 SQL 歷史記錄
-                JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, "Error", errorMessageTemp, batch, queryEditor, seqNoTemp);
+                if (executionRequest != null)
+                {
+                    MyGlobal.ExecuteNonQuerySqlHistoryScript = "OK";
+                }
+
+                var errorHistoryMessage = executionRequest?.PrepareNonQueryHistoryMessage(errorMessageTemp) ?? errorMessageTemp;
+
+                JasonQueryRepository.UpdateSqlHistory(JasonQueryRepository.DbMotherPid, MyGlobal.DateTimeNowfff(), queryTime, queryTime, affectedRows, executionRequest?.ProviderCancellationConfirmed == true ? "Cancel" : "Error", errorHistoryMessage, batch, queryEditor, seqNoTemp);
+
+                executionRequest?.MarkNonQueryHistoryMessagePublished(errorHistoryMessage);
             }
             catch (InvalidOperationException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (ExternalException ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, DataSourceType.MySql, SqlExecutionFailureStage.ReaderNonQuery, accessibleDescription, batchStatementNumber: diagnosticBatchStatement, startedTimestamp: diagnosticStartedTimestamp);
+
                 position = 0;
                 errorMessage = ex.Message;
             }
@@ -1943,8 +2040,7 @@ namespace JasonQuery.Database.Providers.Readers
                 return 0;
             }
 
-            if (!TryReadVerifiedColumnDefinitionOnConnection(expectedConnectionId, preview.DatabaseName, preview.TableName, preview.ColumnName,
-                 out var live, out var metadataError))
+            if (!TryReadVerifiedColumnDefinitionOnConnection(expectedConnectionId, preview.DatabaseName, preview.TableName, preview.ColumnName, out var live, out var metadataError))
             {
                 errorMessage = string.IsNullOrEmpty(metadataError) ? "F7U3C4B3B2_METADATA_UNVERIFIED" : metadataError;
                 return 0;
@@ -2229,6 +2325,7 @@ namespace JasonQuery.Database.Providers.Readers
                     affectedRows = _command.ExecuteNonQuery();
 
                     GetResultString(statementType, GetFirstWord(scriptText), affectedRows, out _sqlStatementType, scriptText);
+
                     DatabaseTransactionStatePolicy.Apply
                     (
                         DataSourceType.MySql,
@@ -2739,6 +2836,20 @@ namespace JasonQuery.Database.Providers.Readers
                 () => ConnectTo(connectionString),
                 out errorMessage
             );
+        }
+
+        private bool TryStopCancelledEditorQuery(QueryExecutionRequest executionRequest)
+        {
+            if (executionRequest?.IsCancellationRequested != true)
+            {
+                return false;
+            }
+
+            //A skipped data dispatch must not publish a previous Reader or the metadata probe's schema.
+            TryDisposeAndClearDataReader();
+
+            dtQuerySchema = null;
+            return true;
         }
 
         private bool TryDisposeAndClearDataReader()

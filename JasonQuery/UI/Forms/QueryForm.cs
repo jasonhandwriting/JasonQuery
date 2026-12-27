@@ -96,8 +96,6 @@ namespace JasonQuery.UI.Forms
         private FindAndReplace _findAndReplace; //20230629 加入 FindAndReplace 功能
         private Thread _threadQuery;
 
-        private delegate void BindDatagrid();
-
         private int _shiftMouseLeftDownX = -1;
         private int _shiftMouseLeftDownY = -1;
 
@@ -122,7 +120,10 @@ namespace JasonQuery.UI.Forms
         private DataTable _dtExportedSchemaTable; //承接查詢時所儲存的 SchemaTable
         private DataTable _dtSqlNavigatorTable;
 
-        private string _queryStatus = string.Empty; //20191212 記錄查詢狀態
+        private QueryExecutionHandoffState _queryStatus;
+        private QueryExecutionMessageKind _queryMessageKind;
+        private QueryExecutionRequest _activeQueryExecutionRequest;
+        private bool IsQueryCancellationRequested => _activeQueryExecutionRequest?.IsCancellationRequested == true;
         private string _sqlWhenError = string.Empty; //20200220 記錄發生錯誤時的 SQL
 
         private bool _isGridZooming;
@@ -784,37 +785,52 @@ namespace JasonQuery.UI.Forms
 
         private void NextPage(int col = -1, int row = -1)
         {
-            if (btnCancelQuery.Enabled)
+            if (_isBusy || btnCancelQuery.Enabled)
             {
                 return; //「正在執行查詢指令」，忽略！
             }
 
-            Application.UseWaitCursor = true;
-            c1DockingTab1.Enabled = false;
-
-            _nextPageCol = col == -1 ? c1TrueDBGrid1.Col : col;
-            _nextPageRow = row == -1 ? c1TrueDBGrid1.Row : row;
-
-            _isNextPageQuery = true; //分頁查詢！
-            btnCancelQuery.Tag = string.Empty;
-            MyGlobal.ExecuteNonQuerySqlHistoryScript = string.Empty;
+            if (_threadQuery != null || _queryExecutionPreparing || _pagingBusyStateOwned || !btnNextPage.Enabled)
+            {
+                return;
+            }
 
             var c1Grid = GetWhichGrid();
-            var sql = c1Grid.AccessibleDescription;
-
-            _dtNextPage = c1Grid.GetDataTableSourceOrNull();
+            var sql = c1Grid?.AccessibleDescription;
 
             if (string.IsNullOrEmpty(sql))
             {
                 return;
             }
 
-            _nextPageScale += 0.5;
+            var nextPageData = c1Grid.GetDataTableSourceOrNull();
+
+            if (nextPageData == null)
+            {
+                return;
+            }
+
+            _nextPageCol = col == -1 ? c1TrueDBGrid1.Col : col;
+            _nextPageRow = row == -1 ? c1TrueDBGrid1.Row : row;
+            _dtNextPage = nextPageData;
+            _isNextPageQuery = true; //分頁查詢！
+            MyGlobal.ExecuteNonQuerySqlHistoryScript = string.Empty;
+
             ExecuteQuery(sql, _isNextPageQuery);
         }
 
         private void btnQuery_Click(object sender, EventArgs e)
         {
+            if (_isBusy || _threadQuery != null)
+            {
+                return;
+            }
+
+            if (_queryExecutionPreparing || _pagingBusyStateOwned)
+            {
+                return;
+            }
+
             _isNextPageQuery = false;
             _lastTimeOffset = 0;
 
@@ -822,6 +838,7 @@ namespace JasonQuery.UI.Forms
             lblSummaryValue.Text = "0";
             lblCountValue.Text = "0";
             lblAverageValue.Text = "0";
+            btnNextPage.Enabled = false;
             c1TrueDBGrid1.DataSource = _dtNullTable;
 
             //正常查詢，從 第0頁 開始
@@ -833,21 +850,42 @@ namespace JasonQuery.UI.Forms
             _dtNextPage = null;
 
             _nextPageScale = 1;
-            btnCancelQuery.Tag = string.Empty;
             MyGlobal.ExecuteNonQuerySqlHistoryScript = string.Empty;
+
             ExecuteQuery();
         }
 
         private void ExecuteQuery(string sql = "", bool isNextPage = false, bool isIndicator = true)
         {
-            if (TransactionRecoveryState.Current.IsRequired)
+            if (_isBusy || _threadQuery != null)
             {
-                MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
+            if (_queryExecutionPreparing || _pagingBusyStateOwned)
+            {
+                return;
+            }
+
+            var executionHandedOff = false;
+            var uiPreparationStarted = false;
+
+            Exception executionFailure = null;
+
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
+
+            _queryExecutionPreparing = true;
+
             try
             {
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                _isNextPageQuery = isNextPage;
+
                 var textContext = ResolveQueryExecutionText(sql);
 
                 //20260501 將查詢前的處理整理成 context
@@ -865,6 +903,7 @@ namespace JasonQuery.UI.Forms
                 }
 
                 _f7PendingEditorStructuralDdl = false;
+                uiPreparationStarted = true;
 
                 InitializeQueryExecutionState();
                 PrepareQueryExecutionBaseState(runContext.QueryText, isNextPage);
@@ -890,6 +929,10 @@ namespace JasonQuery.UI.Forms
 
                 //20260501 查詢前 UI 狀態套用, 處理 SQL History
                 ApplyQueryExecutionTimerBusyState();
+
+                //Only authorized execution owns the paging cursor/result-tab state.
+                ApplyQueryExecutionPagingBusyState(isNextPage);
+
                 ApplyBeforeQueryExecutionUiState(runContext.QueryKind, runContext.QueryText);
                 ApplyQueryExecutionButtonsBusyState();
                 ApplyQueryExecutionMessageState();
@@ -902,24 +945,12 @@ namespace JasonQuery.UI.Forms
 
                 if (string.IsNullOrEmpty(runContext.PayloadText))
                 {
-                    ResetLockingQueryExecutionState();
                     return;
                 }
 
                 //20260501 確認連線, 註冊 QueryCompleted
                 if (!TryPrepareQueryExecutionReader())
                 {
-                    ResetLockingQueryExecutionState();
-
-                    if (TransactionRecoveryState.Current.IsRequired)
-                    {
-                        tmrExecTime.Enabled = false;
-                        tmrQueryTime.Enabled = false;
-                        _isBusy = false;
-                        btnCancelQuery.Enabled = false;
-                        c1TrueDBGrid1.Enabled = true;
-                    }
-
                     return;
                 }
 
@@ -928,28 +959,66 @@ namespace JasonQuery.UI.Forms
 
                 //20260501 建立執行 SQL 並啟動查詢執行緒
                 CaptureF7EditorStructuralDdlIntent(runContext.QueryText, runContext.QueryKind.IsQuery);
-                StartQueryExecutionThread(runContext.PayloadText, runContext.QueryKind);
+
+                if (TransactionRecoveryState.Current.IsRequired)
+                {
+                    MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                executionHandedOff = StartQueryExecutionThread(runContext.PayloadText, runContext.QueryKind, runContext.QueryText);
+
+                if (executionHandedOff)
+                {
+                    _queryExecutionPreparing = false;
+
+                    if (isNextPage)
+                    {
+                        _nextPageScale += 0.5;
+                    }
+                }
             }
-            catch (Exception ex)
+            catch (Exception error)
             {
-                ResetLockingQueryExecutionState();
+                SqlExecutionFailureDiagnostics.Report(error, _currentSourceType, SqlExecutionFailureStage.QueryPreparationOrThreadStart, startedTimestamp: diagnosticStartedTimestamp, getTabIdentity: () => AccessibleDescription);
+
+                executionFailure = error;
+            }
+            finally
+            {
+                if (!executionHandedOff)
+                {
+                    RecoverUnstartedQueryExecution(uiPreparationStarted, isNextPage);
+                }
+            }
+
+            //Restore the undispatched operation's UI before presenting the original exception.
+            if (executionFailure is Exception ex)
+            {
                 ShowExceptionMessage(ex);
             }
         }
 
         private void btnCancelQuery_Click(object sender, EventArgs e)
         {
+            //A cancellation request is not a completed execution. Keep ownership until the Reader callback has finished and the worker has exited.
+            if (_threadQuery == null || !_threadQuery.IsAlive || _queryStatus != QueryExecutionHandoffState.None)
+            {
+                return;
+            }
+
             var message = string.Empty;
 
-            _queryStatus = "Cancel";
             btnQuery.Tag = string.Empty;
-            btnCancelQuery.Tag = "Cancel";
-            lblInfo.Text = LocalizationHelper.GetLanguageString("Execution aborted...", "form", GetType().Name, "msg", "ExecutionAborted", "Text");
+            _activeQueryExecutionRequest?.RequestCancellation();
 
+            //The request also permits cancellation during local Grid preparation.
             if (!tmrQueryTime.Enabled)
             {
                 return;
             }
+
+            var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
 
             try
             {
@@ -991,6 +1060,7 @@ namespace JasonQuery.UI.Forms
             }
             catch (Exception ex)
             {
+                SqlExecutionFailureDiagnostics.Report(ex, _currentSourceType, SqlExecutionFailureStage.CancellationRequest, startedTimestamp: diagnosticStartedTimestamp, getTabIdentity: () => AccessibleDescription);
                 ShowExceptionMessage(ex);
             }
         }
@@ -999,42 +1069,37 @@ namespace JasonQuery.UI.Forms
         {
             if (InvokeRequired)
             {
-                var d = new BindDatagrid(BindDataGridHandler);
+                var diagnosticStartedTimestamp = SqlExecutionFailureDiagnostics.CaptureStartTimestamp();
 
-                Invoke(d);
+                try
+                {
+                    //The shared Reader can also notify other execution routes.
+                    //Only this QueryForm's active worker may hand off its result.
+                    if (_threadQuery != null && Thread.CurrentThread.ManagedThreadId == _threadQuery.ManagedThreadId)
+                    {
+                        Invoke(new Action(QueryCompleted));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    //Synchronous Invoke propagates a UI callback failure back here. Keep the existing diagnostic boundary exactly once.
+                    SqlExecutionFailureDiagnostics.Report(ex, _currentSourceType, SqlExecutionFailureStage.CompletionNotification, startedTimestamp: diagnosticStartedTimestamp, getTabIdentity: () => InvokeRequired ? null : AccessibleDescription);
+                    throw;
+                }
+
+                return;
             }
-            else
+
+            if (_threadQuery == null || !_threadQuery.IsAlive || _queryStatus != QueryExecutionHandoffState.None)
             {
-                BindDataGridHandler();
+                return;
             }
 
-            _threadQuery = null;
+            BindDataGridHandler();
+            DetachQueryExecutionCompleted();
 
-            switch (_currentSourceType)
-            {
-                case DataSourceType.Oracle:
-                    {
-                        MyGlobal.OracleReader.QueryCompleted -= QueryCompleted;
-                        break;
-                    }
-                case DataSourceType.PostgreSql:
-                    {
-                        MyGlobal.PostgreSqlReader.QueryCompleted -= QueryCompleted;
-                        break;
-                    }
-                case DataSourceType.SqlServer:
-                    {
-                        MyGlobal.SqlServerReader.QueryCompleted -= QueryCompleted;
-                        break;
-                    }
-                case DataSourceType.MySql:
-                    {
-                        MyGlobal.MySqlReader.QueryCompleted -= QueryCompleted;
-                        break;
-                    }
-            }
-
-            _queryStatus = "Complete"; //20191212
+            //The receipt is published on the UI thread. The worker still owns the synchronous callback until Invoke returns, so keep its reference.
+            _queryStatus = QueryExecutionHandoffState.CompletionReceived;
         }
 
         private void BindDataGridHandler()
@@ -1169,7 +1234,7 @@ namespace JasonQuery.UI.Forms
 
                             dtSortedData.Rows.Add(rowData);
 
-                            if (TextHelper.GetSafeString(btnCancelQuery.Tag) == "Cancel")
+                            if (IsQueryCancellationRequested)
                             {
                                 break;
                             }
@@ -1218,7 +1283,7 @@ namespace JasonQuery.UI.Forms
                         DateTimeFormat = $"{MyLibrary.DateFormat} HH:mm:ss",
                         NullDisplayText = string.Equals(MyLibrary.GridNullShowAs, "NONE", StringComparison.OrdinalIgnoreCase) ? string.Empty : MyLibrary.GridNullShowAs,
                         LargeTextPreviewLength = AppConfigHelper.LargeTextPreviewLength,
-                        IsCancellationRequested = () => TextHelper.GetSafeString(btnCancelQuery.Tag) == "Cancel",
+                        IsCancellationRequested = () => IsQueryCancellationRequested,
                         TruncatedText = LocalizationHelper.GetLanguageString("…(truncated)", "Global", "Global", "msg", "Truncated…", "Text")
                     };
 
@@ -2184,8 +2249,8 @@ namespace JasonQuery.UI.Forms
 
                     TransferValueToMainForm($"SQLServerSwitchOKDatabaseByUseCommand`{AccessibleDescription}");
 
-                    //20220805 切換資料庫，Tag = "NonQuery"，最後會直接切換到「tabMessage」頁籤
-                    editorMessage.Tag = "NonQuery";
+                    //20220805 切換資料庫，NonQuery 狀態，最後會直接切換到「tabMessage」頁籤
+                    _queryMessageKind = QueryExecutionMessageKind.NonQuery;
                 }
             }
 
@@ -2310,8 +2375,8 @@ namespace JasonQuery.UI.Forms
 
                     TransferValueToMainForm($"MySQLSwitchOKDatabaseByUseCommand`{AccessibleDescription}");
 
-                    //20220805 切換資料庫，Tag = "NonQuery"，最後會直接切換到「tabMessage」頁籤
-                    editorMessage.Tag = "NonQuery";
+                    //20220805 切換資料庫，NonQuery 狀態，最後會直接切換到「tabMessage」頁籤
+                    _queryMessageKind = QueryExecutionMessageKind.NonQuery;
                 }
             }
             else if (MyGlobal.GlobalTemp.StartsWith($"SQLExecuteAffected{MyGlobal.Separator}", StringComparison.Ordinal)) //執行「異動的 SQL」，取得異動的筆數
@@ -2342,12 +2407,12 @@ namespace JasonQuery.UI.Forms
                     //20240903 如果異動的筆數為 0筆，不更新狀態
                     if (temp3 == "0 row updated.")
                     {
-                        editorMessage.Tag = "NonQuery0Row";
+                        _queryMessageKind = QueryExecutionMessageKind.NonQuery0Row;
                         btnQuery.AccessibleDescription = string.Empty;
                     }
                     else
                     {
-                        editorMessage.Tag = "NonQuery";
+                        _queryMessageKind = QueryExecutionMessageKind.NonQuery;
                     }
 
                     editorMessage.LineScroll(editorMessage.Lines.Count, 0);
@@ -2364,7 +2429,7 @@ namespace JasonQuery.UI.Forms
 
                     //The Reader acknowledgement is produced only after ExecuteNonQuery returns normally.
                     //A cancelled or failed batch must not clear the transaction's pending state.
-                    var cancellationRequested = string.Equals(TextHelper.GetSafeString(btnCancelQuery.Tag), "CANCEL", StringComparison.OrdinalIgnoreCase) || MyGlobal.IsProgressCancel || string.Equals(TextHelper.GetSafeString(editorMessage.Tag), "ERROR", StringComparison.OrdinalIgnoreCase);
+                    var cancellationRequested = IsQueryCancellationRequested || MyGlobal.IsProgressCancel || _queryMessageKind == QueryExecutionMessageKind.Error;
 
                     var completion = EditorStatementCompletionPolicy.Evaluate
                     (
@@ -2626,13 +2691,16 @@ namespace JasonQuery.UI.Forms
                 RequestOpenExternalFileInNewTab(temp);
             }
 
-            if (string.IsNullOrEmpty(_queryStatus))
+            if (_queryStatus != QueryExecutionHandoffState.CompletionReceived || _threadQuery == null || _threadQuery.IsAlive)
             {
                 return;
             }
 
-            //20210529 SQL 指令執行結束, _sQueryStatus == "Complete"
-            //可能是沒錯誤正常結束，也可能是有錯誤；都會是 "Complete"
+            //Consume the receipt once without joining a worker on the UI thread.
+            //Keep _isBusy until the existing terminal UI/transaction handling ends.
+            _threadQuery = null;
+
+            //CompletionReceived is a worker handoff receipt, never a successful SQL outcome.
 
             _endTime = DateTime.Now;
             lblExecTime.Tag = MyGlobal.DateDiff(_startTime, _endTime);
@@ -2668,16 +2736,17 @@ namespace JasonQuery.UI.Forms
                 }
             }
 
-            var result = _queryStatus;
+            var messageKind = _queryMessageKind;
+            var cancellationRequestedByUser = IsQueryCancellationRequested;
+            var isQuery = _activeQueryExecutionRequest?.IsQuery == true;
+            var historyKind = QueryExecutionHistoryPolicy.ResolveHistoryKind(messageKind, _activeQueryExecutionRequest?.ProviderCancellationConfirmed == true);
+            var result = QueryExecutionHistoryPolicy.ResolveResult(historyKind, cancellationRequestedByUser, isQuery);
             var message = string.Empty;
-            var resultTagUpper = TextHelper.GetSafeString(editorMessage.Tag).ToUpper();
-            var temp0 = editorMessage.Text.Replace("\r\n", "\r\n--");
 
-            switch (resultTagUpper)
+            switch (messageKind)
             {
-                case "ERROR":
+                case QueryExecutionMessageKind.Error:
                     {
-                        result = "Error";
                         message = editorMessage.Text;
 
                         if (IsPostgreSql && !DatabaseSqlExecutor.UseAutoRollback)
@@ -2687,8 +2756,8 @@ namespace JasonQuery.UI.Forms
 
                         break;
                     }
-                //非查詢模式，且沒有發生錯誤
-                case "NONQUERY":
+                case QueryExecutionMessageKind.Cancel:
+                case QueryExecutionMessageKind.NonQuery:
                     {
                         message = editorMessage.Text;
                         break;
@@ -2699,39 +2768,66 @@ namespace JasonQuery.UI.Forms
                     }
             }
 
-            //Begin:更新 SQL History
-            temp = result == "Error" ? _sqlWhenError : editor.SelectedText;
+            if (result == "Cancel")
+            {
+                lblInfo.Text = LocalizationHelper.GetLanguageString("Execution aborted...", "form", GetType().Name, "msg", "ExecutionAborted", "Text");
+            }
+
+            //Begin:更新 SQL History. Capture the SQL from this dispatch, not a later editor selection.
+            temp = cancellationRequestedByUser && _activeQueryExecutionRequest != null
+                   ? _activeQueryExecutionRequest.ExecutedSql
+                   : (result == "Error" ? _sqlWhenError : editor.SelectedText);
 
             if (string.IsNullOrEmpty(temp))
             {
                 temp = editor.Text;
             }
 
-            if (!string.IsNullOrEmpty(MyGlobal.ExecuteNonQuerySqlHistoryScript))
+            var newMessage = message;
+            var cancellationNote = _activeQueryExecutionRequest?.UserCancellationNote ?? QueryExecutionHistoryPolicy.UserCancellationNote;
+
+            if (messageKind != QueryExecutionMessageKind.Error)
             {
-                //20201124 不在此處寫入 JasonQuery.db，因為效率太差了 (改在執行當下逐筆寫入)
-                MyGlobal.ExecuteNonQuerySqlHistoryScript = string.Empty;
+                var temp00 = string.IsNullOrEmpty(_queryTextParametersMapping) ? string.Empty : $"\r\n\r\n{_queryTextParametersMapping}";
+
+                newMessage = string.IsNullOrEmpty(message) ? _queryTextParametersMapping : $"{message}{temp00}";
+            }
+
+            if (cancellationRequestedByUser && !isQuery && messageKind == QueryExecutionMessageKind.None)
+            {
+                newMessage = QueryExecutionHistoryPolicy.AddUserCancellationNote(newMessage, true, cancellationNote);
+                newMessage += "\r\n" + LocalizationHelper.GetLanguageString(QueryExecutionHistoryPolicy.NonQueryOutcomeUnconfirmedNote, "Global", "Global", "msg", "SqlExecutionNonQueryOutcomeUnconfirmed", "Text");
             }
             else
             {
-                var newMessage = string.Empty;
+                newMessage = QueryExecutionHistoryPolicy.AddUserCancellationNote(newMessage, cancellationRequestedByUser, cancellationNote);
+            }
 
-                if (result == "Error")
+            if (!string.IsNullOrEmpty(MyGlobal.ExecuteNonQuerySqlHistoryScript))
+            {
+                //Reader owns statement History. Do not write a second execution result.
+                MyGlobal.ExecuteNonQuerySqlHistoryScript = string.Empty;
+
+                if (cancellationRequestedByUser && !isQuery && _activeQueryExecutionRequest?.NonQueryHistoryNotePublished != true)
                 {
-                    newMessage = message;
-                }
-                else
-                {
-                    var temp00 = string.IsNullOrEmpty(_queryTextParametersMapping) ? string.Empty : $"\r\n\r\n{_queryTextParametersMapping}";
+                    //A click can arrive after the Reader's last History row, but before completion.
+                    //Record just the request; do not replace or duplicate the actual statement outcome.
+                    var requestOnlyNote = LocalizationHelper.GetLanguageString(QueryExecutionHistoryPolicy.NonQueryRequestOnlyNote, "Global", "Global", "msg", "SqlExecutionNonQueryCancelRequestOnly", "Text");
+                    var requestOnlyMessage = QueryExecutionHistoryPolicy.AddUserCancellationNote(requestOnlyNote, true, cancellationNote);
 
-                    newMessage = string.IsNullOrEmpty(message) ? _queryTextParametersMapping : $"{message}{temp00}";
+                    UpdateSqlHistory(0, "Cancel", requestOnlyMessage, temp);
                 }
+            }
+            else
+            {
+                //An unexpected nonquery failure may not have created a statement row. Keep the original error route.
+                var historyRows = result == "Cancel" && isQuery && messageKind == QueryExecutionMessageKind.None ? 0 : c1TrueDBGrid1.Splits[_splitsIndex].Rows.Count;
 
-                UpdateSqlHistory(c1TrueDBGrid1.Splits[_splitsIndex].Rows.Count, result, newMessage, temp);
+                UpdateSqlHistory(historyRows, result, newMessage, temp);
             }
             //End:更新 SQL History
 
-            _queryStatus = string.Empty;
+            _queryStatus = QueryExecutionHandoffState.None;
 
             //控制按鈕程式碼，要寫在後面
             var value = c1TrueDBGrid1.Splits[_splitsIndex].Rows.Count != 0;
@@ -2739,26 +2835,29 @@ namespace JasonQuery.UI.Forms
             cboFindGrid.Enabled = value;
             btnExportToFile.Enabled = value;
 
-            var messageTag = TextHelper.GetSafeString(editorMessage.Tag);
-            var cancelQueryTag = TextHelper.GetSafeString(btnCancelQuery.Tag);
+            if (messageKind == QueryExecutionMessageKind.Cancel || cancellationRequestedByUser)
+            {
+                //A cancelled/partially rendered page must not trigger another page through the final Grid scroll restoration.
+                btnNextPage.Enabled = false;
+            }
 
-            if (string.Equals(messageTag, "NONQUERY", StringComparison.OrdinalIgnoreCase) || string.Equals(messageTag, "NONQUERY0ROW", StringComparison.OrdinalIgnoreCase))
+            if (messageKind == QueryExecutionMessageKind.NonQuery || messageKind == QueryExecutionMessageKind.NonQuery0Row)
             {
                 c1TrueDBGrid1.DataSource = _dtNullTable;
                 c1DockingTab1.SelectedTab = tabMessage;
             }
-            else if (string.Equals(messageTag, "CANCEL", StringComparison.OrdinalIgnoreCase))
+            else if (messageKind == QueryExecutionMessageKind.Cancel)
             {
                 c1DockingTab1.SelectedTab = tabMessage;
             }
-            else if (string.Equals(cancelQueryTag, "CANCEL", StringComparison.OrdinalIgnoreCase))
+            else if (cancellationRequestedByUser && messageKind != QueryExecutionMessageKind.Error)
             {
-                UpdateMessage("canceling statement due to user request");
+                UpdateMessage(isQuery ? "canceling statement due to user request" : QueryExecutionHistoryPolicy.UserCancellationNote);
 
                 c1TrueDBGrid1.DataSource = _dtNullTable;
                 c1DockingTab1.SelectedTab = tabMessage;
             }
-            else if (!string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase))
+            else if (messageKind != QueryExecutionMessageKind.Error)
             {
                 //查無任何資料的處理
                 if (c1TrueDBGrid1.IsDataTableSourceNullOrEmpty())
@@ -2851,10 +2950,9 @@ namespace JasonQuery.UI.Forms
                 btnNextPage.Tag = (nextPageTagValue + paginationOnTagValue).ToString();
             }
 
-            var cancelledNonQueryHandled = TryHandleCancelledNonQueryCompletion(cancelQueryTag);
+            var cancelledNonQueryHandled = TryHandleCancelledNonQueryCompletion(cancellationRequestedByUser);
 
-            if (!TransactionRecoveryState.Current.IsRequired && !cancelledNonQueryHandled && (TextHelper.IsNullOrEmptyTag(editorMessage.Tag)
-                || !string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase)))
+            if (!TransactionRecoveryState.Current.IsRequired && !cancelledNonQueryHandled && messageKind != QueryExecutionMessageKind.Error)
             {
                 var result2Upper = btnQuery.AccessibleDescription.ToUpper();
 
@@ -2868,7 +2966,7 @@ namespace JasonQuery.UI.Forms
                         }
                 }
             }
-            else if (!TransactionRecoveryState.Current.IsRequired && IsPostgreSql && string.Equals(messageTag, "ERROR", StringComparison.OrdinalIgnoreCase))
+            else if (!TransactionRecoveryState.Current.IsRequired && IsPostgreSql && messageKind == QueryExecutionMessageKind.Error)
             {
                 //PostgreSQL 執行有錯誤：傳遞資訊至 MainForm，每個 QueryForm 全部中斷連線
                 //20220804 PostgreSQL 如果使用者有設定「Auto Rollback on error」，才需要中斷連線！
@@ -2880,6 +2978,8 @@ namespace JasonQuery.UI.Forms
 
             ResetLockingQueryExecutionState();
 
+            _activeQueryExecutionRequest = null;
+
             _isBusy = false;
 
             btnQuery.Enabled = !TransactionRecoveryState.Current.IsRequired;
@@ -2888,24 +2988,30 @@ namespace JasonQuery.UI.Forms
 
             if (_isNextPageQuery)
             {
-                c1TrueDBGrid1.ScrollGrid(0, c1TrueDBGrid1.Splits[_splitsIndex].Rows.Count);
-                _lastRowOffset = c1TrueDBGrid1.Splits[_splitsIndex].VerticalOffset;
+                try
+                {
+                    c1TrueDBGrid1.ScrollGrid(0, c1TrueDBGrid1.Splits[_splitsIndex].Rows.Count);
 
-                c1TrueDBGrid1.Row = _nextPageRow;
-                c1TrueDBGrid1.Col = _nextPageCol;
-                c1TrueDBGrid1.Select();
+                    _lastRowOffset = c1TrueDBGrid1.Splits[_splitsIndex].VerticalOffset;
 
-                //記錄目前 scroll bar 的位置
-                c1TrueDBGrid1.ScrollGrid(0, _nextPageRow);
-                _lastTimeOffset = c1TrueDBGrid1.Splits[_splitsIndex].VerticalOffset;
+                    c1TrueDBGrid1.Row = _nextPageRow;
+                    c1TrueDBGrid1.Col = _nextPageCol;
+                    c1TrueDBGrid1.Select();
 
-                //重新再移動一次
-                c1TrueDBGrid1.Row = _nextPageRow;
-                c1TrueDBGrid1.Col = _nextPageCol;
-                c1TrueDBGrid1.Select();
+                    //記錄目前 scroll bar 的位置
+                    c1TrueDBGrid1.ScrollGrid(0, _nextPageRow);
 
-                Application.UseWaitCursor = false;
-                c1DockingTab1.Enabled = true;
+                    _lastTimeOffset = c1TrueDBGrid1.Splits[_splitsIndex].VerticalOffset;
+
+                    //重新再移動一次
+                    c1TrueDBGrid1.Row = _nextPageRow;
+                    c1TrueDBGrid1.Col = _nextPageCol;
+                    c1TrueDBGrid1.Select();
+                }
+                finally
+                {
+                    RestoreQueryExecutionPagingBusyState();
+                }
             }
             else
             {

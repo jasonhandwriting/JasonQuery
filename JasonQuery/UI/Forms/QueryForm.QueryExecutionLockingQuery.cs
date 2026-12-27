@@ -69,6 +69,7 @@ namespace JasonQuery.UI.Forms
             if (result != DialogResult.Yes)
             {
                 ResetLockingQueryExecutionState();
+
                 return false;
             }
 
@@ -98,7 +99,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            var cancellationRequested = string.Equals(TextHelper.GetSafeString(btnCancelQuery.Tag), "Cancel", StringComparison.OrdinalIgnoreCase);
+            var cancellationRequested = IsQueryCancellationRequested;
             var querySucceeded = loadResult != null && !loadResult.HasError && !cancellationRequested;
 
             var decision = DatabaseLockingQueryCompletionPolicy.Evaluate

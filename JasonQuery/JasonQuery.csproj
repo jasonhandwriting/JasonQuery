@@ -348,6 +348,8 @@
     <Compile Include="Core\Database\DmlPreview\DmlPreviewWhereConditionResult.cs" />
     <Compile Include="Core\Database\DmlPreview\DmlPreviewWhereConditionSource.cs" />
     <Compile Include="Core\Database\Execution\SqlExecuteErrorPayload.cs" />
+    <Compile Include="Core\Database\Execution\SqlExecutionFailureDiagnostics.cs" />
+    <Compile Include="Core\Database\Execution\QueryExecutionRequest.cs" />
     <Compile Include="Core\Database\Execution\SchemaDirtyPolicy.cs" />
     <Compile Include="Core\Database\Execution\EditorTransactionCommandPolicy.cs" />
     <Compile Include="Core\Database\Execution\SchemaChangeDdlClassifier.cs" />

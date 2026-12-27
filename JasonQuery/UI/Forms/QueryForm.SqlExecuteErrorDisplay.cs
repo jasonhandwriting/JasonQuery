@@ -1,27 +1,17 @@
 ﻿//負責 Message Tab 顯示與詳細錯誤訊息組裝
 
+using JasonQuery.Core.Database.Execution;
+
 namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
-        private const string SqlExecuteMessageTagError = "error";
-        private const string SqlExecuteMessageTagCancel = "cancel";
-
-        private void ShowSqlExecuteCancelMessage(SqlExecuteErrorInfo errorInfo)
-        {
-            ApplySqlExecuteMessageToMessageTab
-            (
-                BuildSqlExecuteCancelMessage(errorInfo),
-                SqlExecuteMessageTagCancel
-            );
-        }
-
         private void ShowSqlExecuteSimpleErrorMessage(SqlExecuteErrorInfo errorInfo)
         {
             ApplySqlExecuteMessageToMessageTab
             (
                 BuildSqlExecuteSimpleErrorMessage(errorInfo),
-                SqlExecuteMessageTagError
+                QueryExecutionMessageKind.Error
             );
         }
 
@@ -34,30 +24,21 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
-            SelectSqlExecuteMessageTab(SqlExecuteMessageTagError);
+            SelectSqlExecuteMessageTab(QueryExecutionMessageKind.Error);
+
             return true;
         }
 
-        private void ApplySqlExecuteMessageToMessageTab(string message, string tag)
+        private void ApplySqlExecuteMessageToMessageTab(string message, QueryExecutionMessageKind kind)
         {
             UpdateMessage(message);
-            SelectSqlExecuteMessageTab(tag);
+            SelectSqlExecuteMessageTab(kind);
         }
 
-        private void SelectSqlExecuteMessageTab(string tag)
+        private void SelectSqlExecuteMessageTab(QueryExecutionMessageKind kind)
         {
             c1DockingTab1.SelectedTab = tabMessage;
-            editorMessage.Tag = tag;
-        }
-
-        private string BuildSqlExecuteCancelMessage(SqlExecuteErrorInfo errorInfo)
-        {
-            if (errorInfo == null)
-            {
-                return "ErrorMsg: ";
-            }
-
-            return $"{errorInfo.ErrorCode}ErrorMsg: {errorInfo.ErrorMessage}";
+            _queryMessageKind = kind;
         }
 
         private string BuildSqlExecuteSimpleErrorMessage(SqlExecuteErrorInfo errorInfo)
