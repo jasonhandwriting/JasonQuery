@@ -112,7 +112,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var classify = CompactBody(main, "private static bool IsQueryEditorOpeningFunction(");
 
             Assert.IsTrue(create.Contains("IsQueryEditorOpeningFunction(functionName)"));
-            Assert.IsTrue(create.Contains("newFileOpeningVisualScope(this)") && create.Contains("!_deferFileOpeningPaint") && create.Contains("!_isClosingTabPages") && create.Contains("!_isClosingApplication"), "Single editor opening may enter the existing busy/defer scope, but not over an existing close or opening.");
+            Assert.IsTrue(create.Contains("newFileOpeningVisualScope(this,opensFile)") && create.Contains("!_deferFileOpeningPaint") && create.Contains("!_isClosingTabPages") && create.Contains("!_isClosingApplication"), "Single editor opening may enter the existing busy/defer scope, but not over an existing close or opening.");
 
             AssertBefore(create, "usingvaropeningRedrawScope=", "CreateNewTabCore(");
 

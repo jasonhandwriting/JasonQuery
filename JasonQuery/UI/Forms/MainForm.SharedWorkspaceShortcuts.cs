@@ -1,4 +1,5 @@
-﻿using JasonQuery.UI.LeftPanel;
+﻿using JasonQuery.Core.Config;
+using JasonQuery.UI.LeftPanel;
 using System;
 using System.Windows.Forms;
 
@@ -112,11 +113,11 @@ namespace JasonQuery.UI.Forms
 
         private bool TrySelectSharedSqlNavigatorFromShortcut()
         {
-            if (IsDisposed || Disposing || !tabControl1.Visible
+            if (!AppConfigHelper.EnableSqlNavigator || IsDisposed || Disposing || !tabControl1.Visible
                 || c1SplitContainerMainWorkspace.IsDisposed || !c1SplitContainerMainWorkspace.Visible
                 || c1DockingTabLeftPanel.IsDisposed || c1GridSharedSqlNavigator.IsDisposed
-                || !_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing
-                || _sharedSqlNavigatorApplyingLayout
+                || !_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing || _sharedSqlNavigatorDemanding
+                || _sharedSqlNavigatorApplyingLayout || _deferFileOpeningPaint
                 || !LeftPanelAvailabilityPolicy.Resolve(CaptureLeftPanelContext()).IsEnabled(LeftPanelPage.SqlList))
             {
                 return false;
@@ -124,13 +125,7 @@ namespace JasonQuery.UI.Forms
 
             RefreshSharedSqlNavigator();
 
-            var selectedTab = tabControl1.SelectedTab;
-            var query = selectedTab?.Control as QueryForm;
-            var snapshot = _sharedSqlNavigatorSnapshot;
-
-            if (query == null || snapshot == null || !tabLeftSqlNavigator.TabVisible
-                || !ReferenceEquals(c1GridSharedSqlNavigator.DataSource, snapshot.Table)
-                || !query.IsSharedSqlNavigatorSnapshotCurrent(snapshot, CaptureLeftPanelContext(), selectedTab.AccessibleDescription))
+            if (!tabLeftSqlNavigator.TabVisible)
             {
                 return false;
             }
@@ -140,7 +135,16 @@ namespace JasonQuery.UI.Forms
                 SetSharedWorkspaceLeftPanelVisible(true);
             }
 
-            c1DockingTabLeftPanel.SelectedTab = tabLeftSqlNavigator;
+            if (c1DockingTabLeftPanel.SelectedTab == tabLeftSqlNavigator)
+            {
+                //A repeated F9 explicitly rebuilds an invalidated current document.
+                EnsureSharedSqlNavigatorCurrent();
+            }
+            else
+            {
+                //SelectedTabChanged owns the same demand route as a mouse selection.
+                c1DockingTabLeftPanel.SelectedTab = tabLeftSqlNavigator;
+            }
 
             return true;
         }

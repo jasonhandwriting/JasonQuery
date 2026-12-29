@@ -1861,6 +1861,7 @@
   <language category="form" class="OptionsForm" type="object" id="rdoDefaultDirectory" attribute="Text" name="System Default Directory" />
   <language category="form" class="OptionsForm" type="object" id="rdoFavoriteDirectory" attribute="Text" name="Favarite Directory" />
   <language category="form" class="OptionsForm" type="object" id="btnCopySettings" attribute="Text" name="Copy Settings..." />
+  <language category="form" class="OptionsForm" type="object" id="chkEnableSqlNavigator" attribute="Text" name="Enable SQL Navigator (F9)" />
   <language category="form" class="OptionsForm" type="menueditor" id="Undo" attribute="Text" name="Undo" />
   <language category="form" class="OptionsForm" type="menueditor" id="Redo" attribute="Text" name="Redo" />
   <language category="form" class="OptionsForm" type="menueditor" id="Cut" attribute="Text" name="Cut" />
@@ -1904,6 +1905,7 @@
   <language category="form" class="OptionsForm" type="msg" id="CompanyUpdateFolderNotFound" attribute="Text" name="The company update folder does not exist:" />
   <language category="form" class="OptionsForm" type="msg" id="UpdateMetadataFileNotFound" attribute="Text" name="The update metadata file was not found:" />
   <language category="form" class="OptionsForm" type="msg" id="Help_CompanyUpdateFolder" attribute="Text" name="Company Update Folder is intended for computers that cannot access external update websites.&#x000A;&#x000A;IT administrator deployment steps:&#x000A;1. Download JasonQuery-Company-Update-v&lt;version&gt;.zip from https://jasonquery.org/JasonQueryUpdate/. For example: JasonQuery-Company-Update-v0.95.0.zip.&#x000A;2. Extract the ZIP to a local folder or UNC network share.&#x000A;3. Grant JasonQuery users read-only access to the folder.&#x000A;4. In JasonQuery, select [Tools] &gt; [Options] &gt; [Update Settings] &gt; [Company Update Folder] and specify the full path used in step 2.&#x000A;&#x000A;Keep these extracted files together:&#x000A;• jasonquery-update.json&#x000A;• JasonQuery64.zip&#x000A;• README-Company-Update.txt&#x000A;&#x000A;Local disk paths and UNC paths such as \server\share\JasonQueryUpdate are supported. JasonQuery reads update metadata and packages only from the selected folder and does not connect to external update websites. The company offline update package contains Production updates only." />
+  <language category="form" class="OptionsForm" type="msg" id="Help_EnableSqlNavigator" attribute="Text" name="SQL Navigator provides an outline of SQL statements in the current editor and allows quick navigation between statements. When enabled, SQL Navigator analyzes the document only when accessed. For large or complex SQL documents, the navigator may be unavailable to maintain application responsiveness. Disabling this feature does not affect SQL editing or execution." />
   <!-- MainFormForm-->
   <language category="form" class="MainForm" type="menu" id="mnuFile" attribute="Text" name="&amp;File" />
   <language category="form" class="MainForm" type="menu" id="mnuNewConnection" attribute="Text" name="New Connection" />
@@ -2026,6 +2028,8 @@
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema Filter Overview" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="The Schema Filter allows you to search database objects using keywords and display the results in a tree structure.&#x000A;&#x000A;Supported object types include the following:&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;For Tables and Views, the filter also applies to:&#x000A;- Column names&#x000A;- Data types&#x000A;&#x000A;If the keyword matches either one, the table or view will be included in the result.&#x000A;&#x000A;This feature is especially useful when you know a column name but are not sure which tables or views reference it." />
   <language category="form" class="MainForm" type="msg" id="DatabaseSwitchNotReady" attribute="Text" name="The database cannot be switched at this time.&#x000A;&#x000A;Please make sure the current operations have finished and try again." />
+  <language category="form" class="MainForm" type="msg" id="SqlNavigatorPartial" attribute="Text" name="Only the first {0} reliably identified SQL statements are shown." />
+  <language category="form" class="MainForm" type="msg" id="SqlNavigatorUnavailable" attribute="Text" name="Unable to build a reliable SQL Navigator for this document." />
   <!-- ExportToFileForm-->
   <language category="form" class="ExportToFileForm" type="object" id="this" attribute="Text" name="Export All Data to File (Excel/CSV...)" />
   <language category="form" class="ExportToFileForm" type="object" id="lblFileName" attribute="Text" name="File name:" />

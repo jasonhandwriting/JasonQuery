@@ -1014,6 +1014,7 @@
     <Compile Include="UI\LeftPanel\SharedAutoReplaceState.cs" />
     <Compile Include="UI\LeftPanel\SharedSchemaExplorerFilterPolicy.cs" />
     <Compile Include="UI\LeftPanel\SharedSqlNavigatorSnapshot.cs" />
+    <Compile Include="UI\LeftPanel\SqlNavigatorOutlinePolicy.cs" />
     <Compile Include="UI\Models\CellViewerCellContext.cs" />
     <Compile Include="UI\QueryEditor\AutoComplete\Builders\QueryEditorAutoCompleteDataBuilder.cs" />
     <Compile Include="UI\QueryEditor\AutoComplete\Contexts\QueryEditorAutoCompletePopupContextFactory.cs" />

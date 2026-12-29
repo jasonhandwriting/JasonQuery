@@ -69,6 +69,8 @@ namespace JasonQuery.UI.Forms
             this.pnlEditorBackground = new System.Windows.Forms.Panel();
             this.pnlNumber = new System.Windows.Forms.Panel();
             this.grpPreferences = new System.Windows.Forms.GroupBox();
+            this.chkEnableSqlNavigator = new C1.Win.C1Input.C1CheckBox();
+            this.btnHelp_EnableSqlNavigator = new C1.Win.C1Input.C1Button();
             this.btnHelp_SelectCurrentSqlBlock = new C1.Win.C1Input.C1Button();
             this.grpHighlightStyle = new System.Windows.Forms.GroupBox();
             this.cboHighlightStyle = new C1.Win.C1Input.C1ComboBox();
@@ -592,6 +594,8 @@ namespace JasonQuery.UI.Forms
             this.grpEditorColors.SuspendLayout();
             this.panel1.SuspendLayout();
             this.grpPreferences.SuspendLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.chkEnableSqlNavigator)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnHelp_EnableSqlNavigator)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_SelectCurrentSqlBlock)).BeginInit();
             this.grpHighlightStyle.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.cboHighlightStyle)).BeginInit();
@@ -1270,6 +1274,8 @@ namespace JasonQuery.UI.Forms
             this.grpPreferences.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
             | System.Windows.Forms.AnchorStyles.Right)));
             this.grpPreferences.BackColor = System.Drawing.Color.Transparent;
+            this.grpPreferences.Controls.Add(this.chkEnableSqlNavigator);
+            this.grpPreferences.Controls.Add(this.btnHelp_EnableSqlNavigator);
             this.grpPreferences.Controls.Add(this.btnHelp_SelectCurrentSqlBlock);
             this.grpPreferences.Controls.Add(this.grpHighlightStyle);
             this.grpPreferences.Controls.Add(this.grpIndent);
@@ -1296,10 +1302,40 @@ namespace JasonQuery.UI.Forms
             this.grpPreferences.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.grpPreferences.Name = "grpPreferences";
             this.grpPreferences.Padding = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.grpPreferences.Size = new System.Drawing.Size(861, 295);
+            this.grpPreferences.Size = new System.Drawing.Size(861, 325);
             this.grpPreferences.TabIndex = 23;
             this.grpPreferences.TabStop = false;
             this.grpPreferences.Text = "Editor Appearance / Preferences";
+            //
+            // chkEnableSqlNavigator
+            //
+            this.chkEnableSqlNavigator.AutoSize = true;
+            this.chkEnableSqlNavigator.BackColor = System.Drawing.Color.Transparent;
+            this.chkEnableSqlNavigator.BorderColor = System.Drawing.Color.Transparent;
+            this.chkEnableSqlNavigator.BorderStyle = System.Windows.Forms.BorderStyle.None;
+            this.chkEnableSqlNavigator.ForeColor = System.Drawing.Color.Black;
+            this.chkEnableSqlNavigator.Location = new System.Drawing.Point(292, 290);
+            this.chkEnableSqlNavigator.Name = "chkEnableSqlNavigator";
+            this.chkEnableSqlNavigator.Padding = new System.Windows.Forms.Padding(1);
+            this.chkEnableSqlNavigator.Size = new System.Drawing.Size(197, 22);
+            this.chkEnableSqlNavigator.TabIndex = 89;
+            this.chkEnableSqlNavigator.Text = "Enable SQL Navigator (F9)";
+            this.c1ThemeController1.SetTheme(this.chkEnableSqlNavigator, "(default)");
+            this.chkEnableSqlNavigator.UseVisualStyleBackColor = true;
+            this.chkEnableSqlNavigator.Value = false;
+            this.chkEnableSqlNavigator.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            //
+            // btnHelp_EnableSqlNavigator
+            //
+            this.btnHelp_EnableSqlNavigator.Image = ((System.Drawing.Image)(resources.GetObject("btnHelp_SelectCurrentSqlBlock.Image")));
+            this.btnHelp_EnableSqlNavigator.Location = new System.Drawing.Point(492, 290);
+            this.btnHelp_EnableSqlNavigator.Name = "btnHelp_EnableSqlNavigator";
+            this.btnHelp_EnableSqlNavigator.Size = new System.Drawing.Size(21, 21);
+            this.btnHelp_EnableSqlNavigator.TabIndex = 90;
+            this.c1ThemeController1.SetTheme(this.btnHelp_EnableSqlNavigator, "(default)");
+            this.btnHelp_EnableSqlNavigator.UseVisualStyleBackColor = true;
+            this.btnHelp_EnableSqlNavigator.VisualStyleBaseStyle = C1.Win.C1Input.VisualStyle.Office2010Blue;
+            this.btnHelp_EnableSqlNavigator.Click += new System.EventHandler(this.btnHelp_EnableSqlNavigator_Click);
             // 
             // btnHelp_SelectCurrentSqlBlock
             // 
@@ -2246,11 +2282,11 @@ namespace JasonQuery.UI.Forms
             this.grpQueryEditorPreview.BackColor = System.Drawing.Color.Transparent;
             this.grpQueryEditorPreview.Controls.Add(this.tsEditor);
             this.grpQueryEditorPreview.Controls.Add(this.editor);
-            this.grpQueryEditorPreview.Location = new System.Drawing.Point(339, 307);
+            this.grpQueryEditorPreview.Location = new System.Drawing.Point(339, 337);
             this.grpQueryEditorPreview.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
             this.grpQueryEditorPreview.Name = "grpQueryEditorPreview";
             this.grpQueryEditorPreview.Padding = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.grpQueryEditorPreview.Size = new System.Drawing.Size(861, 366);
+            this.grpQueryEditorPreview.Size = new System.Drawing.Size(861, 336);
             this.grpQueryEditorPreview.TabIndex = 20;
             this.grpQueryEditorPreview.TabStop = false;
             this.grpQueryEditorPreview.Text = "Preview";
@@ -7568,7 +7604,7 @@ namespace JasonQuery.UI.Forms
             // pnlQueryEditorScroll
             //
             this.pnlQueryEditorScroll.AutoScroll = true;
-            this.pnlQueryEditorScroll.AutoScrollMinSize = new System.Drawing.Size(1210, 540);
+            this.pnlQueryEditorScroll.AutoScrollMinSize = new System.Drawing.Size(1210, 570);
             this.pnlQueryEditorScroll.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(239)))), ((int)(((byte)(246)))), ((int)(((byte)(253)))));
             this.pnlQueryEditorScroll.Controls.Add(this.pnlQueryEditorContent);
             this.pnlQueryEditorScroll.Dock = System.Windows.Forms.DockStyle.Fill;
@@ -7587,7 +7623,7 @@ namespace JasonQuery.UI.Forms
             this.pnlQueryEditorContent.Controls.Add(this.grpPreferences);
             this.pnlQueryEditorContent.Controls.Add(this.grpQueryEditorPreview);
             this.pnlQueryEditorContent.Location = new System.Drawing.Point(0, 0);
-            this.pnlQueryEditorContent.MinimumSize = new System.Drawing.Size(1210, 540);
+            this.pnlQueryEditorContent.MinimumSize = new System.Drawing.Size(1210, 570);
             this.pnlQueryEditorContent.Name = "pnlQueryEditorContent";
             this.pnlQueryEditorContent.Size = new System.Drawing.Size(1210, 686);
             this.pnlQueryEditorContent.TabIndex = 0;
@@ -8448,6 +8484,8 @@ namespace JasonQuery.UI.Forms
             this.panel1.ResumeLayout(false);
             this.grpPreferences.ResumeLayout(false);
             this.grpPreferences.PerformLayout();
+            ((System.ComponentModel.ISupportInitialize)(this.chkEnableSqlNavigator)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.btnHelp_EnableSqlNavigator)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.btnHelp_SelectCurrentSqlBlock)).EndInit();
             this.grpHighlightStyle.ResumeLayout(false);
             this.grpHighlightStyle.PerformLayout();
@@ -9271,6 +9309,8 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.Label lblHighlightColorStyle;
         private System.Windows.Forms.Panel pnlHighlightForeColor;
         private System.Windows.Forms.Label lblHighlightColorForeColor;
+        private C1.Win.C1Input.C1CheckBox chkEnableSqlNavigator;
+        private C1.Win.C1Input.C1Button btnHelp_EnableSqlNavigator;
         private C1.Win.C1Input.C1Button btnHelp_SelectCurrentSqlBlock;
         private System.Windows.Forms.Label lblGlobalOverview;
         private System.Windows.Forms.Label lblCommitRollbackIconInfo;

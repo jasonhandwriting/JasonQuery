@@ -75,6 +75,14 @@ namespace JasonQuery.UI.Forms
         {
             RefreshSharedLeftPanelHostState();
             TryFocusActiveBrowserObjectInSharedSchemaExplorer();
+
+            //An active F9 is a request to see the newly selected editor, not stale rows from the previous document. File opening still switches to F7 before loading.
+            if (AppConfigHelper.EnableSqlNavigator && !_deferFileOpeningPaint
+                && _sharedSqlNavigatorSnapshot == null && !_sharedSqlNavigatorStatus.HasValue
+                && c1DockingTabLeftPanel.SelectedTab == tabLeftSqlNavigator)
+            {
+                EnsureSharedSqlNavigatorCurrent();
+            }
         }
 
         private void SharedLeftPanelWorkspaceVisibilityChanged(object sender, EventArgs e)

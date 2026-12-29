@@ -1,5 +1,7 @@
 ﻿using C1.Win.C1TrueDBGrid;
 using JasonLibrary.Core;
+using JasonQuery.Core.Config;
+using JasonQuery.Core.Logging;
 using JasonQuery.Core.Localization;
 using JasonQuery.UI.Helpers;
 using JasonQuery.UI.LeftPanel;
@@ -15,8 +17,12 @@ namespace JasonQuery.UI.Forms
     public partial class MainForm
     {
         private SharedSqlNavigatorSnapshot _sharedSqlNavigatorSnapshot;
+        private Label _sharedSqlNavigatorStatusLabel;
+        private SqlNavigatorOutlineStatus? _sharedSqlNavigatorStatus;
+        private int _sharedSqlNavigatorStatusRowCount;
         private bool _sharedSqlNavigatorInitialized;
         private bool _sharedSqlNavigatorRefreshing;
+        private bool _sharedSqlNavigatorDemanding;
         private int _sharedSqlNavigatorBaseRowHeight;
         private bool _sharedSqlNavigatorApplyingLayout;
         private int _sharedSqlNavigatorTypeWidth;
@@ -42,6 +48,21 @@ namespace JasonQuery.UI.Forms
 
             ApplySharedSqlNavigatorRowStyle();
 
+            _sharedSqlNavigatorStatusLabel = new Label
+            {
+                Name = "lblSharedSqlNavigatorStatus",
+                Dock = DockStyle.Bottom,
+                AutoSize = false,
+                Visible = false,
+                Padding = new Padding(5, 4, 5, 4),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = grid.Font
+            };
+
+            tabLeftSqlNavigator.Controls.Add(_sharedSqlNavigatorStatusLabel);
+            _sharedSqlNavigatorStatusLabel.SendToBack();
+            tabLeftSqlNavigator.SizeChanged += SharedSqlNavigatorStatusSizeChanged;
+
             tabLeftSqlNavigator.TabVisible = false;
 
             grid.SizeChanged += SharedSqlNavigatorSizeChanged;
@@ -49,6 +70,7 @@ namespace JasonQuery.UI.Forms
             grid.ColResize += SharedSqlNavigatorColResize;
             grid.Filter += SharedSqlNavigatorFilter;
             grid.MouseDoubleClick += SharedSqlNavigatorMouseDoubleClick;
+            c1DockingTabLeftPanel.SelectedTabChanged += SharedSqlNavigatorSelectedTabChanged;
 
             _sharedSqlNavigatorInitialized = true;
         }
@@ -61,19 +83,154 @@ namespace JasonQuery.UI.Forms
             c1GridSharedSqlNavigator.ColResize -= SharedSqlNavigatorColResize;
             c1GridSharedSqlNavigator.Filter -= SharedSqlNavigatorFilter;
             c1GridSharedSqlNavigator.MouseDoubleClick -= SharedSqlNavigatorMouseDoubleClick;
+            c1DockingTabLeftPanel.SelectedTabChanged -= SharedSqlNavigatorSelectedTabChanged;
+            tabLeftSqlNavigator.SizeChanged -= SharedSqlNavigatorStatusSizeChanged;
+            _sharedSqlNavigatorStatusLabel?.Dispose();
+            _sharedSqlNavigatorStatusLabel = null;
+            _sharedSqlNavigatorStatus = null;
             _sharedSqlNavigatorSnapshot = null;
         }
 
         //A notification carries no display data or navigation authority.
-        internal void NotifySharedSqlNavigatorRefreshed(QueryForm source)
+        internal void NotifySharedSqlNavigatorInvalidated(QueryForm source)
         {
             if (!_sharedSqlNavigatorInitialized || IsDisposed || Disposing || source == null
-                || !ReferenceEquals(tabControl1.SelectedTab?.Control, source))
+                || source.IsDisposed || source.Disposing || !ReferenceEquals(tabControl1.SelectedTab?.Control, source))
             {
                 return;
             }
 
+            //Editing the current document leaves F9; subsequent edits must not rebuild it.
+            if (AppConfigHelper.EnableSqlNavigator && !_sharedSqlNavigatorRefreshing && !_sharedSqlNavigatorDemanding
+                && !_sharedSqlNavigatorApplyingLayout && !_deferFileOpeningPaint && !_isClosingApplication
+                && !c1DockingTabLeftPanel.IsDisposed && !tabLeftSchemaExplorer.IsDisposed
+                && tabLeftSchemaExplorer.TabVisible && c1DockingTabLeftPanel.SelectedTab == tabLeftSqlNavigator)
+            {
+                c1DockingTabLeftPanel.SelectedTab = tabLeftSchemaExplorer;
+            }
+
             RefreshSharedSqlNavigator();
+        }
+
+        private void SharedSqlNavigatorSelectedTabChanged(object sender, EventArgs e)
+        {
+            if (c1DockingTabLeftPanel.SelectedTab == tabLeftSqlNavigator)
+            {
+                EnsureSharedSqlNavigatorCurrent();
+            }
+        }
+
+        //A successful Options Apply calls this route. Disabled means no retained Navigator data in any QueryForm, even an inactive editor.
+        private void ApplySharedSqlNavigatorPreference()
+        {
+            if (!AppConfigHelper.EnableSqlNavigator)
+            {
+                foreach (Crownwood.Magic.Controls.TabPage page in tabControl1.TabPages)
+                {
+                    if (page.Control is QueryForm query && !query.IsDisposed && !query.Disposing)
+                    {
+                        query.InvalidateSqlNavigator();
+                    }
+                }
+            }
+
+            RefreshSharedSqlNavigator();
+        }
+
+        //A completed ordinary close is a selection demand only if F9 remains active.
+        //The caller compares the pre-close and final selected page after the redraw scope is restored.
+        private void RefreshSharedSqlNavigatorAfterTabClose()
+        {
+            if (!AppConfigHelper.EnableSqlNavigator || !_sharedSqlNavigatorInitialized
+                || _isClosingTabPages || _isClosingApplication || _deferFileOpeningPaint
+                || IsDisposed || Disposing || c1DockingTabLeftPanel.IsDisposed
+                || c1DockingTabLeftPanel.SelectedTab != tabLeftSqlNavigator)
+            {
+                return;
+            }
+
+            try
+            {
+                //Re-read the final selected editor; never retain authority from the closed page.
+                RefreshSharedSqlNavigator();
+
+                //A cached complete, partial or unavailable result must not be rebuilt.
+                if (_sharedSqlNavigatorSnapshot == null && !_sharedSqlNavigatorStatus.HasValue)
+                {
+                    EnsureSharedSqlNavigatorCurrent();
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearSharedSqlNavigator(false);
+                ExceptionDialogService.Show(this, ex);
+            }
+        }
+
+        //Selecting F9, repeating its shortcut, or switching documents while F9 remains selected may demand the active document. Passive refresh/layout only publish/clear.
+        private void EnsureSharedSqlNavigatorCurrent()
+        {
+            if (!AppConfigHelper.EnableSqlNavigator || !_sharedSqlNavigatorInitialized
+                || _sharedSqlNavigatorRefreshing || _sharedSqlNavigatorDemanding || _sharedSqlNavigatorApplyingLayout
+                || _deferFileOpeningPaint || IsDisposed || Disposing || _isClosingApplication || _isClosingTabPages
+                || c1GridSharedSqlNavigator.IsDisposed || c1DockingTabLeftPanel.IsDisposed
+                || c1DockingTabLeftPanel.SelectedTab != tabLeftSqlNavigator
+                || !LeftPanelAvailabilityPolicy.Resolve(CaptureLeftPanelContext()).SqlList)
+            {
+                return;
+            }
+
+            var query = tabControl1.SelectedTab?.Control as QueryForm;
+
+            if (query == null || query.IsDisposed || query.Disposing)
+            {
+                return;
+            }
+
+            var previousUseWaitCursor = Application.UseWaitCursor;
+            var previousCursor = Cursor.Current;
+
+            _sharedSqlNavigatorDemanding = true;
+
+            try
+            {
+                try
+                {
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
+
+                    using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.SqlNavigator.Demand", context: null);
+
+                    if (query.EnsureSqlNavigatorCurrent())
+                    {
+                        RefreshSharedSqlNavigator();
+                    }
+                    else
+                    {
+                        ClearSharedSqlNavigator(false);
+                    }
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = previousCursor;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ClearSharedSqlNavigator(false);
+                ExceptionDialogService.Show(this, ex);
+            }
+            finally
+            {
+                _sharedSqlNavigatorDemanding = false;
+            }
         }
 
         private void RefreshSharedSqlNavigator()
@@ -100,8 +257,37 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                //Availability is independent of publication. Setting TabVisible must not recursively enter the explicit demand path.
+                if (!tabLeftSqlNavigator.TabVisible)
+                {
+                    tabLeftSqlNavigator.TabVisible = true;
+                }
+
+                if ((_deferFileOpeningPaint && _queryEditorCloseVisualScope == null)
+                    || c1DockingTabLeftPanel.SelectedTab != tabLeftSqlNavigator)
+                {
+                    ClearSharedSqlNavigator(false);
+
+                    return;
+                }
+
                 if (query.IsSharedSqlNavigatorSnapshotCurrent(_sharedSqlNavigatorSnapshot, context, identity))
                 {
+                    return;
+                }
+
+                if (!query.TryGetCurrentSqlNavigatorStatus(identity, out var status, out var rowCount))
+                {
+                    ClearSharedSqlNavigator(false);
+
+                    return;
+                }
+
+                if (status == SqlNavigatorOutlineStatus.Unavailable)
+                {
+                    ClearSharedSqlNavigator(false);
+                    SetSharedSqlNavigatorStatus(status, 0);
+
                     return;
                 }
 
@@ -109,7 +295,8 @@ namespace JasonQuery.UI.Forms
 
                 if (!query.IsSharedSqlNavigatorSnapshotCurrent(snapshot, context, identity))
                 {
-                    ClearSharedSqlNavigator();
+                    ClearSharedSqlNavigator(false);
+
                     return;
                 }
 
@@ -136,10 +323,8 @@ namespace JasonQuery.UI.Forms
                 ApplySharedSqlNavigatorColumnLayout();
 
                 _sharedSqlNavigatorSnapshot = snapshot;
-                tabLeftSqlNavigator.TabVisible = true;
 
-                //The first usable layout may only exist after TabVisible changes.
-                ApplySharedSqlNavigatorColumnLayout();
+                SetSharedSqlNavigatorStatus(status, rowCount);
             }
             finally
             {
@@ -147,15 +332,22 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void ClearSharedSqlNavigator()
+        private void ClearSharedSqlNavigator(bool hidePage = true)
         {
             CaptureSharedSqlNavigatorColumnWidths();
 
             _sharedSqlNavigatorSnapshot = null;
 
+            SetSharedSqlNavigatorStatus(null, 0);
+
             if (c1GridSharedSqlNavigator.DataSource != null)
             {
                 c1GridSharedSqlNavigator.DataSource = null;
+            }
+
+            if (!hidePage)
+            {
+                return;
             }
 
             if (c1DockingTabLeftPanel.SelectedTab == tabLeftSqlNavigator)
@@ -166,8 +358,65 @@ namespace JasonQuery.UI.Forms
             tabLeftSqlNavigator.TabVisible = false;
         }
 
+        private void SetSharedSqlNavigatorStatus(SqlNavigatorOutlineStatus? status, int rowCount)
+        {
+            _sharedSqlNavigatorStatus = status;
+            _sharedSqlNavigatorStatusRowCount = rowCount;
+
+            RefreshSharedSqlNavigatorStatusLabel();
+        }
+
+        private void SharedSqlNavigatorStatusSizeChanged(object sender, EventArgs e)
+        {
+            RefreshSharedSqlNavigatorStatusLabel();
+        }
+
+        private void RefreshSharedSqlNavigatorStatusLabel()
+        {
+            var label = _sharedSqlNavigatorStatusLabel;
+
+            if (label == null || label.IsDisposed)
+            {
+                return;
+            }
+
+            var message = string.Empty;
+
+            if (_sharedSqlNavigatorStatus == SqlNavigatorOutlineStatus.Partial)
+            {
+                var template = LocalizationHelper.GetLanguageString("Only the first {0} reliably identified SQL statements are shown.", "form", GetType().Name, "msg", "SqlNavigatorPartial", "Text");
+
+                message = string.Format(template, _sharedSqlNavigatorStatusRowCount.ToString("N0"));
+            }
+            else if (_sharedSqlNavigatorStatus == SqlNavigatorOutlineStatus.Unavailable)
+            {
+                message = LocalizationHelper.GetLanguageString("Unable to build a reliable SQL Navigator for this document.", "form", GetType().Name, "msg", "SqlNavigatorUnavailable", "Text");
+            }
+
+            if (string.IsNullOrEmpty(message))
+            {
+                label.Visible = false;
+                label.Text = string.Empty;
+
+                return;
+            }
+
+            label.Font = c1GridSharedSqlNavigator.Font;
+            label.BackColor = c1GridSharedSqlNavigator.BackColor;
+            label.ForeColor = MyLibrary.IsDarkMode ? Color.WhiteSmoke : SystemColors.ControlText;
+            label.Text = message;
+
+            var width = Math.Max(1, tabLeftSqlNavigator.ClientSize.Width - label.Padding.Horizontal);
+            var size = TextRenderer.MeasureText(message, label.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+
+            label.Height = Math.Max(label.Font.Height, size.Height) + label.Padding.Vertical;
+            label.Visible = true;
+        }
+
         private void ApplySharedSqlNavigatorLocalization()
         {
+            RefreshSharedSqlNavigatorStatusLabel();
+
             var grid = c1GridSharedSqlNavigator;
 
             if (grid.IsDisposed || grid.DataSource == null || _sharedSqlNavigatorApplyingLayout)
@@ -234,6 +483,7 @@ namespace JasonQuery.UI.Forms
                 _sharedSqlNavigatorApplyingLayout = false;
             }
 
+            RefreshSharedSqlNavigatorStatusLabel();
             ApplySharedSqlNavigatorColumnLayout();
         }
 
@@ -451,7 +701,8 @@ namespace JasonQuery.UI.Forms
             var grid = c1GridSharedSqlNavigator;
             var snapshot = _sharedSqlNavigatorSnapshot;
 
-            if (!_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing || _sharedSqlNavigatorApplyingLayout
+            if (!AppConfigHelper.EnableSqlNavigator || !_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing
+                || _sharedSqlNavigatorDemanding || _sharedSqlNavigatorApplyingLayout
                 || IsDisposed || Disposing || grid.IsDisposed || !grid.Visible || !ReferenceEquals(sender, grid)
                 || e.Button != MouseButtons.Left || c1DockingTabLeftPanel.SelectedTab != tabLeftSqlNavigator
                 || snapshot == null || !ReferenceEquals(grid.DataSource, snapshot.Table) || grid.Splits.Count != 1)
@@ -461,6 +712,8 @@ namespace JasonQuery.UI.Forms
 
             try
             {
+                using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.SqlNavigator.Navigate.Mouse", context: null);
+
                 //A header double-click (AutoSize) or a click outside the data area must not navigate.
                 if (!grid.CellContaining(e.X, e.Y, out var displayRowIndex, out var displayColumnIndex)
                     || displayRowIndex < 0 || displayRowIndex >= grid.Splits[0].Rows.Count
@@ -504,7 +757,8 @@ namespace JasonQuery.UI.Forms
             var grid = c1GridSharedSqlNavigator;
             var snapshot = _sharedSqlNavigatorSnapshot;
 
-            if (!_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing || IsDisposed || Disposing
+            if (!AppConfigHelper.EnableSqlNavigator || !_sharedSqlNavigatorInitialized || _sharedSqlNavigatorRefreshing
+                || _sharedSqlNavigatorDemanding || IsDisposed || Disposing
                 || !ReferenceEquals(sender, grid) || snapshot == null || !ReferenceEquals(grid.DataSource, snapshot.Table))
             {
                 return;
