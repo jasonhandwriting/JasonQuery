@@ -1861,6 +1861,7 @@
   <language category="form" class="OptionsForm" type="object" id="rdoDefaultDirectory" attribute="Text" name="系统默认目录" />
   <language category="form" class="OptionsForm" type="object" id="rdoFavoriteDirectory" attribute="Text" name="喜好的目录" />
   <language category="form" class="OptionsForm" type="object" id="btnCopySettings" attribute="Text" name="复制设置值..." />
+  <language category="form" class="OptionsForm" type="object" id="chkEnableSqlNavigator" attribute="Text" name="启用 SQL 导航器 (F9)" />
   <language category="form" class="OptionsForm" type="menueditor" id="Undo" attribute="Text" name="撤消" />
   <language category="form" class="OptionsForm" type="menueditor" id="Redo" attribute="Text" name="重做" />
   <language category="form" class="OptionsForm" type="menueditor" id="Cut" attribute="Text" name="剪切" />
@@ -1904,6 +1905,7 @@
   <language category="form" class="OptionsForm" type="msg" id="CompanyUpdateFolderNotFound" attribute="Text" name="找不到指定的公司内部更新文件夹：" />
   <language category="form" class="OptionsForm" type="msg" id="UpdateMetadataFileNotFound" attribute="Text" name="找不到更新信息文件：" />
   <language category="form" class="OptionsForm" type="msg" id="Help_CompanyUpdateFolder" attribute="Text" name="“公司内部更新文件夹”适用于无法连接外部更新网站的计算机。&#x000A;&#x000A;IT 管理员部署步骤：&#x000A;1. 从 https://jasonquery.org/JasonQueryUpdate/ 下载 JasonQuery-Company-Update-v&lt;版本&gt;.zip，例如 JasonQuery-Company-Update-v0.95.0.zip。&#x000A;2. 将 ZIP 解压缩至本地文件夹或 UNC 网络共享路径。&#x000A;3. 授予 JasonQuery 用户对该文件夹的只读权限。&#x000A;4. 请用户在 JasonQuery 中选择 [工具] &gt; [选项] &gt; [更新设置] &gt; [公司内部更新文件夹]，并指定第 2 步所使用的完整路径。&#x000A;&#x000A;请将以下解压缩后的文件保存在同一个文件夹：&#x000A;• jasonquery-update.json&#x000A;• JasonQuery64.zip&#x000A;• README-Company-Update.txt&#x000A;&#x000A;支持本地磁盘路径以及 \server\share\JasonQueryUpdate 形式的 UNC 路径。JasonQuery 只会从所选文件夹读取更新信息与更新压缩包，不会连接外部更新网站。公司离线更新包仅包含正式版本更新。" />
+  <language category="form" class="OptionsForm" type="msg" id="Help_EnableSqlNavigator" attribute="Text" name="SQL 导航器提供当前编辑器中的 SQL 语句列表，方便快速定位及切换语句。启用后，仅在使用 SQL 导航器时才分析文件。为保持程序的操作流畅性，大型或复杂的 SQL 文件可能不提供导航列表。禁用此功能不影响 SQL 编辑或执行。" />
   <!-- MainFormForm-->
   <language category="form" class="MainForm" type="menu" id="mnuFile" attribute="Text" name="文件(&amp;F)" />
   <language category="form" class="MainForm" type="menu" id="mnuNewConnection" attribute="Text" name="新的连线" />
@@ -2026,6 +2028,8 @@
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilterTitle" attribute="Text" name="Schema 筛选说明" />
   <language category="form" class="MainForm" type="msg" id="Help_SchemaFilter" attribute="Text" name="Schema 筛选功能可让您使用关键词，快速搜寻数据库中的所有对象，并以树状结构显示结果。&#x000A;&#x000A;支持的对象类型例如以下几类：&#x000A;- Functions&#x000A;- Packages&#x000A;- Procedures&#x000A;- Tables&#x000A;- Views&#x000A;&#x000A;对于 Tables / Views，筛选条件同时套用于：&#x000A;- 字段名称&#x000A;- 字段类型&#x000A;&#x000A;只要关键词符合其中任一项，该表或检视表即会被列出。&#x000A;&#x000A;此功能特别适合在您只知道某个字段名称，但不确定它存在于哪几张表时，用来快速找出所有相关对象。" />
   <language category="form" class="MainForm" type="msg" id="DatabaseSwitchNotReady" attribute="Text" name="当前无法切换数据库。&#x000A;&#x000A;请确认当前操作已完成后再试一次。" />
+  <language category="form" class="MainForm" type="msg" id="SqlNavigatorPartial" attribute="Text" name="仅显示前 {0} 条可以可靠定位的 SQL 语句。" />
+  <language category="form" class="MainForm" type="msg" id="SqlNavigatorUnavailable" attribute="Text" name="无法为本文件生成可靠的 SQL 导航列表。" />
   <!-- ExportToFileForm-->
   <language category="form" class="ExportToFileForm" type="object" id="this" attribute="Text" name="将所有数据导出到文件 (Excel/CSV...)" />
   <language category="form" class="ExportToFileForm" type="object" id="lblFileName" attribute="Text" name="文件名：" />

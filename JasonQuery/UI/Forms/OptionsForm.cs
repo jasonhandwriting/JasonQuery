@@ -597,6 +597,7 @@ namespace JasonQuery.UI.Forms
                 chkEntireBlankRowAsEmptyRow4SelectBlock.Enabled = false;
                 chkEntireBlankRowAsEmptyRow4SelectBlock.Checked = MyLibrary.EntireBlankRowAsEmptyRow;
                 chkEntireBlankRowAsEmptyRow4SelectBlock.Tag = chkEntireBlankRowAsEmptyRow4SelectBlock.Checked ? "1" : "0";
+                chkEnableSqlNavigator.Checked = AppConfigHelper.EnableSqlNavigator;
                 chkHighlightSelection.Checked = MyLibrary.HighlightSelection;
                 chkHighlightSelection.Tag = chkHighlightSelection.Checked ? "1" : "0";
                 #endregion
@@ -1557,6 +1558,7 @@ namespace JasonQuery.UI.Forms
                 ControlLayoutHelper.PlaceRightOf(btnHelp_RawDataMode, chkRawDataMode, -3);
                 ControlLayoutHelper.PlaceRightOf(btnHelp_AppendQueryResult, chkAppendQueryResult, -3);
 
+                ControlLayoutHelper.PlaceRightOf(btnHelp_EnableSqlNavigator, chkEnableSqlNavigator, 3);
                 ControlLayoutHelper.PlaceRightOf(btnHelp_AutoListMembers, chkAutoListMembers, 3);
                 ControlLayoutHelper.PlaceRightOf(btnHelp_SavePoint, chkSavePoint, 3);
                 ControlLayoutHelper.PlaceRightOf(lblStarDirection, chkDirection, 5);
@@ -2780,6 +2782,8 @@ namespace JasonQuery.UI.Forms
             settingBatch.UpdateSetting("EditorConfig", "EntireBlankRowAsEmptyRow4SelectBlock", chkEntireBlankRowAsEmptyRow4SelectBlock.Checked ? "1" : "0");
             MyLibrary.EntireBlankRowAsEmptyRow = chkEntireBlankRowAsEmptyRow4SelectBlock.Checked;
 
+            settingBatch.UpdateSetting("EditorConfig", "EnableSqlNavigator", chkEnableSqlNavigator.Checked ? "1" : "0");
+
             settingBatch.UpdateSetting("EditorConfig", "HighlightSelection", chkHighlightSelection.Checked ? "1" : "0");
             MyLibrary.HighlightSelection = chkHighlightSelection.Checked;
 
@@ -3128,6 +3132,8 @@ namespace JasonQuery.UI.Forms
             }
 
             MyLibrary.EnableAutoReplace = chkEnableAutoReplace.Checked;
+            AppConfigHelper.EnableSqlNavigator = chkEnableSqlNavigator.Checked;
+
             TransferValueToMainForm("ReloadQueryEditorSetting`");
 
             //判斷語系檔案是否存在
@@ -6565,6 +6571,13 @@ namespace JasonQuery.UI.Forms
         private void btnHelp_DarkMode_Click(object sender, EventArgs e)
         {
             var message = LocalizationHelper.GetLanguageString("You cannot change this setting unless you restart JasonQuery.", "Global", "Global", "msg", "Help_RequestToRestart", "Text");
+
+            MessageBoxHelper.ShowNearCursor(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void btnHelp_EnableSqlNavigator_Click(object sender, EventArgs e)
+        {
+            var message = LocalizationHelper.GetLanguageString("SQL Navigator provides an outline of SQL statements in the current editor and allows quick navigation between statements.\r\n\r\nWhen enabled, SQL Navigator analyzes the document only when accessed. For large or complex SQL documents, the navigator may be unavailable to maintain application responsiveness.\r\n\r\nDisabling this feature does not affect SQL editing or execution.", "form", GetType().Name, "msg", "Help_EnableSqlNavigator", "Text");
 
             MessageBoxHelper.ShowNearCursor(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

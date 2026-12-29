@@ -158,7 +158,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var scope = BlockBody(MainSource(), "private sealed class QueryEditorCloseVisualScope");
             var begin = Compact(BlockBody(scope, "internal void TryBegin("));
 
-            Assert.IsTrue(begin.Contains("newFileOpeningVisualScope(_owner)"), "Reuse existing cursor and opening-paint deferral.");
+            Assert.IsTrue(begin.Contains("newFileOpeningVisualScope(_owner,false)"), "Reuse existing cursor and opening-paint deferral.");
             Assert.IsTrue(begin.Contains("_owner.tabControl1") && begin.Contains("IsHandleCreated") && begin.Contains("Visible"));
             Assert.IsTrue(begin.Contains(".Handle") && begin.Contains("SendRedrawMessage(") && begin.Contains("SetRedrawMessage,IntPtr.Zero,IntPtr.Zero"), "Candidate: suspend the existing tab host HWND only, using the existing application-side native helper.");
             Assert.IsFalse(Regex.IsMatch(begin, @"Application\.DoEvents\(|Thread\.Sleep\(|Task\.Run\(|LockWindowUpdate\(|\.Visible=false;|\.Enabled=false;"));
@@ -191,7 +191,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var opening = Compact(BlockBody(openingScope, "internal FileOpeningVisualScope("));
             var clear = Compact(BlockBody(main, "private void ClearTabTooltip("));
 
-            AssertBefore(begin, "newFileOpeningVisualScope(_owner)", "SendRedrawMessage(_redrawHandle,");
+            AssertBefore(begin, "newFileOpeningVisualScope(_owner,false)", "SendRedrawMessage(_redrawHandle,");
             AssertBefore(opening, "owner._deferFileOpeningPaint=true;", "owner.ClearTabTooltip();");
 
             AssertBefore(clear, "_hoveredTooltipPage=null;", "_toolTip1.Hide(tabControl1)");

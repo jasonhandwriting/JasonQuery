@@ -6,6 +6,7 @@ namespace JasonQuery.UI.Forms
 {
     public partial class QueryForm
     {
+        private bool? _cachedEditorHasContent;
         private bool? _lastEditorHasContent;
         private bool? _lastEditorHasSelection;
         private QueryEditorTabState _editorTabState = QueryEditorTabState.CreateNew("SQL Editor");
@@ -75,7 +76,6 @@ namespace JasonQuery.UI.Forms
 
             RefreshEditorCommandButtonsState();
             RefreshEditorDirtyState();
-            RefreshSqlNavigatorPanel();
         }
 
         private void RefreshEditorCommandButtonsState()
@@ -96,7 +96,14 @@ namespace JasonQuery.UI.Forms
 
         private bool HasEditorContent()
         {
-            return !string.IsNullOrWhiteSpace(editor.Text);
+            //TextChanged invalidates this cache, including while F9 is disabled or the form is loading.
+            //Preserve the whitespace-only behavior of the editor command buttons.
+            if (!_cachedEditorHasContent.HasValue)
+            {
+                _cachedEditorHasContent = editor.TextLength != 0 && !string.IsNullOrWhiteSpace(editor.Text);
+            }
+
+            return _cachedEditorHasContent.Value;
         }
 
         private bool HasEditorSelection()

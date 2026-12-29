@@ -4,12 +4,15 @@ namespace JasonQuery.Core.Sql.Lexing
 {
     internal sealed class SqlTokenizationResult
     {
-        public SqlTokenizationResult(List<SqlToken> tokens)
+        public SqlTokenizationResult(List<SqlToken> tokens, bool isComplete = true)
         {
             Tokens = tokens ?? new List<SqlToken>();
+            IsComplete = isComplete;
         }
 
         public IReadOnlyList<SqlToken> Tokens { get; }
+
+        public bool IsComplete { get; }
 
         public bool IsInsideProtectedText(int position)
         {

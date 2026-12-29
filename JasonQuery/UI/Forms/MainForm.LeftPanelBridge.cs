@@ -1,4 +1,5 @@
 ﻿using JasonLibrary.Core;
+using JasonQuery.Core.Config;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
 using JasonQuery.UI.LeftPanel;
@@ -67,7 +68,7 @@ namespace JasonQuery.UI.Forms
                 MyLibrary.EnableAutoReplace,
                 DatabaseSqlExecutor.dtSchema != null,
                 tabControl1.TabPages.Count > 0,
-                activeQuery != null && activeQuery.HasSqlNavigatorItemsForMainPanel
+                AppConfigHelper.EnableSqlNavigator && activeQuery != null && activeQuery.HasSqlNavigatorContentForMainPanel
             );
         }
     }

@@ -188,6 +188,7 @@ namespace JasonQuery.UI.Forms
                 InitializeComponent();
             }
 
+            InitializeLargeEditorStylingFeedback();
             EnableOpeningPaintOptimization();
             InitializeDefaultSelectedTabs();
             HideMainContentDuringOpening();
@@ -3313,11 +3314,6 @@ namespace JasonQuery.UI.Forms
                         RefreshEditorCommandButtonsState();
                     }
 
-                    using (TraceLogger.Time("Performance.UI", "QueryForm.OpenPendingFile.RefreshNavigator", context: null))
-                    {
-                        RefreshSqlNavigatorPanel();
-                    }
-
                     if (isLargeFile)
                     {
                         editor.AppendText("\r\n"); //20190909 加一個換行符號，CanUnDo 就會是 true，(TabControl)檔名前面加上一個星號 (代表檔案未存檔)
@@ -3996,6 +3992,11 @@ namespace JasonQuery.UI.Forms
 
         private void editor_TextChanged(object sender, EventArgs e)
         {
+            _cachedEditorHasContent = null;
+
+            InvalidateSqlNavigator();
+            UpdateLargeEditorStylingMode();
+
             if (!_isFormLoadFinished)
             {
                 return;
@@ -4006,8 +4007,18 @@ namespace JasonQuery.UI.Forms
 
         private void editor_UpdateUI(object sender, ScintillaNET.UpdateUIEventArgs e)
         {
-            UpdateEditorStatusBarLanguage();
-            RefreshEditorCommandButtonsState();
+            RefreshLargeEditorStylingCursor();
+
+            //F9 profiling is restricted to synchronous navigation callbacks.
+            using (_sqlNavigatorNavigating ? TraceLogger.Time("Performance.UI", "QueryForm.SqlNavigator.UpdateUI.Status", context: null) : null)
+            {
+                UpdateEditorStatusBarLanguage();
+            }
+
+            using (_sqlNavigatorNavigating ? TraceLogger.Time("Performance.UI", "QueryForm.SqlNavigator.UpdateUI.Commands", context: null) : null)
+            {
+                RefreshEditorCommandButtonsState();
+            }
 
             if (e.Change == ScintillaNET.UpdateChange.VScroll || e.Change == ScintillaNET.UpdateChange.HScroll)
             {
@@ -4050,19 +4061,17 @@ namespace JasonQuery.UI.Forms
 
         private void UpdateEditorStatusBarLanguage()
         {
-            var sel = 0;
-            var lines = editor.Text.Split(new[] { "\r\n" }, StringSplitOptions.None);
+            //Scintilla owns line and selection information; no document copy or Split on caret movement.
+            var selectionStart = editor.SelectionStart;
+            var selectionEnd = editor.SelectionEnd;
+            var position = editor.CurrentPosition;
+            var sel = selectionEnd - selectionStart;
 
-            if (editor.SelectionStart != editor.SelectionEnd)
-            {
-                sel = editor.SelectionEnd - editor.SelectionStart;
-            }
-
-            lblEditorLines.Text = $"{_editorLines} {DataSizeFormatter.FormatInt(lines.Length)}";
+            lblEditorLines.Text = $"{_editorLines} {DataSizeFormatter.FormatInt(editor.Lines.Count)}";
             lblEditorLength.Text = $"{_editorLength} {DataSizeFormatter.FormatInt(editor.TextLength)}";
             lblEditorLn.Text = $"{_editorLn} {DataSizeFormatter.FormatInt(editor.CurrentLine + 1)}";
-            lblEditorCol.Text = $"{_editorCol} {DataSizeFormatter.FormatInt(editor.GetColumn(editor.CurrentPosition) + 1)}";
-            lblEditorPos.Text = $"{_editorPos} {DataSizeFormatter.FormatInt(editor.CurrentPosition + 1)}";
+            lblEditorCol.Text = $"{_editorCol} {DataSizeFormatter.FormatInt(editor.GetColumn(position) + 1)}";
+            lblEditorPos.Text = $"{_editorPos} {DataSizeFormatter.FormatInt(position + 1)}";
             lblEditorSel.Text = $"{_editorSel} {DataSizeFormatter.FormatInt(sel)}";
         }
 

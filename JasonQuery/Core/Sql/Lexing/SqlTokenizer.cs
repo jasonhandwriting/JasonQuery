@@ -15,6 +15,33 @@ namespace JasonQuery.Core.Sql.Lexing
 
         public static SqlTokenizationResult Tokenize(string sql, DataSourceType dataSourceType, SqlTokenizerOptions options)
         {
+            return TokenizeCore(sql, dataSourceType, options, int.MaxValue, false);
+        }
+
+        //F9 only: on an incomplete scan, return only completed tokens and mark the result incomplete.
+        //Ordinary callers retain their permissive behavior.
+        internal static bool TryTokenizeBounded(string sql, DataSourceType dataSourceType, int maximumTokens, out SqlTokenizationResult result)
+        {
+            result = null;
+
+            if (maximumTokens <= 0)
+            {
+                return false;
+            }
+
+            var options = DefaultOptions & ~SqlTokenizerOptions.RecognizeForeignDelimitedIdentifiers;
+
+            if (dataSourceType == DataSourceType.MySql || dataSourceType == DataSourceType.Oracle)
+            {
+                options |= SqlTokenizerOptions.DisableNestedBlockComments;
+            }
+
+            result = TokenizeCore(sql, dataSourceType, options, maximumTokens, true);
+            return result != null && result.IsComplete;
+        }
+
+        private static SqlTokenizationResult TokenizeCore(string sql, DataSourceType dataSourceType, SqlTokenizerOptions options, int maximumTokens, bool requireComplete)
+        {
             var tokens = new List<SqlToken>();
 
             if (string.IsNullOrEmpty(sql))
@@ -33,29 +60,58 @@ namespace JasonQuery.Core.Sql.Lexing
                     continue;
                 }
 
+                if (tokens.Count >= maximumTokens)
+                {
+                    return new SqlTokenizationResult(tokens, false);
+                }
+
                 if (TryReadLineComment(sql, dataSourceType, options, ref index, depth, tokens))
                 {
                     continue;
                 }
 
-                if (TryReadBlockComment(sql, options, ref index, depth, tokens))
+                if (TryReadBlockComment(sql, options, ref index, depth, tokens, out var blockCommentClosed))
                 {
+                    if (requireComplete && !blockCommentClosed)
+                    {
+                        //The helper appended an unfinished token; its range is not authoritative.
+                        tokens.RemoveAt(tokens.Count - 1);
+
+                        return new SqlTokenizationResult(tokens, false);
+                    }
+
                     continue;
                 }
 
-                if (dataSourceType == DataSourceType.PostgreSql && !HasOption(options, SqlTokenizerOptions.DisablePostgreSqlDollarQuotedText) && TryReadPostgreSqlDollarQuotedText(sql, ref index, depth, tokens))
+                if (dataSourceType == DataSourceType.PostgreSql && !HasOption(options, SqlTokenizerOptions.DisablePostgreSqlDollarQuotedText) && TryReadPostgreSqlDollarQuotedText(sql, ref index, depth, tokens, out var dollarTextClosed))
                 {
+                    if (requireComplete && !dollarTextClosed)
+                    {
+                        //The helper appended an unfinished token; its range is not authoritative.
+                        tokens.RemoveAt(tokens.Count - 1);
+
+                        return new SqlTokenizationResult(tokens, false);
+                    }
+
                     continue;
                 }
 
-                if (dataSourceType == DataSourceType.Oracle && !HasOption(options, SqlTokenizerOptions.DisableOracleAlternativeQuotedText) && TryReadOracleAlternativeQuotedText(sql, ref index, depth, tokens))
+                if (dataSourceType == DataSourceType.Oracle && !HasOption(options, SqlTokenizerOptions.DisableOracleAlternativeQuotedText) && TryReadOracleAlternativeQuotedText(sql, ref index, depth, tokens, out var alternativeTextClosed))
                 {
+                    if (requireComplete && !alternativeTextClosed)
+                    {
+                        //The helper appended an unfinished token; its range is not authoritative.
+                        tokens.RemoveAt(tokens.Count - 1);
+
+                        return new SqlTokenizationResult(tokens, false);
+                    }
+
                     continue;
                 }
 
                 if (sql[index] == '\'')
                 {
-                    ReadDelimitedToken
+                    var stringClosed = ReadDelimitedToken
                     (
                         sql,
                         ref index,
@@ -67,11 +123,27 @@ namespace JasonQuery.Core.Sql.Lexing
                         allowBackslashEscape: dataSourceType == DataSourceType.MySql && !HasOption(options, SqlTokenizerOptions.DisableMySqlSingleQuotedStringBackslashEscape)
                     );
 
+                    if (requireComplete && !stringClosed)
+                    {
+                        //The helper appended an unfinished token; its range is not authoritative.
+                        tokens.RemoveAt(tokens.Count - 1);
+
+                        return new SqlTokenizationResult(tokens, false);
+                    }
+
                     continue;
                 }
 
-                if (TryReadDelimitedIdentifier(sql, dataSourceType, options, ref index, depth, tokens))
+                if (TryReadDelimitedIdentifier(sql, dataSourceType, options, ref index, depth, tokens, out var identifierClosed))
                 {
+                    if (requireComplete && !identifierClosed)
+                    {
+                        //The helper appended an unfinished token; its range is not authoritative.
+                        tokens.RemoveAt(tokens.Count - 1);
+
+                        return new SqlTokenizationResult(tokens, false);
+                    }
+
                     continue;
                 }
 
@@ -87,12 +159,14 @@ namespace JasonQuery.Core.Sql.Lexing
                     }
 
                     AddToken(tokens, SqlTokenKind.Word, sql, start, index, depth);
+
                     continue;
                 }
 
                 if (sql[index] == '(')
                 {
                     AddToken(tokens, SqlTokenKind.Symbol, sql, index, index + 1, depth);
+
                     depth++;
                     index++;
 
@@ -101,18 +175,25 @@ namespace JasonQuery.Core.Sql.Lexing
 
                 if (sql[index] == ')')
                 {
-                    depth = Math.Max(0, depth - 1);
-                    AddToken(tokens, SqlTokenKind.Symbol, sql, index, index + 1, depth);
-                    index++;
+                    if (requireComplete && depth == 0)
+                    {
+                        return new SqlTokenizationResult(tokens, false);
+                    }
 
+                    depth = Math.Max(0, depth - 1);
+
+                    AddToken(tokens, SqlTokenKind.Symbol, sql, index, index + 1, depth);
+
+                    index++;
                     continue;
                 }
 
                 AddToken(tokens, SqlTokenKind.Symbol, sql, index, index + 1, depth);
+
                 index++;
             }
 
-            return new SqlTokenizationResult(tokens);
+            return new SqlTokenizationResult(tokens, !requireComplete || depth == 0);
         }
 
         private static bool TryReadLineComment(string sql, DataSourceType dataSourceType, SqlTokenizerOptions options, ref int index, int depth, List<SqlToken> tokens)
@@ -145,11 +226,14 @@ namespace JasonQuery.Core.Sql.Lexing
             }
 
             AddToken(tokens, SqlTokenKind.LineComment, sql, start, index, depth);
+
             return true;
         }
 
-        private static bool TryReadBlockComment(string sql, SqlTokenizerOptions options, ref int index, int depth, List<SqlToken> tokens)
+        private static bool TryReadBlockComment(string sql, SqlTokenizerOptions options, ref int index, int depth, List<SqlToken> tokens, out bool closed)
         {
+            closed = true;
+
             if (index + 1 >= sql.Length || sql[index] != '/' || sql[index + 1] != '*')
             {
                 return false;
@@ -180,12 +264,17 @@ namespace JasonQuery.Core.Sql.Lexing
                 index++;
             }
 
+            closed = blockDepth == 0;
+
             AddToken(tokens, SqlTokenKind.BlockComment, sql, start, index, depth);
+
             return true;
         }
 
-        private static bool TryReadPostgreSqlDollarQuotedText(string sql, ref int index, int depth, List<SqlToken> tokens)
+        private static bool TryReadPostgreSqlDollarQuotedText(string sql, ref int index, int depth, List<SqlToken> tokens, out bool closed)
         {
+            closed = true;
+
             if (sql[index] != '$')
             {
                 return false;
@@ -213,14 +302,18 @@ namespace JasonQuery.Core.Sql.Lexing
             var contentStart = delimiterEnd + 1;
             var closingPosition = sql.IndexOf(delimiter, contentStart, StringComparison.Ordinal);
 
-            index = closingPosition >= 0 ? closingPosition + delimiter.Length : sql.Length;
+            closed = closingPosition >= 0;
+            index = closed ? closingPosition + delimiter.Length : sql.Length;
 
             AddToken(tokens, SqlTokenKind.StringLiteral, sql, start, index, depth);
+
             return true;
         }
 
-        private static bool TryReadOracleAlternativeQuotedText(string sql, ref int index, int depth, List<SqlToken> tokens)
+        private static bool TryReadOracleAlternativeQuotedText(string sql, ref int index, int depth, List<SqlToken> tokens, out bool closed)
         {
+            closed = true;
+
             if (index + 2 >= sql.Length || (sql[index] != 'q' && sql[index] != 'Q') || sql[index + 1] != '\'')
             {
                 return false;
@@ -232,11 +325,15 @@ namespace JasonQuery.Core.Sql.Lexing
             var searchIndex = index + 3;
             var endExclusive = sql.Length;
 
+            closed = false;
+
             while (searchIndex + 1 < sql.Length)
             {
                 if (sql[searchIndex] == closingDelimiter && sql[searchIndex + 1] == '\'')
                 {
                     endExclusive = searchIndex + 2;
+                    closed = true;
+
                     break;
                 }
 
@@ -244,14 +341,17 @@ namespace JasonQuery.Core.Sql.Lexing
             }
 
             index = endExclusive;
+
             AddToken(tokens, SqlTokenKind.StringLiteral, sql, start, index, depth);
 
             return true;
         }
 
         private static bool TryReadDelimitedIdentifier(string sql, DataSourceType dataSourceType, SqlTokenizerOptions options,
-                                                       ref int index, int depth, List<SqlToken> tokens)
+                                                       ref int index, int depth, List<SqlToken> tokens, out bool closed)
         {
+            closed = true;
+
             var openingDelimiter = sql[index];
             char closingDelimiter;
 
@@ -299,7 +399,7 @@ namespace JasonQuery.Core.Sql.Lexing
                 allowBackslashEscape = HasOption(options, SqlTokenizerOptions.MySqlDoubleQuotedTextAllowsBackslashEscape);
             }
 
-            ReadDelimitedToken
+            closed = ReadDelimitedToken
             (
                 sql,
                 ref index,
@@ -314,11 +414,12 @@ namespace JasonQuery.Core.Sql.Lexing
             return true;
         }
 
-        private static void ReadDelimitedToken(string sql, ref int index, int depth, List<SqlToken> tokens,
+        private static bool ReadDelimitedToken(string sql, ref int index, int depth, List<SqlToken> tokens,
                                                SqlTokenKind kind, char closingDelimiter,
                                                bool allowDoubledClosingDelimiter, bool allowBackslashEscape)
         {
             var start = index;
+            var closed = false;
 
             index++;
 
@@ -343,10 +444,14 @@ namespace JasonQuery.Core.Sql.Lexing
                 }
 
                 index++;
+                closed = true;
+
                 break;
             }
 
             AddToken(tokens, kind, sql, start, index, depth);
+
+            return closed;
         }
 
         private static char GetOracleClosingDelimiter(char openingDelimiter)

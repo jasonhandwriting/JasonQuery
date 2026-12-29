@@ -50,6 +50,34 @@ namespace JasonQuery.UI.LeftPanel
             zeroBasedPosition = oneBasedPosition - 1;
             return true;
         }
+
+        public bool TryResolveRange(LeftPanelContext context, string activeIdentity, DataTable currentSource, string currentEditorText, int oneBasedPosition, out int zeroBasedStart, out int endExclusive)
+        {
+            zeroBasedStart = -1;
+            endExclusive = -1;
+
+            if (!IsCurrent(context, activeIdentity, currentSource, currentEditorText)
+                || oneBasedPosition <= 0 || oneBasedPosition > currentEditorText.Length
+                || !SharedSqlNavigatorSnapshotPolicy.TryGetUniqueSqlAtPosition(currentSource, oneBasedPosition, out var sourceSql)
+                || !SharedSqlNavigatorSnapshotPolicy.TryGetUniqueSqlAtPosition(Table, oneBasedPosition, out var displaySql)
+                || !string.Equals(sourceSql, displaySql, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var start = oneBasedPosition - 1;
+
+            if (sourceSql.Length > currentEditorText.Length - start
+                || string.CompareOrdinal(currentEditorText, start, sourceSql, 0, sourceSql.Length) != 0)
+            {
+                return false;
+            }
+
+            zeroBasedStart = start;
+            endExclusive = start + sourceSql.Length;
+
+            return true;
+        }
     }
 
     public static class SharedSqlNavigatorSnapshotPolicy
@@ -104,6 +132,35 @@ namespace JasonQuery.UI.LeftPanel
             }
 
             return false;
+        }
+
+        internal static bool TryGetUniqueSqlAtPosition(DataTable table, int position, out string sql)
+        {
+            sql = null;
+
+            if (!HasCanonicalColumns(table))
+            {
+                return false;
+            }
+
+            foreach (DataRow row in table.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted || row.RowState == DataRowState.Detached
+                    || row.IsNull("Position") || (int)row["Position"] != position)
+                {
+                    continue;
+                }
+
+                if (sql != null || row.IsNull("Sql") || string.IsNullOrWhiteSpace((string)row["Sql"]))
+                {
+                    sql = null;
+                    return false;
+                }
+
+                sql = (string)row["Sql"];
+            }
+
+            return sql != null;
         }
 
         private static bool HasCanonicalColumns(DataTable table)

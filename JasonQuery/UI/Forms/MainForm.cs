@@ -2230,6 +2230,7 @@ namespace JasonQuery.UI.Forms
                 MyGlobal.IsAutoListMembers = GetBool("EditorConfig", "AutoListMembers", true);
                 MyGlobal.ShouldSavePoint = IsPostgreSql && GetBool("EditorConfig", "SavePoint", true);
                 AppConfigHelper.IsAfterPasteFocusOnQueryEditor = GetBool("EditorConfig", "AfterPasteFocusOnQueryEditor", true);
+                AppConfigHelper.EnableSqlNavigator = GetBool("EditorConfig", "EnableSqlNavigator", false);
             }
 
             void LoadAutoCompleteConfig()
@@ -2748,6 +2749,8 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
+            var selectedPageBeforeClose = tabControl1.SelectedTab;
+
             //The reverse traversal's final live target owns the optional visual transition.
             //The scope stays inactive until that exact editor has consented to close.
             using var closeVisualScope = restoreEmptyEditor ? new QueryEditorCloseVisualScope(this, targets.FirstOrDefault(ContainsTabPage)) : null;
@@ -2797,6 +2800,16 @@ namespace JasonQuery.UI.Forms
 
                     UpdateTabList();
                     RequestSelectedFileWatchCheck();
+
+                    //The selection notification may have occurred under the close redraw scope.
+                    //Restore that scope before demanding the final selected editor, not an intermediate tab.
+                    closeVisualScope?.Dispose();
+
+                    if (restoreEmptyEditor && !_isClosingApplication
+                        && !ReferenceEquals(selectedPageBeforeClose, tabControl1.SelectedTab))
+                    {
+                        RefreshSharedSqlNavigatorAfterTabClose();
+                    }
                 }
             }
         }
@@ -3072,10 +3085,11 @@ namespace JasonQuery.UI.Forms
         private void CreateNewTab(string functionName, string tabTitle, string optional = "", string optional2 = "", string optional3 = "", Action<string> fileCompleted = null, Action<string, string> deferBinaryWarning = null)
         {
             var isQueryEditor = IsQueryEditorOpeningFunction(functionName);
+            var opensFile = (IsOrdinaryFileOpeningFunction(functionName) && !string.IsNullOrEmpty(optional)) || functionName == "Query3";
 
             using var openingVisualScope = isQueryEditor && !_deferFileOpeningPaint && !_isClosingTabPages
                                            && !_isClosingApplication && _queryEditorCloseVisualScope == null
-                                           ? new FileOpeningVisualScope(this) : null;
+                                           ? new FileOpeningVisualScope(this, opensFile) : null;
 
             using var openingRedrawScope = isQueryEditor ? BeginFileOpeningRedraw() : null;
 
@@ -3259,7 +3273,7 @@ namespace JasonQuery.UI.Forms
 
                             _queryForm.InitializeEditorTabState(tabTitle, functionName == "Query3");
                             _queryForm.ValueUpdated += ValueUpdated;
-                            _queryForm.SqlNavigatorRefreshed += NotifySharedSqlNavigatorRefreshed;
+                            _queryForm.SqlNavigatorInvalidated += NotifySharedSqlNavigatorInvalidated;
                             _queryForm.EditorTabStateChanged += ApplyEditorTabState;
 
                             break;
@@ -4572,6 +4586,8 @@ namespace JasonQuery.UI.Forms
             }
             else if (newValue.StartsWith("ReloadQueryEditorSetting`", StringComparison.Ordinal)) //重新載入 Query Editor 的設定值
             {
+                ApplySharedSqlNavigatorPreference();
+
                 var sbInfo = new StringBuilder();
 
                 for (var i = 0; i < tabControl1.TabPages.Count; i++)
@@ -6068,7 +6084,7 @@ namespace JasonQuery.UI.Forms
 
                 try
                 {
-                    _openingVisualScope = new FileOpeningVisualScope(_owner);
+                    _openingVisualScope = new FileOpeningVisualScope(_owner, false);
 
                     //Do not force handle creation or suspend a host that changed during setup.
                     if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible || host.Handle != handle)
@@ -6192,6 +6208,17 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        private void SelectSharedSchemaExplorerForFileOpen()
+        {
+            if (IsDisposed || Disposing || c1DockingTabLeftPanel.IsDisposed || tabLeftSchemaExplorer.IsDisposed
+                || !tabLeftSchemaExplorer.TabVisible)
+            {
+                return;
+            }
+
+            c1DockingTabLeftPanel.SelectedTab = tabLeftSchemaExplorer;
+        }
+
         //Keep the existing synchronous editor lifecycle; defer only forced opening paints.
         private sealed class FileOpeningVisualScope : IDisposable
         {
@@ -6201,7 +6228,7 @@ namespace JasonQuery.UI.Forms
             private readonly Cursor _previousCursor;
             private bool _disposed;
 
-            internal FileOpeningVisualScope(MainForm owner)
+            internal FileOpeningVisualScope(MainForm owner, bool selectSchemaExplorerForFileOpen = true)
             {
                 using var performanceScope = TraceLogger.Time("Performance.UI", "MainForm.OpeningVisualScope.Enter", context: null);
 
@@ -6216,6 +6243,14 @@ namespace JasonQuery.UI.Forms
                     owner.ClearTabTooltip();
                     Application.UseWaitCursor = true;
                     Cursor.Current = Cursors.WaitCursor;
+
+                    if (!_previousDeferOpeningPaint)
+                    {
+                        if (selectSchemaExplorerForFileOpen)
+                        {
+                            owner.SelectSharedSchemaExplorerForFileOpen();
+                        }
+                    }
                 }
                 catch
                 {
