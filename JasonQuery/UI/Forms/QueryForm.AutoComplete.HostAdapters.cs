@@ -383,7 +383,8 @@ namespace JasonQuery.UI.Forms
 
             public void ClearHighlightSelectionCopyState()
             {
-                _owner.ClearHighlightSelectionCopyState();
+                //Legacy workflow callback: only an actual selection change invalidates marks.
+                _owner.editor.ValidateWordOccurrenceHighlights();
             }
 
             public bool ShouldSkipEditorContentCheckOnKeyUp(KeyEventArgs e)

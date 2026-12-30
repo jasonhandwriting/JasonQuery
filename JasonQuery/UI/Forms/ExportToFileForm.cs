@@ -58,6 +58,8 @@ namespace JasonQuery.UI.Forms
         public ExportToFileForm()
         {
             InitializeComponent();
+
+            editorPreview.EnableWordOccurrenceHighlights(() => MyLibrary.IsDarkMode ? "#ADD8E6" : MyLibrary.ColorSelectedTextBackground);
         }
 
         private void Form_Load(object sender, EventArgs e)

@@ -15,12 +15,6 @@ namespace JasonQuery.UI.Forms
     {
         private void editorSqlPane_MouseDown(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
-            {
-                ClearSqlPaneHighlightSelectionCopyState();
-                return;
-            }
-
             if (e.Button != MouseButtons.Right)
             {
                 return;
@@ -131,14 +125,12 @@ namespace JasonQuery.UI.Forms
             {
                 if (IsSqlEditorCopyShortcut(e))
                 {
-                    CopySqlPaneSelection("editorSqlPane_KeyUp(CtrlC)");
+                    CopySqlPaneSelection();
                     return;
                 }
             }
             finally
             {
-                ClearSqlPaneHighlightSelectionCopyState();
-
                 btnSelectAllSqlPane.Enabled = !string.IsNullOrEmpty(editorSqlPane.Text);
                 btnCopySqlPane.Enabled = !string.IsNullOrEmpty(editorSqlPane.SelectedText);
             }
@@ -181,17 +173,17 @@ namespace JasonQuery.UI.Forms
 
         private void CopySqlPane()
         {
-            if (string.IsNullOrEmpty(editorSqlPane.Text))
+            if (editorSqlPane.TextLength == 0)
             {
                 return;
             }
 
-            if (string.IsNullOrEmpty(editorSqlPane.SelectedText) && !_isSqlPaneHighlightSelectionCopyMode)
+            if (string.IsNullOrEmpty(editorSqlPane.SelectedText))
             {
                 return;
             }
 
-            CopySqlPaneSelection("CopySqlPane");
+            CopySqlPaneSelection();
         }
 
         private void btnSaveAsSqlPane_Click(object sender, EventArgs e)

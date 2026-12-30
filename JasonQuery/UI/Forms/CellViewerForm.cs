@@ -15,9 +15,7 @@ using JasonQuery.UI.Models;
 using System;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace JasonQuery.UI.Forms
@@ -25,7 +23,6 @@ namespace JasonQuery.UI.Forms
     public partial class CellViewerForm : Form
     {
         private ContextMenuStrip _editorMenu = new ContextMenuStrip();
-        private string _selectedTextDoubleClick = string.Empty; //20250709 記住 Double Click 的字串
         private Func<byte[]> _binaryContentLoader;
         private byte[] _binaryContent;
 
@@ -566,83 +563,16 @@ namespace JasonQuery.UI.Forms
 
         private void editor_DoubleClick(object sender, ScintillaNET.DoubleClickEventArgs e)
         {
-            HighlightSelection(true);
-        }
-
-        private void HighlightSelection(bool isMouseClick = false)
-        {
-            var pos = editor.CurrentPosition;
-            var wordStart = editor.WordStartPosition(pos, true);
-            var wordEnd = editor.WordEndPosition(pos, true);
-            var textUpper = editor.Text.ToUpper();
-            var word = editor.GetTextRange(wordStart, wordEnd - wordStart);
-            var value = true;
-
-            editor.AdditionalCaretsVisible = false; //選取的字串，最前面的 | 要不要顯示
-
-            //如果選取文字包含了換行符號或空白，不用 multi-select！
-            if (editor.SelectedText.Any(c => c == '\r' || c == '\n' || c == ' '))
+            if (e.Modifiers == Keys.None)
             {
-                value = false;
+                editor.HighlightWordOccurrences(e.Position, MyLibrary.ColorSelectedTextBackground);
             }
-
-            //for Mouse Click，如果沒有選取文字，需要重新處理 multi selection
-            //20190320 此處還有bug 需要調整：左右鍵移動時，在單字移動，例如 word，游標在 d 按左鍵移動，此時不會選取 (忽略 bMouseClick，會造成左右鍵失效)
-            if (string.IsNullOrEmpty(editor.SelectedText) && isMouseClick)
-            {
-                editor.Tag = string.Empty;
-            }
-
-            if (string.IsNullOrEmpty(word) || !value)
-            {
-                return;
-            }
-
-            editor.Tag = word;
-            _selectedTextDoubleClick = word;
-
-            var mainSelection = 0;
-            var matches = Regex.Matches(textUpper, word.ToUpper());
-
-            editor.MultipleSelection = true;
-
-            foreach (Match m in matches)
-            {
-                if (pos >= m.Index && pos - m.Index <= word.Length)
-                {
-                    //記住游標所在處的單字
-                    mainSelection = m.Index;
-                }
-                else
-                {
-                    editor.AddSelection(m.Index, m.Index + word.Length);
-                }
-            }
-
-            //20250906 模仿 Notepad++ 將游標停留在單字的最後方
-            editor.AddSelection(mainSelection + word.Length, mainSelection);
         }
 
         private void CopyCellViewer()
         {
             Clipboard.Clear();
-
-            if (!TextHelper.IsNullOrEmptyTag(editor.Tag))
-            {
-                TextHelper.CopyTextToClipboard(TextHelper.GetSafeString(editor.Tag), "CopyCellViewer(01)");
-            }
-            else
-            {
-                //20250709 判斷是否為「重複按下 Ctrl+C」
-                if (!string.IsNullOrEmpty(_selectedTextDoubleClick) && string.Equals(editor.SelectedText, _selectedTextDoubleClick, StringComparison.OrdinalIgnoreCase))
-                {
-                    TextHelper.CopyTextToClipboard(_selectedTextDoubleClick, "CopyCellViewer(02)");
-                }
-                else
-                {
-                    editor.Copy();
-                }
-            }
+            editor.Copy();
         }
 
         private void UpdateEditorText(string text)

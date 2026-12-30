@@ -1,5 +1,4 @@
-﻿using JasonLibrary.Core;
-using JasonQuery.Core.QueryEngine.Editor.AutoComplete.State;
+﻿using JasonQuery.Core.QueryEngine.Editor.AutoComplete.State;
 using JasonQuery.Core.Text;
 using JasonQuery.UI.QueryEditor.AutoComplete.Popup;
 using JasonQuery.UI.QueryEditor.KeyCommands;
@@ -130,23 +129,9 @@ namespace JasonQuery.UI.Forms
 
                         try
                         {
-                            if (TryCopyHighlightSelectionText("ProcessCmdKey(CtrlX)"))
-                            {
-                                editor.Clear();
-                            }
-                            else
-                            {
-                                if (MyLibrary.CopyAsHTML)
-                                {
-                                    editor.Copy(ScintillaNET.CopyFormat.Text | ScintillaNET.CopyFormat.Rtf | ScintillaNET.CopyFormat.Html);
-                                }
-                                else
-                                {
-                                    editor.Copy();
-                                }
+                            CopySelectedEditorText();
 
-                                editor.Clear();
-                            }
+                            editor.Clear();
                         }
                         catch (Exception ex)
                         {
@@ -212,7 +197,7 @@ namespace JasonQuery.UI.Forms
 
                         try
                         {
-                            CopyEditorSelectionForShortcut("ProcessCmdKey(editor_CtrlC)");
+                            CopyEditorSelectionForShortcut();
                         }
                         catch (Exception ex)
                         {

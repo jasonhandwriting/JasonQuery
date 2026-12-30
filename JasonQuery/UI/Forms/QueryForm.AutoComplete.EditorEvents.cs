@@ -77,21 +77,15 @@ namespace JasonQuery.UI.Forms
                 try
                 {
                     HideAutoCompleteGrid(false);
-                    CopyEditorSelectionForShortcut("editor_KeyUp(editor_CtrlC)");
+                    CopyEditorSelectionForShortcut();
                 }
                 catch (Exception ex)
                 {
                     ShowExceptionMessage(ex);
                 }
-                finally
-                {
-                    ClearHighlightSelectionCopyState();
-                }
 
                 return;
             }
-
-            ClearHighlightSelectionCopyState();
 
             if (TryConsumeCompoundCtrlShiftKeyUp())
             {
@@ -186,7 +180,8 @@ namespace JasonQuery.UI.Forms
             e.SuppressKeyPress = true;
             e.Handled = true;
 
-            CopyEditorSelectionForShortcut("editor_KeyDown(editor_CtrlC)");
+            CopyEditorSelectionForShortcut();
+
             return true;
         }
 

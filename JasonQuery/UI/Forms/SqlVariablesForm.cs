@@ -47,6 +47,8 @@ namespace JasonQuery.UI.Forms
         public SqlVariablesForm()
         {
             InitializeComponent();
+
+            editorSql.EnableWordOccurrenceHighlights();
         }
 
         internal SqlVariablesForm(SqlVariablesRequest request) : this()
