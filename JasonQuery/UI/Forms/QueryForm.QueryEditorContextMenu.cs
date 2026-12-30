@@ -375,14 +375,14 @@ namespace JasonQuery.UI.Forms
 
         private void ExecuteEditorCut()
         {
-            if (string.IsNullOrEmpty(editor.Text))
+            if (editor.TextLength == 0)
             {
                 return;
             }
 
             try
             {
-                CopySelectedEditorText("ApplyEditorMenu(01)");
+                CopySelectedEditorText();
 
                 editor.Clear();
             }
@@ -394,7 +394,7 @@ namespace JasonQuery.UI.Forms
 
         private void ExecuteEditorCopy()
         {
-            if (string.IsNullOrEmpty(editor.Text))
+            if (editor.TextLength == 0)
             {
                 return;
             }
@@ -403,7 +403,7 @@ namespace JasonQuery.UI.Forms
             {
                 Clipboard.Clear();
 
-                CopySelectedEditorText("ApplyEditorMenu(03)");
+                CopySelectedEditorText();
             }
             catch (Exception ex)
             {
@@ -411,13 +411,8 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void CopySelectedEditorText(string traceSource)
+        private void CopySelectedEditorText()
         {
-            if (TryCopyHighlightSelectionText(traceSource))
-            {
-                return;
-            }
-
             if (MyLibrary.CopyAsHTML)
             {
                 editor.Copy(ScintillaNET.CopyFormat.Text | ScintillaNET.CopyFormat.Rtf | ScintillaNET.CopyFormat.Html);

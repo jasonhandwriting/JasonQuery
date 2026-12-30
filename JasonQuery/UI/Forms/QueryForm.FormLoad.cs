@@ -47,7 +47,7 @@ namespace JasonQuery.UI.Forms
             btnPaginationOff.Tag = string.Empty;
             btnPaginationOn.Tag = MyLibrary.GridRowsPerPage;
 
-            ClearHighlightSelectionCopyState();
+            editor.ClearWordOccurrenceHighlights();
 
             lblInfo.Text = string.Empty;
             lblInfo.Tag = string.Empty;

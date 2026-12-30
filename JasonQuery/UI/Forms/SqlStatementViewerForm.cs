@@ -24,6 +24,8 @@ namespace JasonQuery.UI.Forms
         public SqlStatementViewerForm()
         {
             InitializeComponent();
+
+            editorCellViewer.EnableWordOccurrenceHighlights();
         }
 
         private void Form_Load(object sender, EventArgs e)

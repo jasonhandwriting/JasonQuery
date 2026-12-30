@@ -142,7 +142,7 @@ namespace JasonQuery.UI.Forms
                 BuildPeriodAutoCompleteData,
                 BuildSpaceAutoCompleteData,
                 () => MyGlobal.IsAutoListMembers,
-                () => ClearHighlightSelectionCopyState(),
+                () => editor.ValidateWordOccurrenceHighlights(),
                 ShouldSkipEditorContentCheckOnKeyUp,
                 TryConsumeCompoundCtrlShiftKeyUp,
                 ShouldIgnoreEditorKeyUp,

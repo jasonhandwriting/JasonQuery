@@ -310,8 +310,6 @@ namespace JasonQuery.UI.Forms
                 MyGlobal.SqlHistoryTabName_Before = MyGlobal.SqlHistoryTabName;
                 MyGlobal.CreateTableTabName_Before = MyGlobal.CreateTableTabName; //20241017
 
-                editor.Tag = string.Empty; //multi selection 時判斷用的
-
                 editorSqlToCodePreview.Tag = editor.Text;
                 editorSqlToCode.Text = editor.Text;
                 var formatterProviderKind = DataSourceTypeMapper.ToDatabaseProviderKind(_currentSourceType);
@@ -1202,12 +1200,14 @@ namespace JasonQuery.UI.Forms
             foreach (var optionEditor in _editableOptionEditors)
             {
                 optionEditor.ContextMenuStrip = _editableEditorContextMenu;
+                optionEditor.EnableWordOccurrenceHighlights();
             }
 
             foreach (var previewEditor in _readOnlyOptionEditors)
             {
                 previewEditor.ReadOnly = true;
                 previewEditor.ContextMenuStrip = _readOnlyEditorContextMenu;
+                previewEditor.EnableWordOccurrenceHighlights();
             }
         }
 
@@ -4927,65 +4927,7 @@ namespace JasonQuery.UI.Forms
 
         private void editor_MouseClick(object sender, MouseEventArgs e)
         {
-            //停用：會造成輸入文字時的誤刪困擾 (加上區塊選取+執行，會造成選取文字的 SQL 指令包含了其他的選取文字)
-            //if (chkHighlightSelection.Checked)
-            //{
-            //    HighlightSelection(true);
-            //}
-        }
-
-        private void HighlightSelection(bool bMouseClick = false)
-        {
-            var iPos = editor.CurrentPosition;
-            var iWordStart = editor.WordStartPosition(iPos, true);
-            var iWordEnd = editor.WordEndPosition(iPos, true);
-            var sTextUpper = editor.Text.ToUpper();
-            var sWord = editor.GetTextRange(iWordStart, iWordEnd - iWordStart);
-            var bValue = true;
-
-            editor.AdditionalCaretsBlink = false; //選取的字串，最前面會不會閃爍
-            editor.AdditionalCaretsVisible = false; //選取的字串，最前面的 | 要不要顯示
-
-            //如果選取文字包含了換行符號或空白，不用 multi-select！
-            if (editor.SelectedText.Any(c => c == '\r' || c == '\n' || c == ' '))
-            {
-                bValue = false;
-            }
-
-            //for Mouse Click，如果沒有選取文字，需要重新處理 multi selection
-            //20190320 此處還有 BUG 需要調整：左右鍵移動時，在單字移動，例如 word，游標在 d 按左鍵移動，此時不會選取 (忽略 bMouseClick，會造成左右鍵失效)
-            if (string.IsNullOrEmpty(editor.SelectedText) && bMouseClick)
-            {
-                editor.Tag = string.Empty;
-            }
-
-            if (string.IsNullOrEmpty(sWord) || !bValue || TextHelper.GetSafeString(editor.Tag) == sWord)
-            {
-                return;
-            }
-
-            editor.Tag = sWord;
-
-            var iMainSelection = 0;
-            var matches = Regex.Matches(sTextUpper, sWord.ToUpper());
-
-            editor.MultipleSelection = true;
-
-            foreach (Match m in matches)
-            {
-                if (iPos >= m.Index && iPos - m.Index <= sWord.Length)
-                {
-                    //記住游標所在處的單字
-                    iMainSelection = m.Index;
-                }
-                else
-                {
-                    editor.AddSelection(m.Index, m.Index + sWord.Length);
-                }
-            }
-
-            //20250906 模仿 Notepad++ 將游標停留在單字的最後方
-            editor.AddSelection(iMainSelection + sWord.Length, iMainSelection);
+            //單擊保留原生游標行為；標亮只由 DoubleClick 觸發。
         }
 
         private void cboFindGrid_KeyUp(object sender, KeyEventArgs e)
@@ -5738,7 +5680,10 @@ namespace JasonQuery.UI.Forms
 
         private void editor_DoubleClick(object sender, ScintillaNET.DoubleClickEventArgs e)
         {
-            HighlightSelection(true);
+            if (e.Modifiers == Keys.None)
+            {
+                editor.HighlightWordOccurrences(e.Position, ColorTranslator.ToHtml(pnlSelectedTextBackground.BackColor));
+            }
         }
 
         private void ApplyIndicatorAppearance(string sColor) //設定 Bookmark 樣式

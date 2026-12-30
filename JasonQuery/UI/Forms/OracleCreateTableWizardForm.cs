@@ -92,6 +92,8 @@ namespace JasonQuery.UI.Forms
         {
             InitializeComponent();
 
+            editorSql.EnableWordOccurrenceHighlights();
+
             _currentSourceType = DatabaseSqlExecutor.CurrentDataSource;
 
             InitializeRuntimeLocalizationConsumer();

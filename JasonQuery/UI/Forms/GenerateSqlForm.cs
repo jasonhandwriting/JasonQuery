@@ -72,6 +72,8 @@ namespace JasonQuery.UI.Forms
         {
             InitializeComponent();
 
+            editor.EnableWordOccurrenceHighlights();
+
             _currentSourceType = DatabaseSqlExecutor.CurrentDataSource;
             _openedConnectionScope = DatabaseSqlExecutor.CurrentConnection.CaptureLogicalScope();
 

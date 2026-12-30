@@ -99,14 +99,6 @@ namespace JasonQuery.UI.Forms
 
         private string _currentOperationObjectName = string.Empty;
 
-        //20250708 記住雙擊 (Double Click) 取得的字串內容
-        private string _selectedTextOnDoubleClickSqlPane = string.Empty;
-        private string _selectedTextOnDoubleClickSqlPreview = string.Empty;
-
-        //20260704 重構「雙擊 (Double Click) 字串內容的寫法」
-        private bool _isSqlPaneHighlightSelectionCopyMode;
-        private bool _isSqlPreviewHighlightSelectionCopyMode;
-
         public string SchemaNode { get; set; }
         public string SchemaType { get; set; }
         public string SchemaName { get; set; }
@@ -498,7 +490,7 @@ namespace JasonQuery.UI.Forms
 
             _sqlPreviewContextMenu.Items[SqlPreviewColumn.Copy].Click += delegate
             {
-                CopySqlPreviewSelection("SqlPreviewContextMenuCopy");
+                CopySqlPreviewSelection();
             };
 
             _sqlPreviewContextMenu.Items[SqlPreviewColumn.Copy].Image = IconManager.GetImage(MyGlobal.IconLibrary, "Copy2Script 16x16.ico");
@@ -3759,12 +3751,12 @@ namespace JasonQuery.UI.Forms
 
         private void CopySqlPreview()
         {
-            if (string.IsNullOrEmpty(editorSqlPreview.Text))
+            if (editorSqlPreview.TextLength == 0)
             {
                 return;
             }
 
-            CopySqlPreviewSelection("CopySqlPreview");
+            CopySqlPreviewSelection();
         }
 
         private void btnSaveAsSqlPreview_Click(object sender, EventArgs e)
@@ -3879,38 +3871,18 @@ namespace JasonQuery.UI.Forms
 
         private void editorSqlPane_DoubleClick(object sender, DoubleClickEventArgs e)
         {
-            HighlightSelection_SqlPane(true);
+            if (e.Modifiers == Keys.None)
+            {
+                editorSqlPane.HighlightWordOccurrences(e.Position, MyLibrary.ColorSelectedTextBackground);
+            }
         }
 
         private void editorSqlPreview_DoubleClick(object sender, DoubleClickEventArgs e)
         {
-            HighlightSelection_SqlPreview(true);
-        }
-
-        private void HighlightSelection_SqlPane(bool isMouseClick = false)
-        {
-            HighlightSqlEditorSelection
-            (
-                editorSqlPane, ClearSqlPaneHighlightSelectionCopyState,
-                word =>
-                {
-                    _selectedTextOnDoubleClickSqlPane = word;
-                    _isSqlPaneHighlightSelectionCopyMode = true;
-                }
-            );
-        }
-
-        private void HighlightSelection_SqlPreview(bool isMouseClick = false)
-        {
-            HighlightSqlEditorSelection
-            (
-                editorSqlPreview, ClearSqlPreviewHighlightSelectionCopyState,
-                word =>
-                {
-                    _selectedTextOnDoubleClickSqlPreview = word;
-                    _isSqlPreviewHighlightSelectionCopyMode = true;
-                }
-            );
+            if (e.Modifiers == Keys.None)
+            {
+                editorSqlPreview.HighlightWordOccurrences(e.Position, MyLibrary.ColorSelectedTextBackground);
+            }
         }
 
         private C1TrueDBGrid GetCurrentGridOrNull()

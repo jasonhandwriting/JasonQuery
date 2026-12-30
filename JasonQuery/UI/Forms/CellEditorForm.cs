@@ -117,6 +117,8 @@ namespace JasonQuery.UI.Forms
         public CellEditorForm()
         {
             InitializeComponent();
+
+            editorCellEditor.DoubleClick += editorCellEditor_DoubleClick;
         }
 
         private void Form_Load(object sender, EventArgs e)
@@ -336,6 +338,14 @@ namespace JasonQuery.UI.Forms
                 btnShowAllCharacters2.Visible = true;
                 editorCellEditor.ViewEol = true;
                 editorCellEditor.ViewWhitespace = ScintillaNET.WhitespaceMode.VisibleAlways;
+            }
+        }
+
+        private void editorCellEditor_DoubleClick(object sender, ScintillaNET.DoubleClickEventArgs e)
+        {
+            if (e.Modifiers == Keys.None)
+            {
+                editorCellEditor.HighlightWordOccurrences(e.Position, MyLibrary.ColorSelectedTextBackground);
             }
         }
 

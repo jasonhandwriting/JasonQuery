@@ -90,8 +90,6 @@ namespace JasonQuery.UI.Forms
         private DataTable _dtNextPage;
         private double _nextPageScale = 1;
         private int _splitsIndex = 0; //預留給未來如果要「支援多個查詢 SQL」，目前只有一個，所以固定為 0
-        private bool _isHighlightSelectionCopyMode; //20260703 HighlightSelection 建立的多重選取狀態，Copy 時只複製一個單詞
-        private string _selectedTextOnDoubleClick = string.Empty; //20221102 記住 Double Click 的字串
 
         private FindAndReplace _findAndReplace; //20230629 加入 FindAndReplace 功能
         private Thread _threadQuery;
@@ -187,6 +185,8 @@ namespace JasonQuery.UI.Forms
             {
                 InitializeComponent();
             }
+
+            editorMessage.EnableWordOccurrenceHighlights();
 
             InitializeLargeEditorStylingFeedback();
             EnableOpeningPaintOptimization();
@@ -3893,7 +3893,10 @@ namespace JasonQuery.UI.Forms
 
         private void editor_DoubleClick(object sender, ScintillaNET.DoubleClickEventArgs e)
         {
-            HighlightSelection(true);
+            if (e.Modifiers == Keys.None)
+            {
+                editor.HighlightWordOccurrences(e.Position, MyLibrary.ColorSelectedTextBackground);
+            }
         }
 
         private void editor_Enter(object sender, EventArgs e)
@@ -3939,11 +3942,6 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                if (e.Button == MouseButtons.Left)
-                {
-                    ClearHighlightSelectionCopyState();
-                }
-
                 if (TryHandleEditorLeftMouseDown(e))
                 {
                     return;

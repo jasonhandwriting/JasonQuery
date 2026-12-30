@@ -8,28 +8,14 @@ namespace JasonQuery.UI.Forms
     {
         private void editorSqlPreview_KeyUp(object sender, KeyEventArgs e)
         {
-            try
+            if (IsSqlEditorCopyShortcut(e))
             {
-                if (IsSqlEditorCopyShortcut(e))
-                {
-                    CopySqlPreviewSelection("editorSqlPreview_KeyUp(CtrlC)");
-                    return;
-                }
-            }
-            finally
-            {
-                ClearSqlPreviewHighlightSelectionCopyState();
+                CopySqlPreviewSelection();
             }
         }
 
         private void editorSqlPreview_MouseDown(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
-            {
-                ClearSqlPreviewHighlightSelectionCopyState();
-                return;
-            }
-
             if (e.Button != MouseButtons.Right)
             {
                 return;

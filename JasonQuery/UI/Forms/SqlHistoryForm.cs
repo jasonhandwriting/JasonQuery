@@ -53,6 +53,9 @@ namespace JasonQuery.UI.Forms
         public SqlHistoryForm()
         {
             InitializeComponent();
+
+            editorSql.EnableWordOccurrenceHighlights();
+            editorMessage.EnableWordOccurrenceHighlights();
         }
 
         private void ApplyLocalizationSetting()

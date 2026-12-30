@@ -35,6 +35,8 @@ namespace JasonQuery.UI.Forms
         {
             InitializeComponent();
 
+            editorSqlCondition.EnableWordOccurrenceHighlights();
+
             _currentSourceType = DatabaseSqlExecutor.CurrentDataSource;
         }
 
