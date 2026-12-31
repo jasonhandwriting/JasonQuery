@@ -49,6 +49,11 @@ namespace JasonQuery.UI.Forms
         /// </summary>
         private void DisposeGridDataColumnEditors()
         {
+            ClearGridDataColumnEditorSessions();
+
+            _attachedDataGridColumn = null;
+            _attachedDataGridEditor = null;
+
             foreach (C1.Win.C1TrueDBGrid.C1DataColumn column in c1GridData.Columns)
             {
                 var editor = column.Editor as Control;

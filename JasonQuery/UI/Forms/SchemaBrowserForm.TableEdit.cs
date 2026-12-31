@@ -54,12 +54,29 @@ namespace JasonQuery.UI.Forms
 
             try
             {
-                if (_columnInfoCollector == null || !_columnInfoCollector.TryGet(columnName, out var columnInfo))
-                {
-                    return false;
-                }
+                ColumnInfo columnInfo;
+                DataRow currentRow;
 
-                var currentRow = GetDataRowFromGridDisplayRow(c1GridData, row);
+                if (shouldOpenForm)
+                {
+                    //實際開啟視窗時只允許目前確定綁定的資料列，不使用 Display Row 索引 fallback。
+                    if (c1GridData.Row != row || c1GridData.Col != col
+                        || !TryResolveDataGridCellEditTarget(row, col, out currentRow, out columnInfo, out var resolvedColumnName)
+                        || !string.Equals(columnName, resolvedColumnName, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    //保留既有工具列及右鍵功能表的唯讀資格判斷。
+                    if (_columnInfoCollector == null || !_columnInfoCollector.TryGet(columnName, out columnInfo))
+                    {
+                        return false;
+                    }
+
+                    currentRow = GetDataRowFromGridDisplayRow(c1GridData, row);
+                }
 
                 if (!IsUsableTableDataRow(currentRow))
                 {
@@ -776,18 +793,22 @@ namespace JasonQuery.UI.Forms
 
         private void EditCell()
         {
-            var isViewerOnlyColumn = TryGetGridColumnEditorDefinition(c1GridData.Col, out var editorDefinition)
+            var row = c1GridData.Row;
+            var col = c1GridData.Col;
+
+            if (!TryResolveDataGridCellEditTarget(row, col, out var dataRow, out var columnInfo, out var columnName))
+            {
+                return;
+            }
+
+            var isViewerOnlyColumn = TryGetGridColumnEditorDefinition(col, out var editorDefinition)
                                      && (editorDefinition.Metadata.ContentKind == GridColumnContentKind.Binary
                                      || editorDefinition.Metadata.ContentKind == GridColumnContentKind.LargeText);
 
-            if (!isViewerOnlyColumn && c1GridData.Col >= 0 && c1GridData.Col < c1GridData.Columns.Count)
+            if (!isViewerOnlyColumn)
             {
-                var columnName = c1GridData.Columns[c1GridData.Col].DataField;
-
-                isViewerOnlyColumn = _columnInfoCollector != null
-                                     && _columnInfoCollector.TryGet(columnName, out var columnInfo)
-                                     && (columnInfo.CategoryDataTypeKind == CategoryDataTypeKind.LargeBinary
-                                     || IsReadOnlyLargeTextColumn(columnInfo));
+                isViewerOnlyColumn = columnInfo.CategoryDataTypeKind == CategoryDataTypeKind.LargeBinary
+                                     || IsReadOnlyLargeTextColumn(columnInfo);
             }
 
             if (isViewerOnlyColumn)
@@ -796,23 +817,42 @@ namespace JasonQuery.UI.Forms
             }
             else
             {
+                if (!IsTableDataColumnEditable(columnInfo))
+                {
+                    return;
+                }
+
                 if (!TryAuthorizeBrowserDataEdit())
                 {
                     return;
                 }
 
                 c1GridData.Focus();
-                c1GridData.EditActive = true;
 
-                if (!c1GridData.EditActive)
+                //Focus 可能結束 FilterBar 編輯或改變選取，確認仍是原本的資料列及欄位。
+                if (c1GridData.Row != row || c1GridData.Col != col
+                    || !TryResolveDataGridCellEditTarget(row, col, out var currentRow, out _, out var currentColumnName)
+                    || !ReferenceEquals(dataRow, currentRow) || !string.Equals(columnName, currentColumnName, StringComparison.Ordinal))
                 {
                     return;
                 }
 
-                _editingRowIndex = c1GridData.Row;
-                _editingColumnIndex = c1GridData.Col;
+                if (!PrepareDataGridColumnEditorForEdit(col, currentRow, currentColumnName))
+                {
+                    return;
+                }
 
-                var dt = c1GridData.GetDataTableSourceOrNull();
+                c1GridData.EditActive = true;
+
+                if (!c1GridData.EditActive)
+                {
+                    ReleaseDataGridColumnEditorAfterNativeExit();
+
+                    return;
+                }
+
+                _editingRowIndex = row;
+                _editingColumnIndex = col;
 
                 _isInEditMode = true;
                 tsData.Enabled = false;

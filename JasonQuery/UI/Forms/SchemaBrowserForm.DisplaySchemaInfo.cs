@@ -422,7 +422,6 @@ namespace JasonQuery.UI.Forms
                 _currentOperationObjectName = string.Empty;
                 _editingRowIndex = -1;
                 _editingColumnIndex = -1;
-                _cellEditorResult = null;
 
                 InvalidateSqlServerBrowserLoadedTarget();
                 ClearTableEditTrackingState();

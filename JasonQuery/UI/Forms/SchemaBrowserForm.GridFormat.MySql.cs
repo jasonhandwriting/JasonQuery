@@ -123,7 +123,8 @@ namespace JasonQuery.UI.Forms
                     continue;
                 }
 
-                dataType = columnInfo.BaseDataType;
+                //ColumnInfo 的 MySQL 基本型別為小寫；只有本地 Editor 分派需要統一成大寫。
+                dataType = (columnInfo.BaseDataType ?? string.Empty).Trim().ToUpperInvariant();
 
                 switch (dataType)
                 {

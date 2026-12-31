@@ -1,4 +1,5 @@
 ﻿using C1.Win.C1Input;
+using C1.Win.C1TrueDBGrid;
 using JasonLibrary.Core;
 using System;
 using System.Data;
@@ -10,6 +11,51 @@ namespace JasonQuery.UI.Forms
     public partial class SchemaBrowserForm
     {
         private readonly GridColumnEditorRegistry _gridColumnEditorRegistry = new GridColumnEditorRegistry();
+        private C1DataColumn _attachedDataGridColumn;
+        private GridColumnEditorDefinition _attachedDataGridEditor;
+        private GridEditorEscapeRequest _gridEditorEscapeRequest;
+        private DataGridEscapeMessageFilter _dataGridEscapeMessageFilter;
+
+        private sealed class DataGridEscapeMessageFilter : IMessageFilter
+        {
+            private readonly SchemaBrowserForm _owner;
+
+            public DataGridEscapeMessageFilter(SchemaBrowserForm owner)
+            {
+                _owner = owner;
+            }
+
+            public bool PreFilterMessage(ref Message m)
+            {
+                const int WM_KEYDOWN = 0x0100;
+
+                if (m.Msg == WM_KEYDOWN && m.WParam.ToInt32() == (int)Keys.Escape)
+                {
+                    _owner.ObserveDataGridEditorEscape(m.HWnd);
+                }
+
+                //不攔截按鍵，由 C1 原生機制完成取消編輯。
+                return false;
+            }
+        }
+
+        private void RegisterDataGridEscapeMessageFilter()
+        {
+            if (_dataGridEscapeMessageFilter != null)
+            {
+                return;
+            }
+
+            _dataGridEscapeMessageFilter = new DataGridEscapeMessageFilter(this);
+            Application.AddMessageFilter(_dataGridEscapeMessageFilter);
+
+            Disposed += delegate
+            {
+                Application.RemoveMessageFilter(_dataGridEscapeMessageFilter);
+                _dataGridEscapeMessageFilter = null;
+                _gridEditorEscapeRequest = null;
+            };
+        }
 
         private void RegisterGridDataColumnMetadata(int columnIndex, string columnName, GridColumnContentKind contentKind,
                                                     bool isNullable, string defaultValue)
@@ -79,11 +125,12 @@ namespace JasonQuery.UI.Forms
                                            )
             };
 
-            c1GridData.Columns[columnIndex].Editor = editor;
+            //C1 的欄位 Editor 也會被 FilterBar 共用。只註冊，不在此處永久掛上。
+            c1GridData.Columns[columnIndex].EnableDateTimeEditor = false;
+
             _gridDataColumnEditors.Add(editor);
             _gridColumnEditorRegistry.Register(definition);
 
-            editor.Enter += GridDataColumnEditor_Enter;
             editor.Leave += GridDataColumnEditor_Leave;
             editor.KeyPress += GridDataColumnEditor_KeyPress;
             editor.MouseDown += GridDataColumnEditor_MouseDown;
@@ -96,7 +143,6 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            editor.Enter -= GridDataColumnEditor_Enter;
             editor.Leave -= GridDataColumnEditor_Leave;
             editor.KeyPress -= GridDataColumnEditor_KeyPress;
             editor.MouseDown -= GridDataColumnEditor_MouseDown;
@@ -116,36 +162,174 @@ namespace JasonQuery.UI.Forms
             return _gridColumnEditorRegistry.TryGet(columnName, out definition);
         }
 
-        private void GridDataColumnEditor_Enter(object sender, EventArgs e)
+        private bool PrepareDataGridColumnEditorForEdit(int columnIndex, DataRow dataRow, string columnName)
         {
-            var editor = sender as Control;
-
-            if (!_gridColumnEditorRegistry.TryGet(editor, out var definition))
+            if (c1GridData.EditActive || c1GridData.FocusedSplit?.FilterActive == true)
             {
-                return;
+                return false;
             }
 
-            //A column editor can also be used by the Filter Bar. It is not a data edit.
+            //若上一次 ESC 的 BeginInvoke 尚未執行，先完成其確切資料格的還原，再開始新編輯。
+            CompleteGridEditorEscape();
+
+            ReleaseDataGridColumnEditorAfterNativeExit();
+
+            if (!TryGetGridColumnEditorDefinition(columnIndex, out var definition) || definition.Editor == null)
+            {
+                return true; //無專用 Editor 的欄位維持原生編輯路徑。
+            }
+
+            var column = c1GridData.Columns[columnIndex];
+
+            if (!IsUsableTableDataRow(dataRow) || dataRow.RowState == DataRowState.Deleted
+                || !ReferenceEquals(dataRow.Table, _dtTableData)
+                || !string.Equals(column.DataField, columnName, StringComparison.Ordinal)
+                || !string.Equals(definition.Metadata.ColumnName, columnName, StringComparison.Ordinal)
+                || !dataRow.Table.Columns.Contains(columnName))
+            {
+                return false;
+            }
+
+            //快照屬於已授權的 DataRow + DataColumn，不從 Enter 或後續 focus 重新推測。
             ClearGridEditorEditingState(definition);
 
-            if (c1GridData.FocusedSplit?.FilterActive == true)
+            definition.EditingRow = dataRow;
+            definition.OriginalDataValue = dataRow[columnName];
+            definition.OriginalDisplayText = definition.OriginalDataValue == DBNull.Value ? MyLibrary.GridNullShowAs : Convert.ToString(definition.OriginalDataValue, CultureInfo.CurrentCulture) ?? string.Empty;
+
+            _attachedDataGridColumn = column;
+            _attachedDataGridEditor = definition;
+            column.Editor = definition.Editor;
+
+            return true;
+        }
+
+        private void ReleaseDataGridColumnEditorAfterNativeExit()
+        {
+            if (_attachedDataGridColumn == null || c1GridData.IsDisposed
+                || (c1GridData.EditActive && c1GridData.FocusedSplit?.FilterActive != true))
             {
                 return;
             }
 
-            var currentRow = GetGridEditorBoundRow();
-            definition.EditingRow = currentRow;
+            CompleteGridEditorEscape();
 
-            if (currentRow == null || !currentRow.Table.Columns.Contains(definition.Metadata.ColumnName))
+            //FilterBar 或下一次資料編輯不得沿用上一個專用 Editor。
+            var column = _attachedDataGridColumn;
+            var definition = _attachedDataGridEditor;
+
+            _attachedDataGridColumn = null;
+            _attachedDataGridEditor = null;
+
+            if (ReferenceEquals(column.Editor, definition?.Editor))
             {
-                definition.OriginalDataValue = null;
-                definition.OriginalDisplayText = editor.Text;
+                column.Editor = null;
+            }
+
+            ClearGridEditorEditingState(definition);
+        }
+
+        private void CompleteDataGridColumnEditorExit()
+        {
+            if (IsDisposed || Disposing || c1GridData.IsDisposed || c1GridData.EditActive)
+            {
                 return;
             }
 
-            definition.OriginalDataValue = currentRow[definition.Metadata.ColumnName];
-            definition.OriginalDisplayText = definition.OriginalDataValue == DBNull.Value ? MyLibrary.GridNullShowAs
-                                             : Convert.ToString(definition.OriginalDataValue, CultureInfo.CurrentCulture) ?? string.Empty;
+            CompleteGridEditorEscape();
+            ReleaseDataGridColumnEditorAfterNativeExit();
+            RestoreDataGridUiAfterNativeEditExit();
+        }
+
+        private void ObserveDataGridEditorEscape(IntPtr hwnd)
+        {
+            //只處理已證實受影響的原生 TextBox；數值／日曆 Editor 的 ESC 行為不變。
+            var definition = _attachedDataGridEditor;
+
+            if (IsDisposed || Disposing || !IsHandleCreated || c1GridData.IsDisposed
+                || tabSchemaBrowser.SelectedTab != tabData || !c1GridData.EditActive
+                || c1GridData.FocusedSplit?.FilterActive == true
+                || !(definition?.Editor is TextBoxBase editor) || editor.IsDisposed
+                || c1GridData.Col < 0 || c1GridData.Col >= c1GridData.Columns.Count
+                || !(editor.ContainsFocus || c1GridData.ContainsFocus)
+                || !ReferenceEquals(definition.EditingRow, GetGridEditorBoundRow())
+                || !ReferenceEquals(_attachedDataGridColumn, c1GridData.Columns[c1GridData.Col]))
+            {
+                return;
+            }
+
+            var target = Control.FromChildHandle(hwnd);
+
+            if (target == null || !(ReferenceEquals(target, editor) || editor.Contains(target)
+                || ReferenceEquals(target, c1GridData) || c1GridData.Contains(target)))
+            {
+                return;
+            }
+
+            var row = definition.EditingRow;
+
+            if (row == null || definition.OriginalDataValue == null || !row.Table.Columns.Contains(definition.Metadata.ColumnName))
+            {
+                return;
+            }
+
+            var request = new GridEditorEscapeRequest(definition, row, row.Table.Columns[definition.Metadata.ColumnName]);
+
+            _gridEditorEscapeRequest = request;
+
+            BeginInvoke(new Action(() =>
+            {
+                if (!ReferenceEquals(_gridEditorEscapeRequest, request))
+                {
+                    return;
+                }
+
+                //例如 ESC 只是關閉 IME 候選視窗、實際 Cell 仍在編輯，不要取消其資料。
+                if (c1GridData.IsDisposed || c1GridData.EditActive)
+                {
+                    _gridEditorEscapeRequest = null;
+
+                    return;
+                }
+
+                CompleteDataGridColumnEditorExit();
+            }));
+        }
+
+        private bool IsPendingDataGridEscapeForCurrentCell()
+        {
+            var request = _gridEditorEscapeRequest;
+
+            return request != null && c1GridData.Col >= 0 && c1GridData.Col < c1GridData.Columns.Count
+                   && ReferenceEquals(request.Row, GetGridEditorBoundRow())
+                   && string.Equals(request.Column.ColumnName, c1GridData.Columns[c1GridData.Col].DataField, StringComparison.Ordinal);
+        }
+
+        private void CompleteGridEditorEscape()
+        {
+            var request = _gridEditorEscapeRequest;
+
+            if (request == null || c1GridData.EditActive)
+            {
+                return;
+            }
+
+            //在還原以前先消耗這次取消意圖，避免 re-entrant Grid 事件再次執行。
+            _gridEditorEscapeRequest = null;
+
+            if (!ReferenceEquals(_attachedDataGridEditor, request.Definition))
+            {
+                return;
+            }
+
+            ClearGridEditorEditingState(request.Definition);
+
+            //正常 ESC 不應有資料寫入；若 C1 已改動該格，只復原這一格的編輯前實際值。
+            if (request.RestoreOriginalValue(_dtTableData))
+            {
+                ClearModifiedCellTip(c1GridData);
+                RefreshTableEditStateMarkers();
+            }
         }
 
         private void GridDataColumnEditor_KeyPress(object sender, KeyPressEventArgs e)
@@ -191,6 +375,18 @@ namespace JasonQuery.UI.Forms
 
             //Only a previously captured data row can authorize a write. Never resolve a new row on Leave.
             var editingRow = definition.EditingRow;
+            var escape = _gridEditorEscapeRequest;
+
+            if (escape != null && ReferenceEquals(escape.Definition, definition)
+                && ReferenceEquals(escape.Row, editingRow))
+            {
+                //先阻止本次 Leave 進入驗證／寫回；C1 結束後再依快照確認資料沒有被改動。
+                ClearGridEditorEditingState(definition);
+
+                ApplyGridEditorDisplayText(editor, escape.OriginalDisplayText);
+
+                return;
+            }
 
             if (c1GridData.FocusedSplit?.FilterActive == true || !IsUsableTableDataRow(editingRow)
                 || editingRow.RowState == DataRowState.Deleted || !ReferenceEquals(editingRow.Table, _dtTableData))
@@ -201,12 +397,6 @@ namespace JasonQuery.UI.Forms
 
             var metadata = definition.Metadata;
             var inputValue = editor.Text ?? string.Empty;
-
-            if (metadata.UseCellEditorResult && _cellEditorResult != null)
-            {
-                inputValue = _cellEditorResult;
-                _cellEditorResult = null;
-            }
 
             var validationResult = string.Equals(inputValue, MyLibrary.GridNullShowAs, StringComparison.Ordinal)
                                    ? GridEditorValidationResult.Valid(inputValue)
@@ -256,6 +446,8 @@ namespace JasonQuery.UI.Forms
 
         private void ClearGridDataColumnEditorSessions()
         {
+            _gridEditorEscapeRequest = null;
+
             foreach (var editor in _gridDataColumnEditors)
             {
                 if (_gridColumnEditorRegistry.TryGet(editor, out var definition))

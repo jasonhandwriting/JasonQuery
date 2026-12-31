@@ -16,6 +16,46 @@ namespace JasonQuery.UI.Forms
         public string OriginalDisplayText { get; set; }
     }
 
+    internal sealed class GridEditorEscapeRequest
+    {
+        public GridEditorEscapeRequest(GridColumnEditorDefinition definition, DataRow row, DataColumn column)
+        {
+            Definition = definition;
+            Row = row;
+            Column = column;
+            OriginalDataValue = definition.OriginalDataValue;
+            OriginalDisplayText = definition.OriginalDisplayText;
+        }
+
+        public GridColumnEditorDefinition Definition { get; }
+        public DataRow Row { get; }
+        public DataColumn Column { get; }
+        public object OriginalDataValue { get; }
+        public string OriginalDisplayText { get; }
+
+        public bool RestoreOriginalValue(DataTable currentTable)
+        {
+            if (currentTable == null || Row == null || Column == null || OriginalDataValue == null
+                || Row.RowState == DataRowState.Deleted || Row.RowState == DataRowState.Detached
+                || !ReferenceEquals(Row.Table, currentTable) || !ReferenceEquals(Column.Table, currentTable)
+                || currentTable.Rows.IndexOf(Row) < 0 || !currentTable.Columns.Contains(Column.ColumnName)
+                || !ReferenceEquals(currentTable.Columns[Column.ColumnName], Column))
+            {
+                return false;
+            }
+
+            if (Equals(Row[Column], OriginalDataValue))
+            {
+                return false;
+            }
+
+            //保留同一列的其他 staged changes，也保留本格先前已完成的異動；不是 RowVersion.Original。
+            Row[Column] = OriginalDataValue;
+
+            return true;
+        }
+    }
+
     internal sealed class GridColumnEditorRegistry
     {
         private readonly Dictionary<Control, GridColumnEditorDefinition> _definitionsByEditor =
