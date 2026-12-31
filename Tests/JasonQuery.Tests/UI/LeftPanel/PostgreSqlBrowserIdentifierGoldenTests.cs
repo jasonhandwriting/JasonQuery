@@ -873,11 +873,13 @@ namespace JasonQuery.Tests.UI.LeftPanel
         [TestMethod]
         public void V13ab_B29_FilterEditorCannotCaptureDataRow()
         {
-            var source = Between(FormSource("SchemaBrowserForm.GridFormat.EditorRegistry.cs"), "private void GridDataColumnEditor_Enter(", "private void GridDataColumnEditor_KeyPress(");
-            var beforeCapture = Between(source, "ClearGridEditorEditingState(definition);", "var currentRow = GetGridEditorBoundRow();");
+            var source = Between(FormSource("SchemaBrowserForm.GridFormat.EditorRegistry.cs"), "private bool PrepareDataGridColumnEditorForEdit(", "private void ReleaseDataGridColumnEditorAfterNativeExit(");
+            var capture = source.IndexOf("definition.EditingRow = dataRow;", StringComparison.Ordinal);
+            var attach = source.IndexOf("column.Editor = definition.Editor;", StringComparison.Ordinal);
+            var guard = Regex.Match(source, @"if\s*\(\s*c1GridData\.EditActive\s*\|\|\s*c1GridData\.FocusedSplit\?\.FilterActive\s*==\s*true\s*\)\s*\{\s*return\s+false\s*;\s*\}");
 
-            Assert.IsTrue(beforeCapture.Contains("FocusedSplit?.FilterActive == true"));
-            Assert.IsTrue(beforeCapture.Contains("return;"));
+            Assert.IsTrue(guard.Success && capture > guard.Index + guard.Length, "FilterBar must be rejected before capturing the data row.");
+            Assert.IsTrue(attach > capture, "Only a captured data row may own the registered editor.");
         }
 
         [TestMethod]

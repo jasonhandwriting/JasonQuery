@@ -4,6 +4,7 @@ using C1.Win.C1TrueDBGrid;
 using IconLibrary;
 using JasonLibrary.Core;
 using JasonLibrary.Core.Events;
+using JasonLibrary.Core.Schema;
 using JasonLibrary.Core.Schema.Enums;
 using JasonLibrary.UI.Controls;
 using JasonQuery.Core.Arrange;
@@ -51,6 +52,7 @@ namespace JasonQuery.UI.Forms
         private string _languageText = string.Empty;
         private string _confirmExitTableEditMessage = string.Empty;
         private bool _isDataGridFilterBarEditing;
+        private bool _isDataGridDoubleClickPending;
 
         private const int ConstraintIconColumnIndex = 0;
         private const string ConstraintInfoColumnName = "ConstraintInfo";
@@ -59,9 +61,6 @@ namespace JasonQuery.UI.Forms
 
         //20260322 表單層級的全域變數 (Grid Style/Export 皆可使用)
         private ColumnInfoCollector _columnInfoCollector;
-
-        //20240911 使用者透過 CellEditor 變更後的新內容
-        private string _cellEditorResult = null;
 
         //20240531 判斷並標記需要變更 BackColor 的儲存格位置集合
         private List<Point> _modifiedCells = new List<Point>(); //有異動過資料的儲存格位置
@@ -232,6 +231,9 @@ namespace JasonQuery.UI.Forms
                 //篩選功能
                 c1GridData.AllowFilter = false;
                 c1GridData.Filter += c1GridData_Filter;
+                c1GridData.AfterColEdit += c1GridData_AfterColEdit;
+
+                RegisterDataGridEscapeMessageFilter();
 
                 tabSqlPreview.TabForeColor = Color.DarkRed;
                 tabSqlPreview.TabBackColor = Color.LightGoldenrodYellow;
@@ -1553,6 +1555,8 @@ namespace JasonQuery.UI.Forms
 
                 if (_isDataGridFilterBarEditing)
                 {
+                    ReleaseDataGridColumnEditorAfterNativeExit();
+
                     _isInEditMode = false;
                     tsData.Enabled = true;
 
@@ -1882,8 +1886,40 @@ namespace JasonQuery.UI.Forms
                    && IsTableDataColumnEditable(columnInfo);
         }
 
+        private void c1GridData_AfterColEdit(object sender, ColEventArgs e)
+        {
+            if ((!_isInEditMode && _attachedDataGridColumn == null) || IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return;
+            }
+
+            //AfterColEdit 可能仍在 C1 結束編輯的事件堆疊內，等原生編輯狀態結束後再恢復 UI。
+            BeginInvoke(new Action(CompleteDataGridColumnEditorExit));
+        }
+
+        private void RestoreDataGridUiAfterNativeEditExit()
+        {
+            if (IsDisposed || Disposing || c1GridData.IsDisposed || !_isInEditMode
+                || c1GridData.EditActive || _isDataGridFilterBarEditing || c1GridData.FocusedSplit?.FilterActive == true)
+            {
+                return;
+            }
+
+            //只恢復 UI，不要求 C1 結束編輯，也不異動 DataRow 或既有待 Apply 的資料。
+            _isInEditMode = false;
+            tsData.Enabled = true;
+
+            CheckButtonsStatus();
+            c1GridData.Invalidate();
+        }
+
         private void c1GridData_AfterColUpdate(object sender, ColEventArgs e)
         {
+            if (IsPendingDataGridEscapeForCurrentCell())
+            {
+                return;
+            }
+
             if (!IsVisibleDataGridDataRow(c1GridData.Row))
             {
                 _isInEditMode = false;
@@ -1929,15 +1965,38 @@ namespace JasonQuery.UI.Forms
 
                 if (_isDataGridFilterBarEditing)
                 {
+                    ReleaseDataGridColumnEditorAfterNativeExit();
+
                     _isInEditMode = false;
                     tsData.Enabled = true;
+
                     return;
                 }
 
-                if (!IsVisibleDataGridDataRow(row))
+                //透過鍵盤進入 FilterBar 時，可能不會先觸發 MouseDown。
+                if (c1GridData.FocusedSplit?.FilterActive == true)
                 {
+                    ReleaseDataGridColumnEditorAfterNativeExit();
+
                     _isInEditMode = false;
                     tsData.Enabled = true;
+
+                    return;
+                }
+
+                //C1 在目前儲存格上按一下滑鼠時也會嘗試啟動內嵌 Editor；單擊只選取。F2 / Edit Cell 走明確的 EditCell() 入口。
+                if (e.KeyChar == '\0')
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                if (!TryResolveDataGridCellEditTarget(row, col, out var dataRow, out var columnInfo, out var columnName))
+                {
+                    e.Cancel = true;
+                    _isInEditMode = false;
+                    tsData.Enabled = true;
+
                     return;
                 }
 
@@ -1950,9 +2009,22 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                if (!IsTableDataColumnEditable(columnInfo))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
                 if (!TryAuthorizeBrowserDataEdit())
                 {
                     e.Cancel = true;
+                    return;
+                }
+
+                if (!PrepareDataGridColumnEditorForEdit(col, dataRow, columnName))
+                {
+                    e.Cancel = true;
+
                     return;
                 }
 
@@ -1966,10 +2038,9 @@ namespace JasonQuery.UI.Forms
             }
             catch (Exception ex)
             {
-                if (IsSqlServer)
-                {
-                    e.Cancel = true;
-                }
+                e.Cancel = true;
+                _isInEditMode = false;
+                tsData.Enabled = true;
 
                 ShowExceptionMessage(ex);
             }
@@ -2012,7 +2083,9 @@ namespace JasonQuery.UI.Forms
         private void c1GridData_Filter(object sender, FilterEventArgs e)
         {
             //Filter input must not be written back by a reused column editor when it loses focus.
+            CompleteGridEditorEscape();
             ClearGridDataColumnEditorSessions();
+            ReleaseDataGridColumnEditorAfterNativeExit();
 
             var dt = c1GridData.GetDataTableSourceOrNull();
 
@@ -2142,6 +2215,13 @@ namespace JasonQuery.UI.Forms
 
         private void c1GridData_KeyUp(object sender, KeyEventArgs e)
         {
+            if (e.KeyCode == Keys.Escape)
+            {
+                CompleteDataGridColumnEditorExit();
+
+                return;
+            }
+
             var row = c1GridData.Row;
             var col = c1GridData.Col;
 
@@ -2187,44 +2267,147 @@ namespace JasonQuery.UI.Forms
 
         private void c1GridData_MouseDoubleClick(object sender, MouseEventArgs e)
         {
+            if (e.Button != MouseButtons.Left || c1GridData.EditActive || _isInEditMode
+                || _isDataGridDoubleClickPending || IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return;
+            }
+
             var row = c1GridData.RowContaining(e.Y);
             var col = c1GridData.ColContaining(e.X);
 
-            if (row < 0 || col < 0)
+            if (IsMouseOnDataGridFilterBar(row, col, e.Y))
             {
                 return;
             }
 
-            BeginInvoke
-            (
-                new Action
+            if (!TryResolveDataGridCellEditTarget(row, col, out var expectedRow, out _, out var expectedColumnName))
+            {
+                return;
+            }
+
+            var expectedTable = _dtTableData;
+
+            _isDataGridDoubleClickPending = true;
+
+            try
+            {
+                BeginInvoke
                 (
-                    () =>
-                    {
-                        OpenCellEditorFormFromDataGrid(row, col, true);
-                    }
-                )
-            );
+                    new Action
+                    (
+                        () =>
+                        {
+                            try
+                            {
+                                DispatchDataGridDoubleClick(row, col, expectedTable, expectedRow, expectedColumnName);
+                            }
+                            catch (Exception ex)
+                            {
+                                ShowExceptionMessage(ex);
+                            }
+                            finally
+                            {
+                                _isDataGridDoubleClickPending = false;
+                            }
+                        }
+                    )
+                );
+            }
+            catch (InvalidOperationException)
+            {
+                //表單 Handle 已失效，不再執行延後的雙擊操作。
+                _isDataGridDoubleClickPending = false;
+            }
         }
 
-        private void OpenCellEditorFormFromDataGrid(int row, int col, bool closeInlineEditorFirst)
+        private void DispatchDataGridDoubleClick(int row, int col, DataTable expectedTable, DataRow expectedRow, string expectedColumnName)
         {
-            if (row < 0 || col < 0)
+            //BeginInvoke 期間可能已切換頁籤、選取其他儲存格、重新整理資料或開始內嵌編輯。
+            if (IsDisposed || Disposing || c1GridData.IsDisposed || c1GridData.EditActive || _isInEditMode
+                || (MdiParent != null && !ReferenceEquals(MdiParent.ActiveMdiChild, this))
+                || tabSchemaBrowser.SelectedTab != tabData || !c1GridData.ContainsFocus
+                || c1GridData.Row != row || c1GridData.Col != col)
             {
                 return;
             }
 
-            if (col >= c1GridData.Columns.Count)
+            if (!TryResolveDataGridCellEditTarget(row, col, out var dataRow, out var columnInfo, out var columnName)
+                || !ReferenceEquals(expectedTable, _dtTableData) || !ReferenceEquals(expectedRow, dataRow)
+                || !string.Equals(expectedColumnName, columnName, StringComparison.Ordinal))
             {
                 return;
+            }
+
+            //沿用既有欄位定義：數字、日期、短字串由明確的內嵌編輯入口處理。
+            if (IsShortDirectEditDataType(columnInfo))
+            {
+                if (IsTableDataColumnEditable(columnInfo))
+                {
+                    EditCell();
+                }
+
+                return;
+            }
+
+            //外部編輯／檢視視窗若不符合資格，不改走內嵌編輯，也不取消目前的 Editor。
+            CheckEditCellWithEditForm(row, col);
+        }
+
+        private bool TryResolveDataGridCellEditTarget(int row, int col, out DataRow dataRow, out ColumnInfo columnInfo, out string columnName)
+        {
+            dataRow = null;
+            columnInfo = null;
+            columnName = string.Empty;
+
+            if (IsDisposed || Disposing || !_isFormLoadFinished || _isRefreshingTableData
+                || tabSchemaBrowser.SelectedTab != tabData || c1GridData.IsDisposed || !c1GridData.Enabled
+                || c1GridData.FocusedSplit?.FilterActive == true || _dtTableData == null
+                || !IsVisibleDataGridDataRow(row) || col < 0 || col >= c1GridData.Columns.Count)
+            {
+                return false;
             }
 
             try
             {
-                c1GridData.Row = row;
-                c1GridData.Col = col;
+                columnName = c1GridData.Columns[col].DataField;
+
+                if (string.IsNullOrWhiteSpace(columnName) || _columnInfoCollector == null
+                    || !_columnInfoCollector.TryGet(columnName, out columnInfo) || columnInfo == null
+                    || string.IsNullOrWhiteSpace(columnInfo.BaseDataType))
+                {
+                    return false;
+                }
+
+                //只使用 C1 實際綁定的資料列；排序或篩選後的 display row 不等於 DataTable.Rows 的索引。
+                var dataRowView = c1GridData.GetDataBoundItem(row) as DataRowView;
+
+                dataRow = dataRowView?.Row;
+
+                if (!IsUsableTableDataRow(dataRow) || dataRow.RowState == DataRowState.Deleted
+                    || !ReferenceEquals(dataRow.Table, _dtTableData) || !dataRow.Table.Columns.Contains(columnName)
+                    || !string.Equals(dataRow.Table.Columns[columnName].ColumnName, columnName, StringComparison.Ordinal)
+                    || !dataRow.Table.Columns.Contains(_identifyColumnName))
+                {
+                    return false;
+                }
+
+                var operationMode = dataRow.GetSafeString(_identifyColumnName);
+
+                return !string.Equals(operationMode, "DEL", StringComparison.OrdinalIgnoreCase)
+                       && !string.Equals(operationMode, "DELETED", StringComparison.OrdinalIgnoreCase);
             }
             catch
+            {
+                //Grid 在資料重新繫結或關閉期間可能已失去原本的目標，不能改用其他資料列。
+                return false;
+            }
+        }
+
+        private void OpenCellEditorFormFromDataGrid(int row, int col, bool closeInlineEditorFirst)
+        {
+            if (c1GridData.Row != row || c1GridData.Col != col
+                || !TryResolveDataGridCellEditTarget(row, col, out _, out _, out _))
             {
                 return;
             }
@@ -2917,7 +3100,13 @@ namespace JasonQuery.UI.Forms
 
         private void CellEditor(C1TrueDBGrid c1Grid)
         {
-            _cellEditorResult = null; //清空，確保不殘留前一次的值
+            //先完成原生內嵌編輯退出，不能讓延後的 ESC 還原覆蓋本次外部表單 Apply。
+            CompleteDataGridColumnEditorExit();
+
+            if (c1GridData.EditActive)
+            {
+                return;
+            }
 
             if (c1Grid == null || c1Grid.Row < 0 || c1Grid.Col < 0)
             {
@@ -3022,8 +3211,6 @@ namespace JasonQuery.UI.Forms
 
             dataRow[columnName] = newValue;
             dataRow.EndEdit();
-
-            _cellEditorResult = newValue;
 
             ClearModifiedCellTip(c1GridData); //避免同一個 Cell 沿用修改前建立的 Tooltip 快取
 
