@@ -268,6 +268,12 @@ namespace JasonQuery.UI.Forms
                 return false;
             }
 
+            if (_browserDataRefreshRequiredAfterTransaction)
+            {
+                MessageBox.Show(GetTransactionStaleDataMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
+            }
+
             if (!IsSqlServer)
             {
                 return true;

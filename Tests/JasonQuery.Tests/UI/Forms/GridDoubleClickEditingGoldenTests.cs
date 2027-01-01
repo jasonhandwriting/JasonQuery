@@ -379,7 +379,7 @@ namespace JasonQuery.Tests.UI.Forms
         [TestMethod]
         public void GDC13_NativeEditCompletionAndEscapeShareUiRecovery()
         {
-            Require(Member(Browser, "private void Form_Load"), "c1GridData.AfterColEdit += c1GridData_AfterColEdit;");
+            Require(Member(Browser, "private void InitializeBrowser"), "c1GridData.AfterColEdit += c1GridData_AfterColEdit;");
 
             var afterEdit = Member(Browser, "private void c1GridData_AfterColEdit");
 
@@ -437,7 +437,7 @@ namespace JasonQuery.Tests.UI.Forms
         [TestMethod]
         public void GDC16_EscapeObservedBeforeNativeProcessingWithoutSwallowingKey()
         {
-            var load = Member(Browser, "private void Form_Load");
+            var load = Member(Browser, "private void InitializeBrowser");
             var register = Member(EditorRegistry, "private void RegisterDataGridEscapeMessageFilter");
             var prefilter = Member(EditorRegistry, "public bool PreFilterMessage");
             var observe = Member(EditorRegistry, "private void ObserveDataGridEditorEscape");

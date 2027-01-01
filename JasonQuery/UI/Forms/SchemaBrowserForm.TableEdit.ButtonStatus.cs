@@ -293,7 +293,7 @@ namespace JasonQuery.UI.Forms
 
         private void ApplyBrowserWriteCommandAvailability()
         {
-            if (!TransactionRecoveryState.Current.IsRequired && (!IsSqlServer || HasBrowserWritableSnapshot()))
+            if (!_browserDataRefreshRequiredAfterTransaction && !TransactionRecoveryState.Current.IsRequired && (!IsSqlServer || HasBrowserWritableSnapshot()))
             {
                 return;
             }
@@ -343,7 +343,7 @@ namespace JasonQuery.UI.Forms
             btnSqlPreviewData.Enabled = hasPreviewContent;
 
             //Direct Binary writes are not staged changes. Preserve all existing Apply/reload locks.
-            btnApplyEditData.Enabled = !TransactionRecoveryState.Current.IsRequired && hasStagedTableChanges && !hasHiddenChanges && !_tableApplyRequiresReload && !_tableApplyLocked;
+            btnApplyEditData.Enabled = !TransactionRecoveryState.Current.IsRequired && hasStagedTableChanges && !hasHiddenChanges && !_tableApplyRequiresReload && !_tableApplyLocked && !_browserDataRefreshRequiredAfterTransaction;
             btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
             btnCancelEditData.Enabled = hasStagedTableChanges && !_tableApplyRequiresReload;
             btnCancelEditSqlPreview.Enabled = btnCancelEditData.Enabled;

@@ -48,6 +48,7 @@ namespace JasonQuery.UI.Forms
         private ContextMenuStrip _sqlPreviewContextMenu = new ContextMenuStrip(); //Editor's menu
         private ContextMenuStrip _gridContextMenu = new ContextMenuStrip(); //C1TrueDBGrid's menu
         private bool _isFormLoadFinished = false; //表單是否載入完畢 (避免觸發事件)
+        private bool _isPreparingForHostOpening;
         private bool _shouldSaveSplitter; //判斷是否需要 SaveSplitter 寬／高度值
         private string _languageText = string.Empty;
         private string _confirmExitTableEditMessage = string.Empty;
@@ -214,125 +215,166 @@ namespace JasonQuery.UI.Forms
             ExceptionDialogService.Show(this, ex);
         }
 
-        private void Form_Load(object sender, EventArgs e)
+        internal void PrepareForHostOpening()
         {
+            if (Visible)
+            {
+                throw new InvalidOperationException("Schema Browser must be prepared before publication.");
+            }
+
+            //The hidden child needs an owned binding context and native handles for its initial layout.
+            if (BindingContext == null)
+            {
+                BindingContext = new BindingContext();
+            }
+
+            _ = Handle;
+            _ = tabSchemaBrowser.Handle;
+            _ = editorSqlPane.Handle;
+
+            PerformLayout();
+
+            _isPreparingForHostOpening = true;
+
             try
             {
-                //20260726 統一圖示風格
-                btnSelectAllSqlPane.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
-                btnSelectAllTableStructure.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
-                btnSelectAllTop100.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
-                btnSelectAllData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
-                btnSelectAllSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+                InitializeBrowser();
+            }
+            finally
+            {
+                _isPreparingForHostOpening = false;
+            }
+        }
 
-                //載入左右分割的百分比
-                LoadSplitterData("LL/RR");
-
-                //篩選功能
-                c1GridData.AllowFilter = false;
-                c1GridData.Filter += c1GridData_Filter;
-                c1GridData.AfterColEdit += c1GridData_AfterColEdit;
-
-                RegisterDataGridEscapeMessageFilter();
-
-                tabSqlPreview.TabForeColor = Color.DarkRed;
-                tabSqlPreview.TabBackColor = Color.LightGoldenrodYellow;
-                tabSqlPreview.TabForeColorSelected = Color.DarkRed;
-                tabSqlPreview.TabBackColorSelected = Color.LightGoldenrodYellow;
-
-                //20240530 預設不顯示左側「指定 Table 欄位的Grid」
-                splitContainer3.Panel1Collapsed = true;
-
-                //強制改為 3 (預設會強制等於 4)
-                splitContainer3.SplitterWidth = 3;
-
-                //no delay for showing, very long time to hide
-                c1SuperTooltip1.AutomaticDelay = 0;
-                c1SuperTooltip1.AutoPopDelay = int.MaxValue;
-                c1SuperTooltip1.IsBalloon = true;
-
-                btnFilterData.Tag = string.Empty;
-                lblFindData.Tag = string.Empty;
-
-                //20240413 以下這幾個物件，每次在開發介面開啟時，它們的高度會一直增加，故改成用程式碼自動調整高度
-                editorSqlPane.Size = new Size(editorSqlPane.Width, tabSchemaBrowser.Height - tsSqlPane.Height - 29);
-                c1GridStructure.Size = new Size(c1GridStructure.Width, tabSchemaBrowser.Height - tsTableStructure.Height - 29);
-                c1Grid100RowsTop.Size = new Size(c1Grid100RowsTop.Width, tabSchemaBrowser.Height - tsView100RowsTop.Height - 29);
-
-                //20231105 由 QueryEditor 所開啟的 SchemaBrowser，AccessibleDescription 會是 null
-                if (string.IsNullOrEmpty(AccessibleDescription))
-                {
-                    AccessibleDescription = DateTime.Now.ToString(_dateTimeFormat);
-                }
-
-                _findAndReplace = new FindAndReplace();
-                _findAndReplace.Scintilla = editorSqlPane;
-
-                UIHelper.SetDockingTabColor(tabSchemaBrowser, ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor), ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor), ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
-
-                if (MyLibrary.IsDarkMode)
-                {
-                    c1ThemeController1.SetTheme(tabSchemaBrowser, "VS2013Dark");
-                }
-
-                _colorPanelControls = new List<Control>
-                {
-                    pnlNewRowForeColor,
-                    pnlNewRowBackColor,
-                    pnlDeletedRowForeColor,
-                    pnlDeletedRowBackColor,
-                    pnlChangedCellForeColor,
-                    pnlChangedCellBackColor
-                };
-
-                pnlNewRowForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorNewRowForeColor);
-                pnlNewRowBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorNewRowBackColor);
-                pnlDeletedRowForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorDeletedRowForeColor);
-                pnlDeletedRowBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorDeletedRowBackColor);
-                pnlChangedCellForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorChangedCellForeColor);
-                pnlChangedCellBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorChangedCellBackColor);
-
-                ApplyLocalizationSetting();
-                ApplyGridInteractionDirection();
-
-                var confirmExitTableEdit = LocalizationHelper.GetLanguageString("The data has been changed.\r\n\r\nDo you want to discard all changes?", "form", GetType().Name, "msg", "ConfirmExitTableEdit", "Text");
-                var space35 = new string(' ', 35);
-
-                _confirmExitTableEditMessage = $"{confirmExitTableEdit}{space35}"; //後面加上空白，避免資料表名稱較長，顯示不完全
-
-                SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
-
-                if (InitialSchemaBrowserSelection != null)
-                {
-                    DisplaySchemaInfo(-1, InitialSchemaBrowserSelection);
-                }
-                else
-                {
-                    ClearSchemaObjectDisplayPane();
-                }
-
-                var iconSuffix = (MyLibrary.CommitRollbackIcon >= 2 && MyLibrary.CommitRollbackIcon <= 6) ? $"{MyLibrary.CommitRollbackIcon} " : string.Empty;
-                var commitIconName = $"Commit {iconSuffix}16x16.ico";
-                var rollbackIconName = $"Rollback {iconSuffix}16x16.ico";
-
-                btnCommitData.Image = IconManager.GetImage(MyGlobal.IconLibrary, commitIconName);
-                btnRollbackData.Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
-                btnCommitSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, commitIconName);
-                btnRollbackSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
-
-                //20250909 圖示的外觀品質會莫名變差，故此處重新載入
-                btnFindNextData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "FindNext 16x16.ico");
-                btnFindPreviousData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "FindPrevious 16x16.ico");
-                btnHighlightData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Highlight 16x16.ico");
-
-
-                _isFormLoadFinished = true;
-                tabSchemaBrowser.SelectedTabChanged += tabSchemaBrowser_SelectedTabChanged;
+        private void Form_Load(object sender, EventArgs e)
+        {
+            //The normal Load event must not repeat the hidden initialization.
+            try
+            {
+                InitializeBrowser();
             }
             catch (Exception ex)
             {
                 ShowExceptionMessage(ex);
             }
+        }
+
+        private void InitializeBrowser()
+        {
+            if (_isFormLoadFinished)
+            {
+                return;
+            }
+
+            //20260726 統一圖示風格
+            btnSelectAllSqlPane.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+            btnSelectAllTableStructure.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+            btnSelectAllTop100.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+            btnSelectAllData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+            btnSelectAllSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Select All 16x16.ico");
+
+            //載入左右分割的百分比
+            LoadSplitterData("LL/RR");
+
+            //篩選功能
+            c1GridData.AllowFilter = false;
+            c1GridData.Filter += c1GridData_Filter;
+            c1GridData.AfterColEdit += c1GridData_AfterColEdit;
+
+            RegisterDataGridEscapeMessageFilter();
+
+            tabSqlPreview.TabForeColor = Color.DarkRed;
+            tabSqlPreview.TabBackColor = Color.LightGoldenrodYellow;
+            tabSqlPreview.TabForeColorSelected = Color.DarkRed;
+            tabSqlPreview.TabBackColorSelected = Color.LightGoldenrodYellow;
+
+            //20240530 預設不顯示左側「指定 Table 欄位的Grid」
+            splitContainer3.Panel1Collapsed = true;
+
+            //強制改為 3 (預設會強制等於 4)
+            splitContainer3.SplitterWidth = 3;
+
+            //no delay for showing, very long time to hide
+            c1SuperTooltip1.AutomaticDelay = 0;
+            c1SuperTooltip1.AutoPopDelay = int.MaxValue;
+            c1SuperTooltip1.IsBalloon = true;
+
+            btnFilterData.Tag = string.Empty;
+            lblFindData.Tag = string.Empty;
+
+            //20240413 以下這幾個物件，每次在開發介面開啟時，它們的高度會一直增加，故改成用程式碼自動調整高度
+            editorSqlPane.Size = new Size(editorSqlPane.Width, tabSchemaBrowser.Height - tsSqlPane.Height - 29);
+            c1GridStructure.Size = new Size(c1GridStructure.Width, tabSchemaBrowser.Height - tsTableStructure.Height - 29);
+            c1Grid100RowsTop.Size = new Size(c1Grid100RowsTop.Width, tabSchemaBrowser.Height - tsView100RowsTop.Height - 29);
+
+            //20231105 由 QueryEditor 所開啟的 SchemaBrowser，AccessibleDescription 會是 null
+            if (string.IsNullOrEmpty(AccessibleDescription))
+            {
+                AccessibleDescription = DateTime.Now.ToString(_dateTimeFormat);
+            }
+
+            _findAndReplace = new FindAndReplace();
+            _findAndReplace.Scintilla = editorSqlPane;
+
+            UIHelper.SetDockingTabColor(tabSchemaBrowser, ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveBackColor), ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabActiveForeColor), ColorTranslator.FromHtml(MyLibrary.ColorOptionsTabInactiveForeColor));
+
+            if (MyLibrary.IsDarkMode)
+            {
+                c1ThemeController1.SetTheme(tabSchemaBrowser, "VS2013Dark");
+            }
+
+            _colorPanelControls = new List<Control>
+            {
+                pnlNewRowForeColor,
+                pnlNewRowBackColor,
+                pnlDeletedRowForeColor,
+                pnlDeletedRowBackColor,
+                pnlChangedCellForeColor,
+                pnlChangedCellBackColor
+            };
+
+            pnlNewRowForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorNewRowForeColor);
+            pnlNewRowBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorNewRowBackColor);
+            pnlDeletedRowForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorDeletedRowForeColor);
+            pnlDeletedRowBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorDeletedRowBackColor);
+            pnlChangedCellForeColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorChangedCellForeColor);
+            pnlChangedCellBackColor.BackColor = ColorTranslator.FromHtml(MyLibrary.ColorChangedCellBackColor);
+
+            ApplyLocalizationSetting();
+            ApplyGridInteractionDirection();
+
+            var confirmExitTableEdit = LocalizationHelper.GetLanguageString("The data has been changed.\r\n\r\nDo you want to discard all changes?", "form", GetType().Name, "msg", "ConfirmExitTableEdit", "Text");
+            var space35 = new string(' ', 35);
+
+            _confirmExitTableEditMessage = $"{confirmExitTableEdit}{space35}"; //後面加上空白，避免資料表名稱較長，顯示不完全
+
+            SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
+
+            if (InitialSchemaBrowserSelection != null)
+            {
+                DisplaySchemaInfo(-1, InitialSchemaBrowserSelection);
+            }
+            else
+            {
+                ClearSchemaObjectDisplayPane();
+            }
+
+            var iconSuffix = (MyLibrary.CommitRollbackIcon >= 2 && MyLibrary.CommitRollbackIcon <= 6) ? $"{MyLibrary.CommitRollbackIcon} " : string.Empty;
+            var commitIconName = $"Commit {iconSuffix}16x16.ico";
+            var rollbackIconName = $"Rollback {iconSuffix}16x16.ico";
+
+            btnCommitData.Image = IconManager.GetImage(MyGlobal.IconLibrary, commitIconName);
+            btnRollbackData.Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
+            btnCommitSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, commitIconName);
+            btnRollbackSqlPreview.Image = IconManager.GetImage(MyGlobal.IconLibrary, rollbackIconName);
+
+            //20250909 圖示的外觀品質會莫名變差，故此處重新載入
+            btnFindNextData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "FindNext 16x16.ico");
+            btnFindPreviousData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "FindPrevious 16x16.ico");
+            btnHighlightData.Image = IconManager.GetImage(MyGlobal.IconLibrary, "Highlight 16x16.ico");
+
+            _isFormLoadFinished = true;
+            tabSchemaBrowser.SelectedTabChanged += tabSchemaBrowser_SelectedTabChanged;
         }
 
         internal bool TryConfirmTabClose()
@@ -3008,6 +3050,13 @@ namespace JasonQuery.UI.Forms
             if (TransactionRecoveryState.Current.IsRequired)
             {
                 MessageBox.Show(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (_browserDataRefreshRequiredAfterTransaction)
+            {
+                RefreshTableData();
+
                 return;
             }
 

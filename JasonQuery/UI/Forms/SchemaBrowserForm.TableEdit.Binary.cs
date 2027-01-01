@@ -93,6 +93,11 @@ namespace JasonQuery.UI.Forms
                 return CellEditorBinaryUpdateResult.Failed(DatabaseTransactionActionHelper.GetRecoveryRequiredMessage());
             }
 
+            if (_browserDataRefreshRequiredAfterTransaction)
+            {
+                return CellEditorBinaryUpdateResult.Failed(GetTransactionStaleDataMessage());
+            }
+
             if (request == null || string.IsNullOrWhiteSpace(request.FileName) || !File.Exists(request.FileName))
             {
                 return CellEditorBinaryUpdateResult.Failed("The selected file does not exist.");

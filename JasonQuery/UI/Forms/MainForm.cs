@@ -3180,9 +3180,18 @@ namespace JasonQuery.UI.Forms
             var previousPage = tabControl1.SelectedTab;
             var previousSchemaBrowser = _schemaBrowserForm;
             var previousSchemaBrowserKey = MyGlobal.FormSchemaBrowserKey;
+            var isBrowserOpening = functionName == MyGlobal.SchemaBrowserTabName;
+            var previousUseWaitCursor = Application.UseWaitCursor;
+            var previousCursor = Cursor.Current;
 
             try
             {
+                if (isBrowserOpening)
+                {
+                    Application.UseWaitCursor = true;
+                    Cursor.Current = Cursors.WaitCursor;
+                }
+
                 var now = DateTime.Now;
                 var accessibleDescription = $"{now:yyyyMMddHHmmssfff}";
 
@@ -3286,6 +3295,7 @@ namespace JasonQuery.UI.Forms
                         {
                             if (functionName == MyGlobal.SchemaBrowserTabName)
                             {
+                                var openingScope = GetSharedSchemaDatabaseScope();
                                 var browser = new SchemaBrowserForm();
 
                                 controlToAdd = browser;
@@ -3294,8 +3304,34 @@ namespace JasonQuery.UI.Forms
                                 browser.AccessibleDescription = accessibleDescription;
                                 browser.AccessibleDefaultActionDescription = optional;
                                 browser.ValueUpdated += ValueUpdated;
+                                browser.TransactionRefreshHost = this;
                                 browser.MdiParent = this;
 
+                                //Prepare the child at its eventual host bounds, without publishing a tab or showing the form.
+                                browser.TopLevel = false;
+                                browser.Parent = tabControl1;
+                                browser.FormBorderStyle = FormBorderStyle.None;
+
+                                if (previousPage?.Control != null)
+                                {
+                                    browser.Bounds = previousPage.Control.Bounds;
+                                }
+
+                                browser.PrepareForHostOpening();
+
+                                if (IsDisposed || Disposing || _isClosingApplication || _isClosingTabPages
+                                    || !string.Equals(openingScope, GetSharedSchemaDatabaseScope(), StringComparison.Ordinal))
+                                {
+                                    throw new InvalidOperationException("Schema Browser opening context changed.");
+                                }
+
+                                //The requested object must be established before the page is published.
+                                if (initialSchemaSelection != null && (TransactionRecoveryState.Current.IsRequired || !browser.IsInitialSchemaBrowserSelectionReady))
+                                {
+                                    throw new InvalidOperationException("Schema Browser initialization did not establish the requested object.");
+                                }
+
+                                Cursor.Current = Cursors.WaitCursor;
                                 _schemaBrowserForm = browser;
                                 MyGlobal.FormSchemaBrowserKey = accessibleDescription;
                             }
@@ -3411,16 +3447,10 @@ namespace JasonQuery.UI.Forms
 
                 tabControl1.TabPages.Add(tabPage);
 
-                //Only a successfully initialized targeted Browser may be reported as opened.
+                //The initial selection is a one-time handoff, consumed only after publication.
                 if (initialSchemaSelection != null && controlToAdd is SchemaBrowserForm targetedBrowser)
                 {
                     tabPage.Selected = true;
-
-                    if (!targetedBrowser.IsInitialSchemaBrowserSelectionReady)
-                    {
-                        throw new InvalidOperationException("Schema Browser initialization did not establish the requested object.");
-                    }
-
                     targetedBrowser.InitialSchemaBrowserSelection = null;
                 }
 
@@ -3444,8 +3474,8 @@ namespace JasonQuery.UI.Forms
                     failedQuery.CancelHostFileOpen();
                 }
 
-                //Do not dispose or repurpose an existing Browser on a failed targeted open.
-                if (initialSchemaSelection != null && controlToAdd is SchemaBrowserForm failedBrowser)
+                //Only the new Browser is owned by this opening attempt, including an unpublished empty Browser.
+                if (controlToAdd is SchemaBrowserForm failedBrowser)
                 {
                     try
                     {
@@ -3479,6 +3509,20 @@ namespace JasonQuery.UI.Forms
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 return null;
+            }
+            finally
+            {
+                if (isBrowserOpening)
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = previousUseWaitCursor;
+                    }
+                    finally
+                    {
+                        Cursor.Current = previousCursor;
+                    }
+                }
             }
         }
 
@@ -4643,6 +4687,12 @@ namespace JasonQuery.UI.Forms
                 //F2-C2: refresh once only after the actual transaction closes.
                 //A failed/skipped reload must keep Schema Dirty for a later attempt.
                 RefreshF7MetadataAfterTransactionClosed(newValue.Substring("ExecuteCommitRollback`".Length));
+
+                //The selected Browser must not depend on the delayed shared mailbox to reload.
+                if (tabControl1.SelectedTab?.Control is SchemaBrowserForm browser)
+                {
+                    browser.QueueTransactionDataReload();
+                }
             }
             else if (newValue.StartsWith("UpdateCommitRollbackButton`", StringComparison.Ordinal)) //執行 nonquery 指令：更新按鈕狀態
             {
@@ -4931,6 +4981,18 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            //Revoke the previous data baseline before a newer message can replace the mailbox.
+            if (!enabled)
+            {
+                foreach (TabPage page in tabControl1.TabPages)
+                {
+                    if (page.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing)
+                    {
+                        browser.MarkBrowserDataRefreshRequiredAfterTransaction();
+                    }
+                }
+            }
+
             var command = enabled ? "UpdateCommitRollbackButton`" : "ExecuteCommitRollback`";
 
             MyGlobal.InfoFromMDIForm = $"{command}{string.Join(";", descriptions)};";
@@ -5168,10 +5230,34 @@ namespace JasonQuery.UI.Forms
             ClearTabTooltip();
         }
 
+        internal bool IsActiveSchemaBrowser(SchemaBrowserForm browser)
+        {
+            var active = browser != null && !IsDisposed && !Disposing && !InvokeRequired
+                         && _hasLogicalWorkspaceConnection && !_isClosingApplication && !_isClosingTabPages
+                         && !browser.IsDisposed && !browser.Disposing
+                         && ReferenceEquals(tabControl1.SelectedTab?.Control, browser);
+
+            if (!active && TraceLogger.IsEnabled && !IsDisposed && !Disposing && !InvokeRequired)
+            {
+                TraceLogger.LogStage("SchemaBrowser", "BTR.HostGate", new TraceLogContext
+                {
+                    Message = $"WorkspaceConnected={_hasLogicalWorkspaceConnection}; ClosingApplication={_isClosingApplication}; ClosingTabs={_isClosingTabPages}; "
+                              + $"BrowserDisposed={browser?.IsDisposed}; BrowserDisposing={browser?.Disposing}; SelectedBrowser={ReferenceEquals(tabControl1.SelectedTab?.Control, browser)}"
+                });
+            }
+
+            return active;
+        }
+
         private void tabControl1_SelectionChanged(object sender, EventArgs e)
         {
             ClearTabTooltip();
             RequestSelectedFileWatchCheck();
+
+            if (tabControl1.SelectedTab?.Control is SchemaBrowserForm browser)
+            {
+                browser.QueueTransactionDataReload();
+            }
         }
 
         private void btnNewSqlEditor_Click(object sender, EventArgs e)
@@ -5464,11 +5550,15 @@ namespace JasonQuery.UI.Forms
             }
 
             //20231011 允許重複開啟多個 SchemaBrowser
-            AppConfigHelper.HasMultiOpenSchemaBrowser = TrySelectSpecialTab<SchemaBrowserForm>();
+            //Count existing Browsers without selecting one before the new page is ready.
+            var hasExistingBrowser = tabControl1.TabPages.Cast<TabPage>().Any(page => page.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing);
+            var pageCreated = CreateNewTabCore(MyGlobal.SchemaBrowserTabName, MyGlobal.SchemaBrowserTabName, string.Empty, string.Empty, string.Empty, null);
 
-            CreateNewTab(MyGlobal.SchemaBrowserTabName, MyGlobal.SchemaBrowserTabName); //從主選單開啟架構瀏覽器頁籤
-
-            mnuSchemaBrowser.Checked = true;
+            if (pageCreated?.Control is SchemaBrowserForm)
+            {
+                AppConfigHelper.HasMultiOpenSchemaBrowser = hasExistingBrowser;
+                mnuSchemaBrowser.Checked = true;
+            }
         }
 
         private void mnuGenerateSqlStatement_Click(object sender, EventArgs e)

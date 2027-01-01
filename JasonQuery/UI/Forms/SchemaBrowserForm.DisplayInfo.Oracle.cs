@@ -304,7 +304,13 @@ namespace JasonQuery.UI.Forms
                             sbSql.Append($"SELECT * FROM {schemaName}");
                             sql = sbSql.ToString();
 
-                            ExecuteQuery100Rows(sql, 0, 100);
+                            var viewError = ExecuteQuery100Rows(sql, 0, 100);
+
+                            if (!string.IsNullOrEmpty(viewError))
+                            {
+                                MessageBox.Show(viewError, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                                return true;
+                            }
 
                             break;
                         }

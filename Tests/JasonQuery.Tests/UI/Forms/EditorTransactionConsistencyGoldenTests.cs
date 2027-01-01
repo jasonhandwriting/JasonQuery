@@ -480,7 +480,7 @@ namespace JasonQuery.Tests.UI.Forms
         [TestCategory("Transaction")]
         public void M2GA107_NewBrowserAndPostgreSqlErrorCannotBypassCommonButtonEligibility()
         {
-            var load = GAForm("SchemaBrowserForm.cs", "private void Form_Load(");
+            var load = GAForm("SchemaBrowserForm.cs", "private void InitializeBrowser(");
 
             Assert.IsTrue
             (
@@ -1141,7 +1141,7 @@ namespace JasonQuery.Tests.UI.Forms
         [TestCategory("LRS4B")]
         public void LRS4B04_OpeningBrowserDoesNotReloadOrBindOldSchemaTree()
         {
-            var load = GAForm("SchemaBrowserForm.cs", "private void Form_Load(");
+            var load = GAForm("SchemaBrowserForm.cs", "private void InitializeBrowser(");
 
             Assert.IsTrue(load.Contains("InitialSchemaBrowserSelection") && load.Contains("DisplaySchemaInfo(-1,InitialSchemaBrowserSelection)"));
             Assert.IsFalse(Regex.IsMatch(load, @"\b(?:RefreshSchema|UpdateSchemaInformation|UpdateSchemaData(?:_\w+)?)\("), "LRS4B_EXPECT_RED: opening a Browser is not another full Metadata load.");

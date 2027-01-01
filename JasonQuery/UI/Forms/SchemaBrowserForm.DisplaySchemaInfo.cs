@@ -72,7 +72,10 @@ namespace JasonQuery.UI.Forms
             var oldSearch = _searchResultCells.ToArray();
             var oldApplied = _tableAppliedEditsAwaitingCompletion;
             var oldLocalEdits = _tableLocalEditsObserved;
+            var version = _browserTransactionRefreshVersion;
+            var wasTransactionStale = _browserDataRefreshRequiredAfterTransaction;
             var loaded = false;
+
             MessageForm form = null;
 
             _isRestoringSchemaBrowserTab = true;
@@ -82,6 +85,15 @@ namespace JasonQuery.UI.Forms
             try
             {
                 Cursor = Cursors.WaitCursor;
+
+                if (_browserDataOutdatedWarningActive)
+                {
+                    //Hide the warning and repaint the underlying Grid before the synchronous read.
+                    pnlOutdated.Visible = false;
+                    c1GridData.Invalidate();
+                    c1GridData.Update();
+                }
+
                 form = CreateAndShowSchemaInfoLoadingForm();
 
                 //Reuse the existing Provider loaders. A pending transaction must not be silently replaced.
@@ -97,6 +109,7 @@ namespace JasonQuery.UI.Forms
                 }
 
                 if (!ReferenceEquals(selection, _currentSchemaBrowserSelection)
+                    || version != _browserTransactionRefreshVersion || TransactionRecoveryState.Current.IsRequired
                     || _dtTableData == null || _dtRawSchemaTable == null || _dtOriginalTableData == null
                     || ReferenceEquals(_dtOriginalTableData, oldOriginal) || !ReferenceEquals(c1GridData.DataSource, _dtTableData)
                     || _dtStructuredSchemaTable == null || _dtStructuredSchemaTable.Rows.Count == 0
@@ -114,6 +127,7 @@ namespace JasonQuery.UI.Forms
                 ClearTableEditTrackingState();
 
                 _browserDataNeedsReload = false;
+                _browserDataRefreshRequiredAfterTransaction = false;
 
                 ResetBrowserDataOutdatedUi();
 
@@ -130,6 +144,12 @@ namespace JasonQuery.UI.Forms
                 cboFind.Text = string.Empty;
 
                 ClearSqlPreviewAfterCancelEdit();
+
+                if (wasTransactionStale && !IsSqlServer)
+                {
+                    btnInsertNewRowData.Enabled = true;
+                }
+
                 CheckButtonsStatus();
                 SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);
 
@@ -221,6 +241,7 @@ namespace JasonQuery.UI.Forms
                     if (!loaded)
                     {
                         SetApplyCancelButtonsEnabled(false);
+                        ApplyBrowserWriteCommandAvailability();
 
                         tsData.Enabled = true;
                     }
@@ -412,6 +433,7 @@ namespace JasonQuery.UI.Forms
             try
             {
                 _currentSchemaBrowserSelection = null;
+                _browserDataRefreshRequiredAfterTransaction = false;
                 InitialSchemaBrowserSelection = null;
                 SchemaNode = string.Empty;
                 SchemaType = string.Empty;
