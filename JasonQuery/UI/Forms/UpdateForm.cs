@@ -16,11 +16,10 @@ namespace JasonQuery.UI.Forms
 {
     public sealed partial class UpdateForm : Form
     {
-        public bool IsCheckOnStartup { get; set; }
-
         public bool UpdateCheckCompletedSuccessfully { get; private set; }
 
-        private readonly MessageForm _messageForm = new MessageForm();
+        private bool _isInitialized;
+        private bool _isStartupCheckAbandoned;
         private const string EnvironmentProd = "PROD";
         private const string EnvironmentTest = "TEST";
         private UpdateReleaseSelection _selectedRelease;
@@ -32,103 +31,186 @@ namespace JasonQuery.UI.Forms
             InitializeComponent();
         }
 
-        private async void Form_Load(object sender, EventArgs e)
+        private void Form_Load(object sender, EventArgs e)
         {
             try
             {
-                Hide();
+                InitializeUpdateForm();
+            }
+            catch (Exception ex)
+            {
+                ShowUpdateCheckError(TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message));
+            }
+        }
 
-                LocalizationHelper.ApplyLanguageInfo(this, false);
+        private void InitializeUpdateForm()
+        {
+            if (_isInitialized)
+            {
+                return;
+            }
 
-                var toolTip1 = new ToolTip
-                {
-                    AutoPopDelay = 5000
-                };
+            LocalizationHelper.ApplyLanguageInfo(this, false);
 
-                var manualUpdateHelpToolTip = LocalizationHelper.GetLanguageString("How to update manually", "form", GetType().Name, "object", "btnHelp_HowToUpdate", "ToolTipText");
+            var toolTip1 = new ToolTip
+            {
+                AutoPopDelay = 5000
+            };
 
-                toolTip1.SetToolTip(btnHelp_HowToUpdate, manualUpdateHelpToolTip);
+            var manualUpdateHelpToolTip = LocalizationHelper.GetLanguageString("How to update manually", "form", GetType().Name, "object", "btnHelp_HowToUpdate", "ToolTipText");
 
-                var companyUpdatePackageToolTip = LocalizationHelper.GetLanguageString
+            toolTip1.SetToolTip(btnHelp_HowToUpdate, manualUpdateHelpToolTip);
+
+            var companyUpdatePackageToolTip = LocalizationHelper.GetLanguageString
+            (
+                "For IT administrators: contains jasonquery-update.json, JasonQuery64.zip, and deployment instructions for an internal update folder.",
+                "form",
+                GetType().Name,
+                "object",
+                "lnkDownloadCompanyUpdatePackage",
+                "ToolTipText"
+            );
+
+            toolTip1.SetToolTip(lnkDownloadCompanyUpdatePackage, companyUpdatePackageToolTip);
+
+            ConfigureMetadataLink
+            (
+                UpdateSourceResolver.ResolveMetadata
                 (
-                    "For IT administrators: contains jasonquery-update.json, JasonQuery64.zip, and deployment instructions for an internal update folder.",
-                    "form",
-                    GetType().Name,
-                    "object",
-                    "lnkDownloadCompanyUpdatePackage",
-                    "ToolTipText"
-                );
+                    MyLibrary.UpdateMetadataSource,
+                    MyLibrary.UpdateMetadataLocalFolder
+                )
+            );
 
-                toolTip1.SetToolTip(lnkDownloadCompanyUpdatePackage, companyUpdatePackageToolTip);
+            lnkDownloadJasonQuery64.Enabled = false;
+            lnkDownloadJasonQuery64Test.Enabled = false;
+            lnkDownloadCompanyUpdatePackage.Enabled = false;
+            btnUpdateNow.Enabled = false;
 
-                ConfigureMetadataLink
-                (
-                    UpdateSourceResolver.ResolveMetadata
-                    (
-                        MyLibrary.UpdateMetadataSource,
-                        MyLibrary.UpdateMetadataLocalFolder
-                    )
-                );
+            lblLength.Text = grpDownloadInfo.Text;
+            grpDownloadInfo.Text += "   ";
+            btnHelp_HowToUpdate.Location = new Point(grpDownloadInfo.Left + lblLength.Width - 8, btnHelp_HowToUpdate.Top);
 
-                lnkDownloadJasonQuery64.Enabled = false;
-                lnkDownloadJasonQuery64Test.Enabled = false;
-                lnkDownloadCompanyUpdatePackage.Enabled = false;
-                btnUpdateNow.Enabled = false;
+            _isInitialized = true;
+        }
 
-                lblLength.Text = grpDownloadInfo.Text;
-                grpDownloadInfo.Text += "   ";
-                btnHelp_HowToUpdate.Location = new Point(grpDownloadInfo.Left + lblLength.Width - 8, btnHelp_HowToUpdate.Top);
+        public void RunStartupCheck()
+        {
+            UpdateCheckCompletedSuccessfully = false;
 
-                if (IsCheckOnStartup)
+            string failureMessage = null;
+
+            try
+            {
+                InitializeUpdateForm();
+
+                //Only the progress window owns a modal loop during the asynchronous check.
+                using (var progress = new MessageForm())
                 {
-                    //顯示 MessageForm
-                    _messageForm.TopLevel = true;
+                    progress.TopLevel = true;
+                    progress.Caption = LocalizationHelper.GetLanguageString("Check for Updates", "form", GetType().Name, "msg", "CheckforUpdatesTitle", "Text");
+                    progress.Info = LocalizationHelper.GetLanguageString("check for updates on startup...", "form", GetType().Name, "msg", "CheckforUpdatesInfo", "Text");
+                    progress.StartPosition = FormStartPosition.CenterScreen;
+                    progress.IsNeedToMovePosition = true;
 
-                    var updateCheckCaption = LocalizationHelper.GetLanguageString("Check for Updates", "form", GetType().Name, "msg", "CheckforUpdatesTitle", "Text");
+                    var checkFinished = false;
 
-                    _messageForm.Caption = updateCheckCaption;
+                    progress.FormClosing += (sender, args) =>
+                    {
+                        if (!checkFinished && args.CloseReason == CloseReason.UserClosing)
+                        {
+                            args.Cancel = true;
+                        }
+                    };
 
-                    var updateCheckInformation = LocalizationHelper.GetLanguageString("check for updates on startup...", "form", GetType().Name, "msg", "CheckforUpdatesInfo", "Text");
+                    progress.Shown += async (sender, args) =>
+                    {
+                        try
+                        {
+                            failureMessage = await CheckForUpdatesAsync();
+                        }
+                        catch (Exception ex)
+                        {
+                            failureMessage = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
+                        }
+                        finally
+                        {
+                            checkFinished = true;
 
-                    _messageForm.Info = updateCheckInformation;
-                    _messageForm.StartPosition = FormStartPosition.CenterScreen;
-                    _messageForm.IsNeedToMovePosition = true; //20231111 加入此變數，MessageForm 顯示於螢幕中央時，視窗的位置再往上調整一些，如果有錯誤發生時，MessageBox 才不會剛好擋住 MessageForm！
-                    _messageForm.Show();
-                    _messageForm.Refresh();
+                            if (!progress.IsDisposed && !progress.Disposing)
+                            {
+                                progress.Close();
+                            }
+                        }
+                    };
 
-                    await CheckForUpdatesAsync();
+                    progress.ShowDialog();
+
+                    //An unexpected modal exit (for example, application shutdown) is not a completed check.
+                    if (!checkFinished)
+                    {
+                        _isStartupCheckAbandoned = true;
+                        UpdateCheckCompletedSuccessfully = false;
+
+                        return;
+                    }
                 }
-                else
+
+                if (!string.IsNullOrEmpty(failureMessage))
                 {
-                    Show();
+                    ShowUpdateCheckError(failureMessage);
+
+                    return;
+                }
+
+                //The complete UpdateForm is shown for the first time only for a confirmed newer release.
+                if (UpdateCheckCompletedSuccessfully && _selectedRelease != null)
+                {
+                    ShowDialog();
                 }
             }
             catch (Exception ex)
             {
-                CloseStartupMessage();
+                _isStartupCheckAbandoned = true;
+                UpdateCheckCompletedSuccessfully = false;
 
-                var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
-
-                MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-
-                if (IsCheckOnStartup)
-                {
-                    Close();
-                }
-                else
-                {
-                    Show();
-                }
+                ShowUpdateCheckError(TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message));
             }
         }
 
         private async void btnCheckForUpdates_Click(object sender, EventArgs e)
         {
-            await CheckForUpdatesAsync();
+            try
+            {
+                var failureMessage = await CheckForUpdatesAsync();
+
+                if (!string.IsNullOrEmpty(failureMessage))
+                {
+                    ShowUpdateCheckError(failureMessage);
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowUpdateCheckError(TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message));
+            }
         }
 
-        private async Task CheckForUpdatesAsync()
+        private void ShowUpdateCheckError(string message)
         {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+
+            MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+        }
+
+        private async Task<string> CheckForUpdatesAsync()
+        {
+            UpdateCheckCompletedSuccessfully = false;
+            _selectedRelease = null;
+            _selectedPackageLocation = null;
+
             var source = MyLibrary.UpdateMetadataSource;
             UpdateContentLocation metadataLocation = null;
 
@@ -137,9 +219,6 @@ namespace JasonQuery.UI.Forms
                 Cursor = Cursors.WaitCursor;
                 btnCheckForUpdates.Enabled = false;
                 btnUpdateNow.Enabled = false;
-                UpdateCheckCompletedSuccessfully = false;
-                _selectedRelease = null;
-                _selectedPackageLocation = null;
                 _selectedSource = source;
 
                 var localFolder = MyLibrary.UpdateMetadataLocalFolder;
@@ -152,6 +231,12 @@ namespace JasonQuery.UI.Forms
                 using (var provider = new UpdateMetadataProvider($"JasonQuery/{AppConfigHelper.LocalVersion}"))
                 {
                     manifest = await provider.LoadAsync(source, localFolder, CancellationToken.None);
+                }
+
+                //The caller may have closed the form while waiting for the provider.
+                if (IsDisposed || Disposing || _isStartupCheckAbandoned)
+                {
+                    return null;
                 }
 
                 var selector = new UpdateReleaseSelector();
@@ -201,9 +286,6 @@ namespace JasonQuery.UI.Forms
                 lblInfo.Visible = true;
                 lblInfo2.Visible = true;
                 btnUpdateNow.Enabled = _selectedRelease != null && _selectedPackageLocation != null;
-                UpdateCheckCompletedSuccessfully = true;
-
-                CloseStartupMessage();
 
                 if (_selectedRelease != null)
                 {
@@ -212,48 +294,35 @@ namespace JasonQuery.UI.Forms
 
                     lblInfo.ForeColor = Color.DarkGreen;
                     lblInfo2.ForeColor = Color.DarkGreen;
-
-                    if (IsCheckOnStartup)
-                    {
-                        Show();
-                    }
                 }
                 else
                 {
-                    if (IsCheckOnStartup)
-                    {
-                        Cursor = Cursors.Default;
-
-                        //啟動時沒有新版本，直接關閉 UpdateForm
-                        Hide();
-                        Close();
-                        return;
-                    }
-
                     lblInfo.Text = LocalizationHelper.GetLanguageString("You are using the latest version of JasonQuery.", "form", GetType().Name, "object", "lblInfoLatest", "Text");
                     lblInfo2.Text = $"{AppConfigHelper.LocalVersion} {versionDescription}";
                 }
+
+                UpdateCheckCompletedSuccessfully = true;
+
+                return null;
             }
             catch (Exception ex)
             {
-                CloseStartupMessage();
-
-                var message = BuildUpdateCheckFailureMessage(ex, source, metadataLocation);
-
-                MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
-
-                if (IsCheckOnStartup)
+                if (IsDisposed || Disposing || _isStartupCheckAbandoned)
                 {
-                    Hide();
-                    Close();
+                    return null;
                 }
+
+                return BuildUpdateCheckFailureMessage(ex, source, metadataLocation);
             }
             finally
             {
                 if (!IsDisposed)
                 {
-                    Cursor = Cursors.Default;
-                    btnCheckForUpdates.Enabled = true;
+                    if (!Disposing && !_isStartupCheckAbandoned)
+                    {
+                        Cursor = Cursors.Default;
+                        btnCheckForUpdates.Enabled = true;
+                    }
                 }
             }
         }
@@ -663,15 +732,6 @@ namespace JasonQuery.UI.Forms
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Exclamation
                 );
-            }
-        }
-
-        private void CloseStartupMessage()
-        {
-            if (!_messageForm.IsDisposed)
-            {
-                _messageForm.Hide();
-                _messageForm.Close();
             }
         }
     }
