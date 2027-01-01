@@ -42,6 +42,11 @@ namespace JasonQuery.Database.Providers.Readers
         //F7-U2-C3B: per-open-connection token only. This is NOT database/target authorization.
         //Live scope and exact target checks are the C3-C caller's responsibility.
         private Guid _f7DdlConnectionId = Guid.Empty;
+        private bool _f7DdlConnectionRetirementFailed;
+        private bool _f7DdlExecutionOutcomeUnknown;
+
+        private const string F7DdlRetirementFailedMessage = "ErrorMsg: The MySQL schema change completed, but its connection could not be safely retired. Save your work and restart JasonQuery before continuing.";
+        private const string F7DdlOutcomeUnknownMessage = "ErrorMsg: The MySQL schema change outcome could not be verified. Do not retry it. Verify the schema independently, save your work, and restart JasonQuery before continuing.";
 
         public Guid CurrentOpenConnectionId
         {
@@ -751,6 +756,17 @@ namespace JasonQuery.Database.Providers.Readers
             if (TransactionRecoveryState.Current.IsRequired)
             {
                 return TransactionRecoveryState.BlockedMessage;
+            }
+
+            //A failed retirement or unconfirmed dispatch must not be repaired by a routine open.
+            if (_f7DdlConnectionRetirementFailed)
+            {
+                return F7DdlRetirementFailedMessage;
+            }
+
+            if (_f7DdlExecutionOutcomeUnknown)
+            {
+                return F7DdlOutcomeUnknownMessage;
             }
 
             var errorMessage = string.Empty;
@@ -2146,6 +2162,12 @@ namespace JasonQuery.Database.Providers.Readers
                 return 0;
             }
 
+            if (AppConfigHelper.IsNotCommitYet)
+            {
+                errorMessage = "F7U2C2_TRANSACTION_UNSAFE";
+                return 0;
+            }
+
             //Fail closed without opening a connection or altering the caller's transaction.
             if (expectedConnectionId == Guid.Empty || CurrentOpenConnectionId != expectedConnectionId)
             {
@@ -2162,6 +2184,8 @@ namespace JasonQuery.Database.Providers.Readers
             var connection = _conn;
             var transaction = _transaction;
             var dispatched = false;
+            var ddlConfirmed = false;
+            var affectedRows = 0;
 
             try
             {
@@ -2229,6 +2253,12 @@ namespace JasonQuery.Database.Providers.Readers
                         }
                     }
 
+                    if (TransactionRecoveryState.Current.IsRequired || AppConfigHelper.IsNotCommitYet)
+                    {
+                        errorMessage = TransactionRecoveryState.Current.IsRequired ? TransactionRecoveryState.BlockedMessage : "F7U2C2_TRANSACTION_UNSAFE";
+                        return 0;
+                    }
+
                     using (var command = new MySqlCommand())
                     {
                         command.CommandType = CommandType.Text;
@@ -2241,12 +2271,11 @@ namespace JasonQuery.Database.Providers.Readers
                         //Never auto-reconnect, auto-commit, roll back, or retry.
                         dispatched = true;
 
-                        var affectedRows = command.ExecuteNonQuery();
+                        affectedRows = command.ExecuteNonQuery();
+                        ddlConfirmed = true;
+                        isTransactionClosedBySqlCommand = true; //MySQL ALTER TABLE implicitly commits.
 
                         GetResultString(statementType, tableOperation.HasValue ? tableOperation.Value.ToString().ToUpperInvariant() : "ALTER", affectedRows, out _sqlStatementType, scriptText);
-
-                        isTransactionClosedBySqlCommand = true; //MySQL ALTER TABLE implicitly commits.
-                        _f7DdlConnectionId = Guid.Empty; //The existing transaction handle cannot be reused as a verified DDL token.
 
                         return affectedRows;
                     }
@@ -2254,10 +2283,22 @@ namespace JasonQuery.Database.Providers.Readers
             }
             catch (Exception ex)
             {
+                if (ddlConfirmed)
+                {
+                    //Provider return is execution evidence; formatting or command disposal cannot undo it.
+                    DatabaseTransactionActionHelper.LogRecoveryDiagnostic("MDC.ConfirmedDdlLocalFailure", "ExceptionType=" + ex.GetType().Name);
+
+                    return affectedRows;
+                }
+
                 if (dispatched)
                 {
-                    //A transport failure may hide a successful DDL. Require independent recovery.
-                    _f7DdlConnectionId = Guid.Empty;
+                    //A transport failure may hide a successful DDL. Keep the original session unqualified.
+                    if (_f7DdlConnectionId == expectedConnectionId || _f7DdlConnectionId == Guid.Empty)
+                    {
+                        _f7DdlConnectionId = Guid.Empty;
+                        _f7DdlExecutionOutcomeUnknown = true;
+                    }
                 }
 
                 errorMessage = dispatched ? "F7U2C3B_EXECUTION_OUTCOME_UNKNOWN: " + ex.Message : "F7U2C3B_PREPARATION_FAILED: " + ex.Message;
@@ -2265,18 +2306,92 @@ namespace JasonQuery.Database.Providers.Readers
             }
             finally
             {
+                //Both using scopes have exited. Never dispose a command while it is in flight.
+                if (ddlConfirmed)
+                {
+                    RetireVerifiedF7DdlConnection(connection, transaction, expectedConnectionId);
+                }
+
                 if (dispatched)
                 {
                     try
                     {
                         NotifyQueryCompleted();
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
-                        //Even UI completion failures cannot leave a reusable DDL token.
-                        _f7DdlConnectionId = Guid.Empty;
-                        throw;
+                        if (!ddlConfirmed)
+                        {
+                            //Keep the existing unknown-outcome failure path without touching any replacement session.
+                            throw;
+                        }
+
+                        DatabaseTransactionActionHelper.LogRecoveryDiagnostic("MDC.ConfirmedDdlCompletionNotificationFailed", "ExceptionType=" + ex.GetType().Name);
                     }
+                }
+            }
+        }
+
+        private void RetireVerifiedF7DdlConnection(MySqlConnection connection, MySqlTransaction transaction, Guid expectedConnectionId)
+        {
+            var outcome = "OwnershipChanged";
+
+            try
+            {
+                //Do not consult the implicit-commit transaction's Connection property after the server returned.
+                if (expectedConnectionId == Guid.Empty || _f7DdlConnectionId != expectedConnectionId
+                    || !ReferenceEquals(_conn, connection) || !ReferenceEquals(_transaction, transaction))
+                {
+                    //A replacement token is not ours. If our old token survived an ownership change, revoke it.
+                    if ((expectedConnectionId != Guid.Empty && _f7DdlConnectionId == expectedConnectionId)
+                        || (_f7DdlConnectionId == Guid.Empty && ReferenceEquals(_conn, connection) && ReferenceEquals(_transaction, transaction)))
+                    {
+                        _f7DdlConnectionRetirementFailed = true;
+                        _f7DdlConnectionId = Guid.Empty;
+                    }
+
+                    return;
+                }
+
+                _f7DdlConnectionId = Guid.Empty;
+
+                if (AppConfigHelper.IsNotCommitYet || TransactionRecoveryState.Current.IsRequired)
+                {
+                    _f7DdlConnectionRetirementFailed = true;
+                    outcome = "UnsafeState";
+
+                    return;
+                }
+
+                //MySQL has already implicitly committed the DDL. Retire only the verified old client session.
+                if (!Disconnect())
+                {
+                    _f7DdlConnectionRetirementFailed = true;
+                    outcome = "CleanupFailed";
+
+                    return;
+                }
+
+                outcome = "Retired";
+            }
+            catch (Exception)
+            {
+                //A confirmed schema change remains successful, even if local cleanup could not complete.
+                _f7DdlConnectionRetirementFailed = true;
+                outcome = "CleanupFailed";
+            }
+            finally
+            {
+                try
+                {
+                    if (TraceLogger.IsEnabled)
+                    {
+                        TraceLogger.LogStage("Database", "MDC.RetireVerifiedF7DdlConnection", new TraceLogContext { Message = "Outcome=" + outcome });
+                    }
+                }
+                catch (Exception)
+                {
+                    //Optional diagnostics must never change a confirmed execution result.
                 }
             }
         }
@@ -2816,11 +2931,10 @@ namespace JasonQuery.Database.Providers.Readers
 
         public void EnsureConnectionOpen(string connectionString)
         {
-            DatabaseConnectionGuard.EnsureOpen
-            (
-                GetState,
-                () => ConnectTo(connectionString)
-            );
+            if (!TryEnsureConnectionOpen(connectionString, out var errorMessage))
+            {
+                throw new InvalidOperationException(errorMessage);
+            }
         }
 
         public bool TryEnsureConnectionOpen(out string errorMessage)
@@ -2830,6 +2944,24 @@ namespace JasonQuery.Database.Providers.Readers
 
         public bool TryEnsureConnectionOpen(string connectionString, out string errorMessage)
         {
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                return false;
+            }
+
+            if (_f7DdlConnectionRetirementFailed)
+            {
+                errorMessage = F7DdlRetirementFailedMessage;
+                return false;
+            }
+
+            if (_f7DdlExecutionOutcomeUnknown)
+            {
+                errorMessage = F7DdlOutcomeUnknownMessage;
+                return false;
+            }
+
             return DatabaseConnectionGuard.TryEnsureOpen
             (
                 GetState,
