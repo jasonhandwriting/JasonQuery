@@ -317,9 +317,9 @@ namespace JasonQuery.UI.Forms
 
                     if (isNeedToCheckUpdate)
                     {
-                        using (var form = new UpdateForm { IsCheckOnStartup = true })
+                        using (var form = new UpdateForm())
                         {
-                            form.ShowDialog();
+                            form.RunStartupCheck();
 
                             if (form.UpdateCheckCompletedSuccessfully)
                             {
