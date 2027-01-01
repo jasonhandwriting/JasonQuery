@@ -334,7 +334,7 @@ namespace JasonQuery.Tests.UI.LeftPanel
         [TestMethod]
         public void B14_TargetedBrowserOpeningDoesNotDirectlyReloadFullMetadata()
         {
-            var body = MethodBody(Source("UI", "Forms", "SchemaBrowserForm.cs"), "Form_Load");
+            var body = MethodBody(Source("UI", "Forms", "SchemaBrowserForm.cs"), "InitializeBrowser");
             var targeted = Regex.Match(body, @"if\s*\(\s*InitialSchemaBrowserSelection\s*!=\s*null\s*\)\s*\{([^{}]*)\}");
 
             Assert.IsTrue(targeted.Success, "Locate the targeted MDI initialization branch.");

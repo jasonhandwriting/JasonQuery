@@ -196,6 +196,12 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            if (_browserDataRefreshRequiredAfterTransaction)
+            {
+                MessageBox.Show(GetTransactionStaleDataMessage(), AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             if (_tableApplyLocked || _isRefreshingTableData)
             {
                 return;
@@ -1254,7 +1260,7 @@ namespace JasonQuery.UI.Forms
 
         private void SetApplyCancelButtonsEnabled(bool enabled)
         {
-            btnApplyEditData.Enabled = enabled && !TransactionRecoveryState.Current.IsRequired && !_tableApplyLocked && !_tableApplyRequiresReload && !HasHiddenPendingTableEditChanges();
+            btnApplyEditData.Enabled = enabled && !TransactionRecoveryState.Current.IsRequired && !_tableApplyLocked && !_tableApplyRequiresReload && !HasHiddenPendingTableEditChanges() && !_browserDataRefreshRequiredAfterTransaction;
             btnApplyEditSqlPreview.Enabled = btnApplyEditData.Enabled;
             btnCancelEditData.Enabled = enabled && !_tableApplyRequiresReload;
             btnCancelEditSqlPreview.Enabled = btnCancelEditData.Enabled;

@@ -190,10 +190,15 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(newEditorLookup.Contains("query.EditorTabDisplayName"));
             Assert.IsFalse(create.Contains("tabPage.Tag"));
 
-            foreach (var formType in new[] { "OptionsForm", "SchemaBrowserForm", "SqlHistoryForm", "OracleCreateTableWizardForm" })
+            foreach (var formType in new[] { "OptionsForm", "SqlHistoryForm", "OracleCreateTableWizardForm" })
             {
                 Assert.IsTrue(source.Contains("TrySelectSpecialTab<" + formType + ">()"), formType);
             }
+
+            var browserMenu = BetweenMethods(source, "private void mnuSchemaBrowser_Click(", "private void mnuGenerateSqlStatement_Click(");
+
+            Assert.IsTrue(browserMenu.Contains("page.Control is SchemaBrowserForm browser"));
+            Assert.IsFalse(browserMenu.Contains("TrySelectSpecialTab<SchemaBrowserForm>()"));
         }
 
         [TestMethod]
@@ -907,10 +912,26 @@ namespace JasonQuery.Tests.UI.QueryEditor
             var lazy = ReadFormSource("SchemaBrowserForm.LazyLoading.cs");
             var complete = BetweenMethods(lazy, "private void HandleBrowserTransactionCompleted()", "private void ReloadBrowserDataWithDeferredWarning()");
             var empty = Regex.Match(complete, @"if\s*\(\s*_currentSchemaBrowserSelection\s*==\s*null\s*\)\s*\{\s*return;\s*\}");
-            var reload = complete.IndexOf("ReloadBrowserDataWithDeferredWarning();", StringComparison.Ordinal);
+            var stale = complete.IndexOf("if (!_browserDataRefreshRequiredAfterTransaction)", StringComparison.Ordinal);
 
-            Assert.IsTrue(empty.Success && reload > empty.Index, "F3-B2: a reset Browser must not reload its discarded object on delayed completion.");
+            Assert.IsTrue(empty.Success && stale > empty.Index && !complete.Contains("ReloadBrowserDataWithDeferredWarning();"), "F3-B2: delayed completion must reject a reset Browser and must not dispatch a read itself.");
             Assert.IsTrue(complete.Contains("SetCommitRollbackButtonsEnabled(AppConfigHelper.IsNotCommitYet);"), "F3-B2: delayed notification must not overwrite newer transaction state.");
+
+            //The actual read now belongs to the guarded queued route, not the delayed mailbox.
+            var queue = BetweenMethods(lazy, "internal void QueueTransactionDataReload()", "private void TraceTransactionReload(");
+            var capture = queue.IndexOf("var expectedSelection = _currentSchemaBrowserSelection;", StringComparison.Ordinal);
+            var post = queue.IndexOf("BeginInvoke(", StringComparison.Ordinal);
+            var reject = Regex.Match(queue, @"if\s*\(\s*!_browserDataRefreshRequiredAfterTransaction\s*\|\|\s*!ReferenceEquals\(expectedSelection,\s*_currentSchemaBrowserSelection\)[^{}]*\)");
+            var rejectReturn = queue.IndexOf("return;", reject.Success ? reject.Index : 0, StringComparison.Ordinal);
+            var liveGate = queue.IndexOf("CanAutomaticallyReloadBrowserData(expectedSelection)", StringComparison.Ordinal);
+            var reload = queue.IndexOf("ReloadBrowserDataWithDeferredWarning();", StringComparison.Ordinal);
+
+            Assert.IsTrue(capture >= 0 && post > capture && reject.Success && reject.Index > post && rejectReturn > reject.Index && liveGate > rejectReturn && reload > liveGate, "F3-B2: a queued read must revalidate the captured selection and stale barrier before reloading.");
+
+            var display = ReadFormSource("SchemaBrowserForm.DisplaySchemaInfo.cs");
+            var reset = BetweenMethods(display, "internal void ResetForDatabaseSwitch()", "private void ClearSchemaObjectDisplayPane()");
+
+            Assert.IsTrue(reset.Contains("_currentSchemaBrowserSelection = null;") && reset.Contains("_browserDataRefreshRequiredAfterTransaction = false;"), "F3-B2: reset must discard the old selection and invalidate its queued refresh.");
         }
 
         [TestMethod]
