@@ -603,7 +603,13 @@ namespace JasonQuery.Tests.UI.Forms
             }
 
             AssertDirectOwner(d, "grpEditorColors", "panel1");
+
             Has(d, "panel1.AutoScroll = true;");
+
+            AssertDirectOwner(d, "grpWordWrap", "chkWordWrap");
+            AssertDirectOwner(d, "grpWordWrap", "lblStarWordWrap");
+
+            Has(Form("OptionsForm.cs"), "ControlLayoutHelper.PlaceRightOf(lblStarWordWrap, chkWordWrap, -4);");
         }
 
         [TestMethod]

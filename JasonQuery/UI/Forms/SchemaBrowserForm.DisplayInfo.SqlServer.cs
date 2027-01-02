@@ -30,7 +30,6 @@ namespace JasonQuery.UI.Forms
             var createDate = selection.CreateDate;
             var modifyDate = selection.ModifyDate;
 
-            tabSettings.TabVisible = false;
             tabSqlPreview.TabVisible = false;
 
             lblTableName01.Text = schemaName;
@@ -47,7 +46,6 @@ namespace JasonQuery.UI.Forms
                     {
                         tabTableStructure.TabVisible = true;
                         tabView100RowsTop.TabVisible = false;
-                        tabSettings.TabVisible = true;
                         tabData.TabVisible = true;
                         _selectedTableName = schemaName;
 

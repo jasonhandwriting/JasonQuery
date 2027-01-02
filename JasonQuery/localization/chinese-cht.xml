@@ -590,9 +590,7 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="tabTableStructure" attribute="Text" name="資料表/檢視表 結構" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabView100RowsTop" attribute="Text" name="查看前 100 筆資料列" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabData" attribute="Text" name="(檢視/編輯) 資料表資料" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="tabSettings" attribute="Text" name="設定 - 編輯資料表資料" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabSqlPreview" attribute="Text" name="SQL 預覽" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="grpEditedColors" attribute="Text" name="(全域) 編輯過的顏色設定" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSelectAllSqlPane" attribute="ToolTipText" name="全選" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnCopySqlPane" attribute="ToolTipText" name="複製" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSaveAsSqlPane" attribute="ToolTipText" name="另存新檔" />
@@ -646,12 +644,6 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="btnClearHighlightData" attribute="ToolTipText" name="清除所有的高亮顯示" />
   <language category="form" class="SchemaBrowserForm" type="object" id="chkShowFilterRowData" attribute="Text" name="顯示篩選列" />
   <language category="form" class="SchemaBrowserForm" type="object" id="chkCopyAsHTML" attribute="Text" name="將 SQL 語句複製成 HTML 格式" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblNewRowForeColor" attribute="Text" name="新的資料列前景顏色：" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblNewRowBackColor" attribute="Text" name="新的資料列背景顏色：" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblDeletedRowForeColor" attribute="Text" name="刪除的資料列前景顏色：" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblDeletedRowBackColor" attribute="Text" name="刪除的資料列背景顏色：" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblChangedCellForeColor" attribute="Text" name="變更過的儲存格前景顏色：" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblChangedCellBackColor" attribute="Text" name="變更過的儲存格背景顏色：" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSelectAllSqlPreview" attribute="ToolTipText" name="全選" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnCopySqlPreview" attribute="ToolTipText" name="複製" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSaveAsSqlPreview" attribute="ToolTipText" name="另存新檔" />
@@ -1775,6 +1767,14 @@
   <language category="form" class="OptionsForm" type="object" id="tabGlobalSettings" attribute="Text" name="全域設定" />
   <language category="form" class="OptionsForm" type="object" id="tabSafetySettings" attribute="Text" name="安全設定" />
   <language category="form" class="OptionsForm" type="object" id="tabUpdateSettings" attribute="Text" name="更新設定" />
+  <language category="form" class="OptionsForm" type="object" id="tabTableEditSettings" attribute="Text" name="資料表編輯設定" />
+  <language category="form" class="OptionsForm" type="object" id="grpEditedColors" attribute="Text" name="編輯過的顏色設定" />
+  <language category="form" class="OptionsForm" type="object" id="lblNewRowForeColor" attribute="Text" name="新的資料列前景顏色：" />
+  <language category="form" class="OptionsForm" type="object" id="lblNewRowBackColor" attribute="Text" name="新的資料列背景顏色：" />
+  <language category="form" class="OptionsForm" type="object" id="lblDeletedRowForeColor" attribute="Text" name="刪除的資料列前景顏色：" />
+  <language category="form" class="OptionsForm" type="object" id="lblDeletedRowBackColor" attribute="Text" name="刪除的資料列背景顏色：" />
+  <language category="form" class="OptionsForm" type="object" id="lblChangedCellForeColor" attribute="Text" name="變更過的儲存格前景顏色：" />
+  <language category="form" class="OptionsForm" type="object" id="lblChangedCellBackColor" attribute="Text" name="變更過的儲存格背景顏色：" />
   <language category="form" class="OptionsForm" type="object" id="grpConnectionSafety" attribute="Text" name="連線與交易安全性" />
   <language category="form" class="OptionsForm" type="object" id="chkDisconnectAfterSelect" attribute="Text" name="SELECT 查詢後立即中斷連線" />
   <language category="form" class="OptionsForm" type="object" id="chkPendingWarning" attribute="Text" name="未完成交易警示" />

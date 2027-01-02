@@ -590,9 +590,7 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="tabTableStructure" attribute="Text" name="Table/View Structure" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabView100RowsTop" attribute="Text" name="View Top 100 Rows" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabData" attribute="Text" name="(View/Edit) Table Data" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="tabSettings" attribute="Text" name="Settings - Edit Table Data" />
   <language category="form" class="SchemaBrowserForm" type="object" id="tabSqlPreview" attribute="Text" name="SQL Preview" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="grpEditedColors" attribute="Text" name="(Global) Edited Colors Setting" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSelectAllSqlPane" attribute="ToolTipText" name="Select All" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnCopySqlPane" attribute="ToolTipText" name="Copy" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSaveAsSqlPane" attribute="ToolTipText" name="Save As" />
@@ -646,12 +644,6 @@
   <language category="form" class="SchemaBrowserForm" type="object" id="btnClearHighlightData" attribute="ToolTipText" name="Clear Highlights" />
   <language category="form" class="SchemaBrowserForm" type="object" id="chkShowFilterRowData" attribute="Text" name="Show Filter Row" />
   <language category="form" class="SchemaBrowserForm" type="object" id="chkCopyAsHTML" attribute="Text" name="Copy SQL Statement As HTML" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblNewRowForeColor" attribute="Text" name="New Row Fore Color:" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblNewRowBackColor" attribute="Text" name="New Row Back Color:" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblDeletedRowForeColor" attribute="Text" name="Deleted Row Fore Color:" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblDeletedRowBackColor" attribute="Text" name="Deleted Row Back Color:" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblChangedCellForeColor" attribute="Text" name="Changed Cell Fore Color:" />
-  <language category="form" class="SchemaBrowserForm" type="object" id="lblChangedCellBackColor" attribute="Text" name="Changed Cell Back Color:" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSelectAllSqlPreview" attribute="ToolTipText" name="Select All" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnCopySqlPreview" attribute="ToolTipText" name="Copy" />
   <language category="form" class="SchemaBrowserForm" type="object" id="btnSaveAsSqlPreview" attribute="ToolTipText" name="Save As" />
@@ -1775,6 +1767,14 @@
   <language category="form" class="OptionsForm" type="object" id="tabGlobalSettings" attribute="Text" name="Global Settings" />
   <language category="form" class="OptionsForm" type="object" id="tabSafetySettings" attribute="Text" name="Safety Settings" />
   <language category="form" class="OptionsForm" type="object" id="tabUpdateSettings" attribute="Text" name="Update Settings" />
+  <language category="form" class="OptionsForm" type="object" id="tabTableEditSettings" attribute="Text" name="Table Edit Settings" />
+  <language category="form" class="OptionsForm" type="object" id="grpEditedColors" attribute="Text" name="Edited Colors Setting" />
+  <language category="form" class="OptionsForm" type="object" id="lblNewRowForeColor" attribute="Text" name="New Row Fore Color:" />
+  <language category="form" class="OptionsForm" type="object" id="lblNewRowBackColor" attribute="Text" name="New Row Back Color:" />
+  <language category="form" class="OptionsForm" type="object" id="lblDeletedRowForeColor" attribute="Text" name="Deleted Row Fore Color:" />
+  <language category="form" class="OptionsForm" type="object" id="lblDeletedRowBackColor" attribute="Text" name="Deleted Row Back Color:" />
+  <language category="form" class="OptionsForm" type="object" id="lblChangedCellForeColor" attribute="Text" name="Changed Cell Fore Color:" />
+  <language category="form" class="OptionsForm" type="object" id="lblChangedCellBackColor" attribute="Text" name="Changed Cell Back Color:" />
   <language category="form" class="OptionsForm" type="object" id="grpConnectionSafety" attribute="Text" name="Connection and Transaction Safety" />
   <language category="form" class="OptionsForm" type="object" id="chkDisconnectAfterSelect" attribute="Text" name="Disconnect immediately after SELECT queries" />
   <language category="form" class="OptionsForm" type="object" id="chkPendingWarning" attribute="Text" name="Pending transaction warning" />

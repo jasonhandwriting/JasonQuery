@@ -1951,24 +1951,7 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
-            if (MyGlobal.GlobalTemp5.StartsWith("ReloadQueryEditorSetting`", StringComparison.Ordinal)) //是否為 Editor Setting 套用？
-            {
-                temp = MyGlobal.GlobalTemp5.Replace("ReloadQueryEditorSetting`", string.Empty);
-                temp = temp.Split(';')[0];
-
-                if (temp == AccessibleDescription) //確認是否為指定的 Tab
-                {
-                    MyGlobal.GlobalTemp5 = MyGlobal.GlobalTemp5.Replace($"{AccessibleDescription};", string.Empty);
-
-                    if (MyGlobal.GlobalTemp5 == "ReloadQueryEditorSetting`")
-                    {
-                        MyGlobal.GlobalTemp5 = string.Empty;
-                    }
-
-                    ReloadQueryEditorSetting();
-                }
-            }
-            else if (MyGlobal.InfoFromMDIForm.StartsWith("ExecuteCommitRollback`", StringComparison.Ordinal)) //是否為「按下 Commit / Rollback 按鈕」，或「執行 Commit / Rollback 指令」？
+            if (MyGlobal.InfoFromMDIForm.StartsWith("ExecuteCommitRollback`", StringComparison.Ordinal)) //是否為「按下 Commit / Rollback 按鈕」，或「執行 Commit / Rollback 指令」？
             {
                 temp = MyGlobal.InfoFromMDIForm.Replace("ExecuteCommitRollback`", string.Empty);
                 temp = temp.Split(';')[0];
@@ -6590,6 +6573,16 @@ namespace JasonQuery.UI.Forms
             HideSpaceAutoCompletePopup();
 
             QueryEditorAutoCompletePopupController.Hide(c1GridAutoCompleteForAll);
+        }
+
+        internal void ReloadQueryEditorSettingsFromHost()
+        {
+            if (!_isFormLoadFinished || IsDisposed || Disposing || InvokeRequired)
+            {
+                return;
+            }
+
+            ReloadQueryEditorSetting();
         }
 
         private void ReloadQueryEditorSetting()
