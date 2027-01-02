@@ -5,9 +5,11 @@ using JasonQuery.Core.Config;
 using JasonQuery.Core.Data;
 using JasonQuery.Core.Database.Connection;
 using JasonQuery.Core.Database.Execution;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Localization;
 using JasonQuery.Core.Logging;
 using System;
+using System.Diagnostics;
 using System.Text;
 using System.Windows.Forms;
 
@@ -265,22 +267,20 @@ namespace JasonQuery.UI.Forms
             }
         }
 
-        private void ConnectToDatabase_SqlServer(bool isTestMode = false, bool isUpdateDatabaseList = false)
+        private void ConnectToDatabase_SqlServer(bool isTestMode = false)
         {
             UpdateConnectionContextFromForm_SqlServer();
 
             var builder = new SqlConnectionStringBuilder();
-            {
-                builder.IntegratedSecurity = false; //false: 表示採用「SQL Server Authentication」
-                builder.UserID = txtUserID_SQLServer.Text;
-                builder.Password = txtPassword_SQLServer.Text;
-                builder.PersistSecurityInfo = chkSavePasswords.Checked;
-                builder.DataSource = $"{txtServer_SQLServer.Text},{txtPort_SQLServer.Text}";
-                builder.ConnectTimeout = 30;
-                builder.InitialCatalog = GetDatabaseNameForConnection(cboDatabase_SQLServer.Text, isUpdateDatabaseList);
-                builder.Pooling = chkPooling_SQLServer.Checked;
-            }
-            ;
+
+            builder.IntegratedSecurity = false; //false: 表示採用「SQL Server Authentication」
+            builder.UserID = txtUserID_SQLServer.Text;
+            builder.Password = txtPassword_SQLServer.Text;
+            builder.PersistSecurityInfo = chkSavePasswords.Checked;
+            builder.DataSource = $"{txtServer_SQLServer.Text},{txtPort_SQLServer.Text}";
+            builder.ConnectTimeout = 30;
+            builder.InitialCatalog = cboDatabase_SQLServer.Text;
+            builder.Pooling = chkPooling_SQLServer.Checked;
 
             DatabaseSqlExecutor.DbConnectionString = builder.ConnectionString;
 
@@ -289,14 +289,48 @@ namespace JasonQuery.UI.Forms
                 isTestMode,
                 () => ExecuteDatabaseListConnectionTest
                 (
-                    () => ConnectToDatabase2(isUpdateDatabaseList),
+                    () =>
+                    {
+                        var result = string.Empty;
+
+                        TraceLogger.RunSqlServerPreConnectOperation(chkLog.Checked && !IsViewMode,
+                                                                    traceEnabled => result = TraceSqlServerTestProviderWork(traceEnabled));
+
+                        return result;
+                    },
                     $"{DatabaseSqlExecutor.DbConnectionServer},{txtPort_SQLServer.Text}",
-                    isUpdateDatabaseList,
+                    false,
                     true
                 )
             ))
             {
                 return;
+            }
+        }
+
+        private string TraceSqlServerTestProviderWork(bool traceEnabled)
+        {
+            var watch = Stopwatch.StartNew();
+            var outcome = "UnexpectedFailure";
+
+            try
+            {
+                var result = ConnectToDatabase2();
+
+                if (string.IsNullOrEmpty(result))
+                {
+                    outcome = "Succeeded";
+                }
+                else
+                {
+                    outcome = result == TransactionRecoveryState.BlockedMessage ? "RecoveryBlocked" : "ProviderFailed";
+                }
+
+                return result;
+            }
+            finally
+            {
+                ObserveSqlServerPreConnect(traceEnabled, "TestProviderWork", watch, outcome);
             }
         }
 
@@ -393,28 +427,6 @@ namespace JasonQuery.UI.Forms
 
                         if (string.IsNullOrEmpty(result))
                         {
-                            if (isUpdateDatabaseList)
-                            {
-                                SqlTraceHelper.AppendHeader(sbSql, "---Get Database Name for ComboBox list");
-
-                                sbSql.AppendLine("SELECT Name FROM master.sys.databases");
-                                sbSql.Append(" ORDER BY Name");
-
-                                var sql = sbSql.ToString();
-                                var dtData = MyGlobal.SqlServerReader.ExecuteQueryToDataTable(sql, false);
-
-                                if (dtData != null)
-                                {
-                                    _dtDatabaseListInfo_SqlServer = dtData.Copy();
-                                    UpdateComboBox(dtData, cboDatabase_SQLServer);
-                                }
-                                else
-                                {
-                                    cboDatabase_SQLServer.Items.Clear();
-                                    _dtDatabaseListInfo_SqlServer = null;
-                                }
-                            }
-
                             MyGlobal.SqlServerReader.Disconnect();
                         }
 
@@ -470,7 +482,7 @@ namespace JasonQuery.UI.Forms
             MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
-        private string BuildTestConnectionFailedMessage(string connectTo, string serverDisplayText, bool includeTestFailedTitle, bool appendSqlServerTcpHint = false)
+        private string BuildTestConnectionFailedMessage(string connectTo, string serverDisplayText, bool includeTestFailedTitle, bool appendSqlServerTcpHint = false, string connectionName = null)
         {
             var message = string.Empty;
 
@@ -484,7 +496,7 @@ namespace JasonQuery.UI.Forms
             message += $"{_languageText}\r\n\r\n";
 
             _languageText = LocalizationHelper.GetLanguageString("Connection Name:", "form", "ConnectionForm", "object", "lblConnectionName", "Text");
-            message += $"{_languageText} {DatabaseSqlExecutor.DbConnectionName}\r\n";
+            message += $"{_languageText} {connectionName ?? DatabaseSqlExecutor.DbConnectionName}\r\n";
 
             _languageText = LocalizationHelper.GetLanguageString("Server:", "form", "ConnectionForm", "object", "lblServer", "Text");
             message += $"{_languageText} {serverDisplayText}\r\n\r\n{connectTo}";

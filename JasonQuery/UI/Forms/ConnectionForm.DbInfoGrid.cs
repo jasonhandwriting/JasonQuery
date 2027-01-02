@@ -223,7 +223,9 @@ namespace JasonQuery.UI.Forms
                 var columnDataSource = GetCellValue(menu.DataSource, currentRow);
 
                 cboDataSource.Enabled = true;
+
                 SetSelectedDataSource(columnDataSource);
+
                 cboDataSource.Enabled = false;
 
                 var dataSourceType = GetSelectedDataSourceType();
@@ -278,24 +280,30 @@ namespace JasonQuery.UI.Forms
                 case DatabaseProviderKind.Oracle:
                     {
                         Grid_RowColChange_Oracle();
+
                         break;
                     }
                 case DatabaseProviderKind.PostgreSql:
                     {
                         _dtDatabaseListInfo_PostgreSql = null; //切換時要清空！
+
                         Grid_RowColChange_PostgreSql();
+
                         break;
                     }
                 case DatabaseProviderKind.SqlServer:
                     {
-                        _dtDatabaseListInfo_SqlServer = null; //切換時要清空！
+                        ClearSqlServerDatabaseList(); //切換時要清空！
                         Grid_RowColChange_SqlServer();
+
                         break;
                     }
                 case DatabaseProviderKind.MySql:
                     {
                         _dtDatabaseListInfo_MySql = null; //切換時要清空！
+
                         Grid_RowColChange_MySql();
+
                         break;
                     }
             }
