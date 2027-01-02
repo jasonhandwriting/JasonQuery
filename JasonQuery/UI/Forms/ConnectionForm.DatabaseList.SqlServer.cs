@@ -1,17 +1,34 @@
 ﻿using C1.Win.C1Input;
+using Devart.Data.SqlServer;
 using JasonQuery.Core.Config;
 using JasonQuery.Core.Data.DataRows;
+using JasonQuery.Core.Database.Connection;
+using JasonQuery.Core.Database.Transactions;
 using JasonQuery.Core.Logging;
 using JasonQuery.Core.Text;
 using System;
+using System.Data;
+using System.Diagnostics;
 using System.Windows.Forms;
 
 namespace JasonQuery.UI.Forms
 {
     public partial class ConnectionForm
     {
+        private bool _isUpdatingSqlServerDatabaseList;
+        private Action _pendingSqlServerDatabaseListFocus;
+
         private void cboDatabase_SQLServer_BeforeDropDownOpen(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            //An explicit drop-down owns this gesture; discard any queued focus refresh.
+            _pendingSqlServerDatabaseListFocus = null;
+
+            if (_isUpdatingSqlServerDatabaseList || IsViewMode)
+            {
+                e.Cancel = true;
+                return;
+            }
+
             try
             {
                 c1GridSQLServer.Visible = false;
@@ -23,9 +40,14 @@ namespace JasonQuery.UI.Forms
                 }
 
                 UpdateSQLServerDatabaseList();
+
+                //Never open an empty drop-down after a rejected or failed load.
+                e.Cancel = _dtDatabaseListInfo_SqlServer == null;
             }
             catch (Exception ex)
             {
+                e.Cancel = true;
+
                 var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
                 MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
@@ -49,22 +71,275 @@ namespace JasonQuery.UI.Forms
 
         private void UpdateSQLServerDatabaseList()
         {
-            cboDatabase_SQLServer.Items.Clear();
-
-            Cursor = Cursors.WaitCursor;
-
-            if (!CheckData(false, false))
+            if (_isUpdatingSqlServerDatabaseList || IsViewMode)
             {
-                Cursor = Cursors.Default;
                 return;
             }
 
-            ConnectToDatabase_SqlServer(true, true); //UpdateSQLServerDatabaseList
+            var databaseText = cboDatabase_SQLServer.Text;
+            var previousCursor = Cursor;
+            Action showFailure = null;
 
-            //以下還原，才不會引發錯誤 & 變更 Tab Color
-            ResetTransientConnectionState();
+            _isUpdatingSqlServerDatabaseList = true;
 
-            Cursor = Cursors.Default;
+            try
+            {
+                Cursor = Cursors.WaitCursor;
+
+                try
+                {
+                    TraceLogger.RunSqlServerPreConnectOperation(chkLog.Checked && !IsViewMode, traceEnabled =>
+                    {
+                        var watch = Stopwatch.StartNew();
+                        var outcome = "UnexpectedFailure";
+                        int? returnedRows = null;
+
+                        try
+                        {
+                            ClearSqlServerDatabaseList();
+
+                            if (GetSelectedDataSourceType() != DataSourceType.SqlServer || !CheckData(false, false))
+                            {
+                                outcome = "ValidationRejected";
+                                return;
+                            }
+
+                            var connectionString = BuildSqlServerDatabaseListConnectionString();
+
+                            if (!TryReadSqlServerDatabaseList(connectionString, traceEnabled, out var table, out var errorMessage, out outcome))
+                            {
+                                showFailure = () => ShowSqlServerDatabaseListFailure(errorMessage);
+                                return;
+                            }
+
+                            //Do not mark the list successful until both views have been published.
+                            outcome = "UnexpectedFailure";
+                            _dtDatabaseListInfo_SqlServer = table;
+
+                            UpdateComboBox(table, cboDatabase_SQLServer);
+
+                            returnedRows = table.Rows.Count;
+                            outcome = "Succeeded";
+                        }
+                        catch (Exception ex)
+                        {
+                            ClearSqlServerDatabaseList();
+
+                            showFailure = () => ShowSqlServerDatabaseListFailure(ex.Message);
+                        }
+                        finally
+                        {
+                            ObserveSqlServerPreConnect(traceEnabled, "DatabaseList", watch, outcome, returnedRows);
+                        }
+                    });
+                }
+                finally
+                {
+                    try
+                    {
+                        cboDatabase_SQLServer.Text = databaseText;
+                    }
+                    finally
+                    {
+                        Cursor = previousCursor;
+                    }
+                }
+
+                //Report after the diagnostic scope has closed and the cursor has been restored.
+                showFailure?.Invoke();
+            }
+            finally
+            {
+                _isUpdatingSqlServerDatabaseList = false;
+            }
+        }
+
+        private string BuildSqlServerDatabaseListConnectionString()
+        {
+            var builder = new SqlConnectionStringBuilder
+            {
+                IntegratedSecurity = false,
+                UserID = txtUserID_SQLServer.Text,
+                Password = txtPassword_SQLServer.Text,
+                PersistSecurityInfo = false,
+                DataSource = $"{txtServer_SQLServer.Text},{txtPort_SQLServer.Text}",
+                ConnectTimeout = 30,
+                InitialCatalog = "master",
+                Pooling = chkPooling_SQLServer.Checked
+            };
+
+            return builder.ConnectionString;
+        }
+
+        private bool TryReadSqlServerDatabaseList(string connectionString, bool traceEnabled, out DataTable table, out string errorMessage, out string outcome)
+        {
+            table = null;
+            errorMessage = string.Empty;
+            outcome = "UnexpectedFailure";
+
+            if (TransactionRecoveryState.Current.IsRequired)
+            {
+                errorMessage = TransactionRecoveryState.BlockedMessage;
+                outcome = "RecoveryBlocked";
+
+                return false;
+            }
+
+            var candidate = new DataTable();
+
+            try
+            {
+                using (var connection = new SqlConnection(connectionString))
+                {
+                    var openWatch = Stopwatch.StartNew();
+                    var openOutcome = "UnexpectedFailure";
+
+                    try
+                    {
+                        connection.Open();
+                        openOutcome = "Succeeded";
+                    }
+                    catch (SqlException)
+                    {
+                        openOutcome = "ProviderFailed";
+                        throw;
+                    }
+                    finally
+                    {
+                        ObserveSqlServerPreConnect(traceEnabled, "MetadataOpen", openWatch, openOutcome);
+                    }
+
+                    var queryWatch = Stopwatch.StartNew();
+                    var queryOutcome = "UnexpectedFailure";
+
+                    try
+                    {
+                        using (var command = new SqlCommand("SELECT Name FROM master.sys.databases ORDER BY Name", connection))
+                        {
+                            command.CommandType = CommandType.Text;
+                            command.CommandTimeout = 30;
+
+                            using (var reader = command.ExecuteReader(CommandBehavior.Default))
+                            {
+                                candidate.Load(reader);
+                            }
+                        }
+
+                        queryOutcome = "Succeeded";
+                    }
+                    catch (SqlException)
+                    {
+                        queryOutcome = "ProviderFailed";
+                        throw;
+                    }
+                    finally
+                    {
+                        ObserveSqlServerPreConnect(traceEnabled, "MetadataQuery", queryWatch, queryOutcome,
+                                                   queryOutcome == "Succeeded" ? (int?)candidate.Rows.Count : null);
+                    }
+                }
+
+                //All local provider resources have been disposed before exposing a result.
+                table = candidate;
+                outcome = "Succeeded";
+
+                return true;
+            }
+            catch (SqlException ex)
+            {
+                errorMessage = ex.Message;
+                outcome = "ProviderFailed";
+            }
+            catch (Exception ex)
+            {
+                errorMessage = ex.Message;
+                outcome = "UnexpectedFailure";
+            }
+            finally
+            {
+                if (table == null)
+                {
+                    candidate.Dispose();
+                }
+            }
+
+            return false;
+        }
+
+        private void InitializeSqlServerDatabaseListInvalidation()
+        {
+            txtServer_SQLServer.TextChanged += InvalidateSqlServerDatabaseList;
+            txtPort_SQLServer.TextChanged += InvalidateSqlServerDatabaseList;
+            txtUserID_SQLServer.TextChanged += InvalidateSqlServerDatabaseList;
+            txtPassword_SQLServer.TextChanged += InvalidateSqlServerDatabaseList;
+        }
+
+        private void InvalidateSqlServerDatabaseList(object sender, EventArgs e)
+        {
+            _pendingSqlServerDatabaseListFocus = null;
+
+            if (_dtDatabaseListInfo_SqlServer == null && cboDatabase_SQLServer.Items.Count == 0 &&
+                c1GridSQLServer.DataSource == null && !c1GridSQLServer.Visible)
+            {
+                return;
+            }
+
+            ClearSqlServerDatabaseList();
+        }
+
+        private void ClearSqlServerDatabaseList()
+        {
+            _pendingSqlServerDatabaseListFocus = null;
+
+            var databaseText = cboDatabase_SQLServer.Text;
+            var wasUpdating = _isUpdatingSqlServerDatabaseList;
+
+            _isUpdatingSqlServerDatabaseList = true;
+
+            try
+            {
+                _dtDatabaseListInfo_SqlServer = null;
+                c1GridSQLServer.Visible = false;
+                c1GridSQLServer.DataSource = null;
+                cboDatabase_SQLServer.Items.Clear();
+            }
+            finally
+            {
+                try
+                {
+                    cboDatabase_SQLServer.Text = databaseText;
+                }
+                finally
+                {
+                    _isUpdatingSqlServerDatabaseList = wasUpdating;
+                }
+            }
+        }
+
+        private void ShowSqlServerDatabaseListFailure(string errorMessage)
+        {
+            var message = BuildTestConnectionFailedMessage
+            (
+                errorMessage ?? string.Empty,
+                $"{txtServer_SQLServer.Text},{txtPort_SQLServer.Text}",
+                false,
+                true,
+                txtConnectionName_SQLServer.Text
+            );
+
+            MessageBox.Show(this, message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private static void ObserveSqlServerPreConnect(bool traceEnabled, string action, Stopwatch watch, string outcome, int? returnedRows = null)
+        {
+            watch.Stop();
+
+            if (!traceEnabled)
+            {
+                return;
+            }
+
+            TraceLogger.LogSqlServerPreConnectObservation(action, watch.ElapsedMilliseconds, outcome, returnedRows);
         }
 
         private int c1GridSQLServer_Filter(string condition0)
@@ -164,11 +439,62 @@ namespace JasonQuery.UI.Forms
 
         private void cboDatabase_SQLServer_Enter(object sender, EventArgs e)
         {
-            cboDatabase_SQLServer_EnterOrFocus();
+            if (_isUpdatingSqlServerDatabaseList || IsViewMode || _pendingSqlServerDatabaseListFocus != null)
+            {
+                return;
+            }
+
+            if (cboDatabase_SQLServer.Items.Count > 0)
+            {
+                cboDatabase_SQLServer_EnterOrFocus();
+
+                return;
+            }
+
+            if (IsDisposed || Disposing || !IsHandleCreated)
+            {
+                return;
+            }
+
+            //Do not open a modal error inside Enter while C1 is still processing a drop-down click.
+            //BeforeDropDownOpen can take ownership before the queued focus work runs.
+            Action request = null;
+            request = () =>
+            {
+                if (!ReferenceEquals(_pendingSqlServerDatabaseListFocus, request))
+                {
+                    return;
+                }
+
+                _pendingSqlServerDatabaseListFocus = null;
+
+                if (IsDisposed || Disposing || IsViewMode || !cboDatabase_SQLServer.ContainsFocus)
+                {
+                    return;
+                }
+
+                cboDatabase_SQLServer_EnterOrFocus();
+            };
+
+            _pendingSqlServerDatabaseListFocus = request;
+
+            try
+            {
+                BeginInvoke(request);
+            }
+            catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated)
+            {
+                _pendingSqlServerDatabaseListFocus = null;
+            }
         }
 
         private void cboDatabase_SQLServer_EnterOrFocus()
         {
+            if (_isUpdatingSqlServerDatabaseList || IsViewMode)
+            {
+                return;
+            }
+
             try
             {
                 if (cboDatabase_SQLServer.Items.Count == 0 && CheckData(false, false))
@@ -262,6 +588,8 @@ namespace JasonQuery.UI.Forms
 
         private void cboDatabase_SQLServer_Leave(object sender, EventArgs e)
         {
+            _pendingSqlServerDatabaseListFocus = null;
+
             if (!c1GridSQLServer.Focused)
             {
                 c1GridSQLServer.Visible = false;
@@ -270,7 +598,7 @@ namespace JasonQuery.UI.Forms
 
         private void cboDatabase_SQLServer_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (_isComboBoxKeypressForDatabase)
+            if (_isUpdatingSqlServerDatabaseList || _isComboBoxKeypressForDatabase)
             {
                 return; //鍵盤輸入，忽略！
             }
@@ -280,7 +608,7 @@ namespace JasonQuery.UI.Forms
 
         private void cboDatabase_SQLServer_TextChanged(object sender, EventArgs e)
         {
-            if (cboDatabase_SQLServer.Items.Count == 0)
+            if (_isUpdatingSqlServerDatabaseList || cboDatabase_SQLServer.Items.Count == 0)
             {
                 return;
             }

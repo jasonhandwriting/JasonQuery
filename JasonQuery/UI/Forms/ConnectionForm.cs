@@ -66,6 +66,7 @@ namespace JasonQuery.UI.Forms
         public ConnectionForm()
         {
             InitializeComponent();
+            InitializeSqlServerDatabaseListInvalidation();
         }
 
         private void Form_Load(object sender, EventArgs e)

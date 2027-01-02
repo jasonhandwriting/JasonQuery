@@ -15,6 +15,7 @@ namespace JasonQuery.Core.Logging
         private static readonly AsyncLocal<TraceScopeState> CurrentScope = new AsyncLocal<TraceScopeState>();
 
         private static StreamWriter _writer;
+        private static bool _isPreConnectSession;
         private static string _sessionId = string.Empty;
         private static long _sequence;
         private static long _operationSequence;
@@ -63,6 +64,11 @@ namespace JasonQuery.Core.Logging
 
         public static bool SetEnabled(bool enabled)
         {
+            return SetEnabledCore(enabled, false);
+        }
+
+        private static bool SetEnabledCore(bool enabled, bool preConnectSession)
+        {
             lock (SyncRoot)
             {
                 if (!enabled)
@@ -95,6 +101,8 @@ namespace JasonQuery.Core.Logging
                     _operationSequence = 0;
                     CurrentScope.Value = null;
 
+                    _isPreConnectSession = preConnectSession;
+
                     _writer = new StreamWriter(CurrentLogFilePath, false, new UTF8Encoding(true))
                     {
                         AutoFlush = true
@@ -110,7 +118,7 @@ namespace JasonQuery.Core.Logging
                     (
                         CreateEntry("Info", "SessionStart", string.Empty, string.Empty, 0,
                                     "Application", "Session", "Started", null, null, null, null,
-                                    string.Empty, string.Empty, 0, BuildSessionMessage())
+                                    string.Empty, string.Empty, 0, BuildSessionMessage(), resolveDefaultContext: !preConnectSession)
                     );
 
                     return _writer != null;
@@ -122,6 +130,109 @@ namespace JasonQuery.Core.Logging
                     AppConfigHelper.HasGenerateLogFile = false;
                     return false;
                 }
+            }
+        }
+
+        //A pre-connect operation can borrow an existing writer or own only the writer it starts.
+        internal static void RunSqlServerPreConnectOperation(bool requested, Action<bool> operation)
+        {
+            if (operation == null)
+            {
+                throw new ArgumentNullException(nameof(operation));
+            }
+
+            if (!requested)
+            {
+                operation(false);
+                return;
+            }
+
+            StreamWriter ownedWriter = null;
+
+            var traceEnabled = false;
+
+            try
+            {
+                lock (SyncRoot)
+                {
+                    if (AppConfigHelper.HasGenerateLogFile && _writer != null)
+                    {
+                        traceEnabled = true;
+                    }
+                    else if (_writer == null && SetEnabledCore(true, true))
+                    {
+                        ownedWriter = _writer;
+                        traceEnabled = true;
+                    }
+                }
+            }
+            catch
+            {
+                //A diagnostic startup failure must not suppress the requested operation.
+            }
+
+            try
+            {
+                operation(traceEnabled);
+            }
+            finally
+            {
+                if (ownedWriter != null)
+                {
+                    lock (SyncRoot)
+                    {
+                        if (ReferenceEquals(_writer, ownedWriter))
+                        {
+                            try
+                            {
+                                CloseWriterUnsafe(true);
+                            }
+                            catch
+                            {
+                                CloseWriterUnsafe(false);
+                            }
+                            finally
+                            {
+                                AppConfigHelper.HasGenerateLogFile = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        internal static void LogSqlServerPreConnectObservation(string action, long durationMs, string outcome, int? returnedRows)
+        {
+            //Only fixed diagnostic labels and nonnegative measurements are permitted.
+            if ((action != "DatabaseList" && action != "MetadataOpen" && action != "MetadataQuery" && action != "TestProviderWork")
+                || (outcome != "Succeeded" && outcome != "ValidationRejected" && outcome != "RecoveryBlocked" && outcome != "ProviderFailed" && outcome != "UnexpectedFailure")
+                || durationMs < 0 || (returnedRows.HasValue && (returnedRows.Value < 0 || outcome != "Succeeded" || (action != "DatabaseList" && action != "MetadataQuery"))))
+            {
+                return;
+            }
+
+            try
+            {
+                lock (SyncRoot)
+                {
+                    if (!AppConfigHelper.HasGenerateLogFile || _writer == null)
+                    {
+                        return;
+                    }
+
+                    var context = new TraceLogContext { DatabaseType = "SqlServer", ReturnedRows = returnedRows };
+
+                    WriteEntryUnsafe
+                    (
+                        CreateEntry("Info", "Stage", CreateOperationId(), string.Empty, 0,
+                                    "SqlServer.PreConnect", action, outcome, durationMs, null, null, context,
+                                    string.Empty, string.Empty, 0, string.Empty, resolveDefaultContext: false)
+                    );
+                }
+            }
+            catch
+            {
+                //The measured operation, including its original exception, owns the result.
             }
         }
 
@@ -387,7 +498,7 @@ namespace JasonQuery.Core.Logging
                                                  TraceLogContext context, string method, string sourceFile,
                                                  int sourceLine, string message, bool resolveDefaultContext = true)
         {
-            if (resolveDefaultContext)
+            if (resolveDefaultContext && !_isPreConnectSession)
             {
                 context = ResolveContext(context);
             }
@@ -478,6 +589,13 @@ namespace JasonQuery.Core.Logging
                 return;
             }
 
+            //A temporary pre-connect file is only for its own observations and session boundaries.
+            //A borrowed application writer retains its usual logging behavior.
+            if (_isPreConnectSession && entry.Category != "SqlServer.PreConnect" && !(entry.Category == "Application" && entry.Action == "Session" && (entry.EventType == "SessionStart" || entry.EventType == "SessionEnd")))
+            {
+                return;
+            }
+
             try
             {
                 _writer.WriteLine(TraceCsvFormatter.Format(entry));
@@ -494,6 +612,7 @@ namespace JasonQuery.Core.Logging
         {
             if (_writer == null)
             {
+                _isPreConnectSession = false;
                 return;
             }
 
@@ -503,7 +622,8 @@ namespace JasonQuery.Core.Logging
                 (
                     CreateEntry("Info", "SessionEnd", string.Empty, string.Empty, 0,
                                 "Application", "Session", "Completed", null,
-                                GetPrivateMemoryMb(), null, null, string.Empty, string.Empty, 0, string.Empty)
+                                GetPrivateMemoryMb(), null, null, string.Empty, string.Empty, 0, string.Empty,
+                                resolveDefaultContext: !_isPreConnectSession)
                 );
 
                 if (_writer == null)
@@ -523,6 +643,7 @@ namespace JasonQuery.Core.Logging
             finally
             {
                 _writer = null;
+                _isPreConnectSession = false;
                 _sessionId = string.Empty;
                 CurrentScope.Value = null;
             }
