@@ -34,6 +34,14 @@ namespace JasonQuery.UI.Forms
     public sealed partial class OptionsForm : Form
     {
         public event ValueUpdatedEventHandler ValueUpdated;
+        internal MainForm CloseVisualHost { private get; set; }
+        private LocalizationPreviewBusyScope _localizationPreviewBusyScope;
+        private bool _isDispatchingLocalizationPreview;
+        private bool _isApplyingLocalizationPreview;
+        private int _localizationPreviewVersion;
+        private string _pendingLocalizationPreview;
+
+        internal bool IsLocalizationPreviewInProgress => _localizationPreviewBusyScope != null;
         private int _pid; //for Auto Complete, Pid
         private string _panelColorSelectedName = string.Empty;
         private List<object> _lstPanelTabColor; //Tab
@@ -104,6 +112,8 @@ namespace JasonQuery.UI.Forms
         public OptionsForm()
         {
             InitializeComponent();
+
+            Disposed += (sender, e) => EndLocalizationPreviewBusy();
 
             _editableOptionEditors = new[]
             {
@@ -956,10 +966,9 @@ namespace JasonQuery.UI.Forms
                 SetSquiggle(false, string.Empty, 14, 7);
                 ApplyIndicatorAppearance(MyLibrary.ColorBookmarkBackground);
 
-                //////InitializeDefaultSelectedTabs();
+                LoadTableEditColors();
 
                 _isFormLoadFinished = true;
-                //////c1DockingTab4.SelectedTab = tabGlobalSettings;
 
                 PreviewSqlToCode();
                 PreviewSqlFormatter();
@@ -1524,6 +1533,8 @@ namespace JasonQuery.UI.Forms
             pnlSafetySettingsContent.BackColor = pageBackColor;
             pnlUpdateSettingsScroll.BackColor = pageBackColor;
             pnlUpdateSettingsContent.BackColor = pageBackColor;
+            tabTableEditSettings.BackColor = pageBackColor;
+            grpEditedColors.BackColor = Color.Transparent;
             pnlAutoReplaceScroll.BackColor = pageBackColor;
             pnlAutoReplaceContent.BackColor = pageBackColor;
             pnlQueryEditorScroll.BackColor = pageBackColor;
@@ -1577,6 +1588,13 @@ namespace JasonQuery.UI.Forms
 
                 ControlLayoutHelper.PlaceRightOf(cboNullShowAs, lblNullValueShowAs, 1);
                 ControlLayoutHelper.PlaceRightOf(lblStarNullValueStyle, cboNullShowAs, 0);
+
+                ControlLayoutHelper.PlaceRightOf(pnlNewRowForeColor, lblNewRowForeColor, 3);
+                ControlLayoutHelper.PlaceRightOf(pnlNewRowBackColor, lblNewRowBackColor, 3);
+                ControlLayoutHelper.PlaceRightOf(pnlDeletedRowForeColor, lblDeletedRowForeColor, 3);
+                ControlLayoutHelper.PlaceRightOf(pnlDeletedRowBackColor, lblDeletedRowBackColor, 3);
+                ControlLayoutHelper.PlaceRightOf(pnlChangedCellForeColor, lblChangedCellForeColor, 3);
+                ControlLayoutHelper.PlaceRightOf(pnlChangedCellBackColor, lblChangedCellBackColor, 3);
 
                 //GroupBox 標題星號
                 SetGroupBoxTitleStarLayout(grpMainFormTabVisualStyle, lblStarMainFormTab, -10, true);
@@ -1670,6 +1688,7 @@ namespace JasonQuery.UI.Forms
                 ControlLayoutHelper.PlaceRightOf(cboTabWidth, lblTabWidth, 3);
                 ControlLayoutHelper.PlaceRightOf(lblStarShowIndentGuide, chkShowIndentGuide, -4);
                 ControlLayoutHelper.PlaceRightOf(lblStarTabWidth, cboTabWidth, 3);
+                ControlLayoutHelper.PlaceRightOf(lblStarWordWrap, chkWordWrap, -4);
 
                 //Find Grid, Save As Encoding, Indent Mode
                 cboFindGrid.Left = lblFindGrid.Width + 3;
@@ -2166,6 +2185,33 @@ namespace JasonQuery.UI.Forms
             }
         }
 
+        private void LoadTableEditColors()
+        {
+            SetTableEditColorPanel(pnlNewRowForeColor, MyLibrary.ColorNewRowForeColor);
+            SetTableEditColorPanel(pnlNewRowBackColor, MyLibrary.ColorNewRowBackColor);
+            SetTableEditColorPanel(pnlDeletedRowForeColor, MyLibrary.ColorDeletedRowForeColor);
+            SetTableEditColorPanel(pnlDeletedRowBackColor, MyLibrary.ColorDeletedRowBackColor);
+            SetTableEditColorPanel(pnlChangedCellForeColor, MyLibrary.ColorChangedCellForeColor);
+            SetTableEditColorPanel(pnlChangedCellBackColor, MyLibrary.ColorChangedCellBackColor);
+        }
+
+        private void TableEditColor_Click(object sender, EventArgs e)
+        {
+            if (!_isFormLoadFinished || !(sender is Panel panel) || panel.Parent != grpEditedColors)
+            {
+                return;
+            }
+
+            ColorPickerDialogHelper.Show(this, panel.BackColor, selectedColor => SetTableEditColorPanel(panel, ColorPickerDialogHelper.ToHexRgb(selectedColor)));
+        }
+
+        private void SetTableEditColorPanel(Panel panel, string hexColor)
+        {
+            panel.BackColor = ColorTranslator.FromHtml(hexColor);
+            panel.Tag = hexColor;
+            _toolTip1.SetToolTip(panel, $"{hexColor} {GetRgbColorCode(hexColor)}");
+        }
+
         private void pnlSelectedGridClick(object sender, EventArgs e)
         {
             if (!(sender is Panel pnlSelected))
@@ -2277,11 +2323,21 @@ namespace JasonQuery.UI.Forms
 
         internal bool TryCloseFromTabHost()
         {
-            if (!_isFormLoadFinished || IsDisposed || Disposing || InvokeRequired)
+            if (!_isFormLoadFinished || IsDisposed || Disposing || InvokeRequired
+                || _isDispatchingLocalizationPreview || _isApplyingLocalizationPreview
+                || CloseVisualHost?.IsOptionsCloseInProgress(this) == true)
             {
                 return false;
             }
 
+            _pendingLocalizationPreview = null;
+
+            EndLocalizationPreviewBusy();
+
+            using var closeTrace = TraceLogger.Time("Performance.UI", "Options.Close.Cancel", context: null);
+            using var closeVisualScope = CloseVisualHost?.BeginOptionsCloseVisualScope(this);
+
+            CloseVisualHost?.BeginOptionsCloseRedraw(this);
             CancelApplyAndCloseOptionsForm();
 
             //The MainForm must remove the page belonging to this OptionsForm.
@@ -2336,7 +2392,8 @@ namespace JasonQuery.UI.Forms
             MyLibrary.SqlToCodeSqlVariableName = TextHelper.GetSafeString(txtSqlVariableName.Tag);
             MyLibrary.SqlToCodeStringBuilderVariableName = TextHelper.GetSafeString(txtStringBuilderVariableName.Tag);
 
-            if (TextHelper.GetSafeString(cboLocalization.Tag) == cboLocalization.Text)
+            //The ComboBox may already show a selection that has not reached the preview timer.
+            if (TextHelper.GetSafeString(cboLocalization.Tag) == LocalizationHelper.Localization)
             {
                 return;
             }
@@ -2573,10 +2630,18 @@ namespace JasonQuery.UI.Forms
 
         private void btnApply_Click(object sender, EventArgs e)
         {
-            if (!ValidateUpdateMetadataSettings())
+            if (!_isFormLoadFinished || IsDisposed || Disposing
+                || _isDispatchingLocalizationPreview || _isApplyingLocalizationPreview
+                || CloseVisualHost?.IsOptionsCloseInProgress(this) == true
+                || !ValidateUpdateMetadataSettings())
             {
                 return;
             }
+
+            EndLocalizationPreviewBusy();
+
+            using var closeTrace = TraceLogger.Time("Performance.UI", "Options.Close.Apply", context: null);
+            using var closeVisualScope = CloseVisualHost?.BeginOptionsCloseVisualScope(this);
 
             Cursor = Cursors.WaitCursor;
 
@@ -3118,6 +3183,14 @@ namespace JasonQuery.UI.Forms
 
             settingBatch.UpdateSetting("GlobalConfig", "LargeTextPreviewLength", largeTextPreviewLength.ToString());
 
+            //Table edit colors are global settings; keep the draft private until the batch commits.
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_NewRowForeColor", TextHelper.GetSafeString(pnlNewRowForeColor.Tag));
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_NewRowBackColor", TextHelper.GetSafeString(pnlNewRowBackColor.Tag));
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_DeletedRowForeColor", TextHelper.GetSafeString(pnlDeletedRowForeColor.Tag));
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_DeletedRowBackColor", TextHelper.GetSafeString(pnlDeletedRowBackColor.Tag));
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_ChangedCellForeColor", TextHelper.GetSafeString(pnlChangedCellForeColor.Tag));
+            settingBatch.UpdateSetting("GlobalConfig", "EditTableData_ChangedCellBackColor", TextHelper.GetSafeString(pnlChangedCellBackColor.Tag));
+
             if (!settingBatch.Commit())
             {
                 _isApplyAndClose = false;
@@ -3131,10 +3204,32 @@ namespace JasonQuery.UI.Forms
                 return;
             }
 
+            //The saved selection now belongs to the synchronous Apply & Close route.
+            //If the batch failed above, the pending preview remains available to the timer.
+            _pendingLocalizationPreview = null;
+
+            //Settings validation and the batch's failure feedback run before native paint deferral.
+            CloseVisualHost?.BeginOptionsCloseRedraw(this);
+
             MyLibrary.EnableAutoReplace = chkEnableAutoReplace.Checked;
             AppConfigHelper.EnableSqlNavigator = chkEnableSqlNavigator.Checked;
 
-            TransferValueToMainForm("ReloadQueryEditorSetting`");
+            MyLibrary.ColorNewRowForeColor = TextHelper.GetSafeString(pnlNewRowForeColor.Tag);
+            MyLibrary.ColorNewRowBackColor = TextHelper.GetSafeString(pnlNewRowBackColor.Tag);
+            MyLibrary.ColorDeletedRowForeColor = TextHelper.GetSafeString(pnlDeletedRowForeColor.Tag);
+            MyLibrary.ColorDeletedRowBackColor = TextHelper.GetSafeString(pnlDeletedRowBackColor.Tag);
+            MyLibrary.ColorChangedCellForeColor = TextHelper.GetSafeString(pnlChangedCellForeColor.Tag);
+            MyLibrary.ColorChangedCellBackColor = TextHelper.GetSafeString(pnlChangedCellBackColor.Tag);
+
+            using (TraceLogger.Time("Performance.UI", "Options.Close.ReloadTableEditColors", context: null))
+            {
+                TransferValueToMainForm("ReloadTableEditColors`");
+            }
+
+            using (TraceLogger.Time("Performance.UI", "Options.Close.ReloadQueryEditorSetting", context: null))
+            {
+                TransferValueToMainForm("ReloadQueryEditorSetting`");
+            }
 
             //判斷語系檔案是否存在
             if (CheckLocalizationFileExist())
@@ -3143,14 +3238,20 @@ namespace JasonQuery.UI.Forms
                 if (cboLocalization.Text != TextHelper.GetSafeString(cboLocalization.Tag))
                 {
                     JasonQueryRepository.UpdateSetting("GlobalConfig", "Localization", cboLocalization.Text);
-
-                    LocalizationHelper.Localization = cboLocalization.Text;
                 }
+
+                //Apply even when the latest selected language equals the original saved language.
+                //A deferred preview may not yet have restored it.
+                LocalizationHelper.Localization = cboLocalization.Text;
             }
 
-            TransferValueToMainForm("ReloadLocalization`");
+            using (TraceLogger.Time("Performance.UI", "Options.Close.ReloadLocalization", context: null))
+            {
+                TransferValueToMainForm("ReloadLocalization`");
+            }
             #endregion
 
+            //The host's application-wide Busy cursor remains active until the close callback returns.
             Cursor = Cursors.Default;
 
             //20191013 關閉Tab - 要透過 MainForm 關閉才行, 否則 SubForm 關了, TabControl 沒關！
@@ -4426,18 +4527,51 @@ namespace JasonQuery.UI.Forms
 
         private void tmrMother2Child_Tick(object sender, EventArgs e)
         {
+            if (_isDispatchingLocalizationPreview || _isApplyingLocalizationPreview)
+            {
+                return;
+            }
+
             //由 TabControl 關閉 Options Form
             if (!string.IsNullOrEmpty(MyGlobal.GlobalTemp) && MyGlobal.GlobalTemp.StartsWith("CloseOptionsTab", StringComparison.Ordinal))
             {
-                var sTemp2 = MyGlobal.GlobalTemp;
-
                 MyGlobal.GlobalTemp = string.Empty; //避免重複觸發！
 
-                //從 MainForm 傳來的關閉指令，要先「取消套用，再告訴 MainForm 關閉 Options Form」，否則全域變數會被套用到
-                CancelApplyAndCloseOptionsForm();
+                //All cancel-close entries share the same synchronous host-owned visual transition.
+                TryCloseFromTabHost();
 
-                //20191013 關閉 - 要透過 MainForm 才行, 否則 SubForm 關了, TabControl 沒關！
-                TransferValueToMainForm(sTemp2);
+                return;
+            }
+
+            if (TryDispatchPendingLocalizationPreview())
+            {
+                return;
+            }
+
+            var preview = _localizationPreviewBusyScope;
+            var previewVersion = _localizationPreviewVersion;
+
+            if (preview != null)
+            {
+                try
+                {
+                    CloseVisualHost?.RemoveMissingOptionsPreviewLocalizationRecipients(this);
+
+                    if (HasPendingLocalizationPreviewReceipt())
+                    {
+                        preview.EnsureBusy();
+                    }
+                    else
+                    {
+                        EndLocalizationPreviewBusy();
+                    }
+                }
+                catch
+                {
+                    EndLocalizationPreviewBusy();
+
+                    throw;
+                }
             }
 
             //是否為 Reload Localization 套用？
@@ -4462,9 +4596,28 @@ namespace JasonQuery.UI.Forms
                 MyGlobal.InfoFromReloadLocalization = string.Empty;
             }
 
-            if (!_isApplyAndClose)
+            _isApplyingLocalizationPreview = preview != null && ReferenceEquals(preview, _localizationPreviewBusyScope);
+
+            try
             {
-                ApplyLocalizationSetting();
+                if (!_isApplyAndClose)
+                {
+                    using var trace = TraceLogger.Time("Performance.UI", "Options.RuntimeLocalization", context: null);
+
+                    ApplyLocalizationSetting();
+                }
+            }
+            finally
+            {
+                _isApplyingLocalizationPreview = false;
+
+                //The receipt was consumed before applying the localized UI, not after.
+                //Only this preview may release its Busy state; a newer preview retains ownership.
+                if (preview != null && ReferenceEquals(preview, _localizationPreviewBusyScope)
+                    && previewVersion == _localizationPreviewVersion)
+                {
+                    EndLocalizationPreviewBusy();
+                }
             }
         }
 
@@ -5895,23 +6048,203 @@ namespace JasonQuery.UI.Forms
 
         private void cboLocalization_SelectedIndexChanged(object sender, EventArgs e)
         {
-            if (!_isFormLoadFinished)
+            if (!_isFormLoadFinished || IsDisposed || Disposing || _isDispatchingLocalizationPreview
+                || _isApplyAndClose || CloseVisualHost?.IsOptionsCloseInProgress(this) == true)
             {
                 return;
             }
 
-            if (!CheckLocalizationFileExist(true))
+            //Do not block the C1 selection/close event with the synchronous MainForm reload.
+            //A newer selection replaces the pending one; the existing UI timer consumes it.
+            _pendingLocalizationPreview = cboLocalization.Text;
+        }
+
+        private bool TryDispatchPendingLocalizationPreview()
+        {
+            if (!_isFormLoadFinished || IsDisposed || Disposing || _isApplyAndClose
+                || _isDispatchingLocalizationPreview || _isApplyingLocalizationPreview
+                || CloseVisualHost?.IsOptionsCloseInProgress(this) == true
+                || string.IsNullOrEmpty(_pendingLocalizationPreview) || cboLocalization.DroppedDown)
             {
-                return;
+                return false;
             }
 
-            if (LocalizationHelper.Localization == cboLocalization.Text)
+            var localization = _pendingLocalizationPreview;
+
+            _pendingLocalizationPreview = null;
+
+            //The native drop-down has closed. Revalidate the current selection before dispatch.
+            if (!string.Equals(localization, cboLocalization.Text, StringComparison.Ordinal)
+                || !CheckLocalizationFileExist(true) || LocalizationHelper.Localization == localization)
             {
-                return;
+                return false;
             }
 
-            LocalizationHelper.Localization = cboLocalization.Text;
-            TransferValueToMainForm("ReloadLocalization`");
+            //The MainForm dispatch returns before the serial form timers finish.
+            //Keep the workspace-local cursor busy until Options consumes the final receipt.
+            var previewVersion = ++_localizationPreviewVersion;
+
+            _isDispatchingLocalizationPreview = true;
+
+            try
+            {
+                BeginLocalizationPreviewBusy();
+
+                TraceLogger.LogStage("Performance.UI", "Options.LocalizationPreview.DropDownClosedDispatch", context: null);
+                LocalizationHelper.Localization = localization;
+
+                TransferValueToMainForm("ReloadLocalization`");
+            }
+            catch
+            {
+                EndLocalizationPreviewBusy();
+
+                throw;
+            }
+            finally
+            {
+                _isDispatchingLocalizationPreview = false;
+
+                if (previewVersion == _localizationPreviewVersion && !HasPendingLocalizationPreviewReceipt())
+                {
+                    EndLocalizationPreviewBusy();
+                }
+            }
+
+            return true;
+        }
+
+        private bool HasPendingLocalizationPreviewReceipt()
+        {
+            const string command = "ReloadLocalization`";
+            var message = MyGlobal.InfoFromReloadLocalization;
+
+            return !string.IsNullOrEmpty(AccessibleDescription) && !string.IsNullOrEmpty(message)
+                   && message.StartsWith(command, StringComparison.Ordinal)
+                   && message.Substring(command.Length).Split(';').Contains(AccessibleDescription, StringComparer.Ordinal);
+        }
+
+        private void BeginLocalizationPreviewBusy()
+        {
+            if (_localizationPreviewBusyScope == null)
+            {
+                _localizationPreviewBusyScope = new LocalizationPreviewBusyScope(this, CloseVisualHost);
+
+                TraceLogger.LogStage("Performance.UI", "Options.LocalizationPreview.Busy.Enter", context: null);
+            }
+
+            _localizationPreviewBusyScope.EnsureBusy();
+        }
+
+        private void EndLocalizationPreviewBusy()
+        {
+            var scope = _localizationPreviewBusyScope;
+
+            _localizationPreviewBusyScope = null;
+            scope?.Dispose();
+        }
+
+        //This scope spans UI timer messages, so it does not acquire Application.UseWaitCursor.
+        //It owns only MainForm/OptionsForm's local cursor settings, not other windows or dialogs.
+        private sealed class LocalizationPreviewBusyScope : IDisposable
+        {
+            private readonly OptionsForm _owner;
+            private readonly MainForm _host;
+            private bool _previousOptionsWaitCursor;
+            private bool _previousHostWaitCursor;
+            private Cursor _previousCursor;
+            private bool _ownsLocalWaitState;
+            private bool _disposed;
+
+            internal LocalizationPreviewBusyScope(OptionsForm owner, MainForm host)
+            {
+                _owner = owner;
+                _host = host;
+            }
+
+            internal void EnsureBusy()
+            {
+                if (_disposed || _owner.IsDisposed || _owner.Disposing || Application.UseWaitCursor)
+                {
+                    return;
+                }
+
+                //If a separate application-wide Busy scope was already active, wait until it
+                //releases before capturing the workspace's own cursor state.
+                if (!_ownsLocalWaitState)
+                {
+                    _previousOptionsWaitCursor = _owner.UseWaitCursor;
+                    _previousHostWaitCursor = _host?.UseWaitCursor == true;
+                    _previousCursor = Cursor.Current;
+                    _ownsLocalWaitState = true;
+                }
+
+                if (_host != null && !_host.IsDisposed && !_host.Disposing && !_host.UseWaitCursor)
+                {
+                    _host.UseWaitCursor = true;
+                }
+
+                if (!_owner.UseWaitCursor)
+                {
+                    _owner.UseWaitCursor = true;
+                }
+
+                //Only update the system cursor immediately when the pointer is over this workspace.
+                if (IsPointerInActiveWorkspace())
+                {
+                    Cursor.Current = Cursors.WaitCursor;
+                }
+            }
+
+            private bool IsPointerInActiveWorkspace()
+            {
+                var window = (Form)_host ?? _owner;
+
+                return !window.IsDisposed && !window.Disposing && window.Visible && window.ContainsFocus
+                       && window.RectangleToScreen(window.ClientRectangle).Contains(Cursor.Position);
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+
+                try
+                {
+                    //An independent application-wide operation owns the cursor while it is active.
+                    //Do not clear its Busy state from a timer callback.
+                    if (_ownsLocalWaitState && !Application.UseWaitCursor)
+                    {
+                        try
+                        {
+                            if (_host != null && !_host.IsDisposed && !_host.Disposing)
+                            {
+                                _host.UseWaitCursor = _previousHostWaitCursor;
+                            }
+                        }
+                        finally
+                        {
+                            if (!_owner.IsDisposed && !_owner.Disposing)
+                            {
+                                _owner.UseWaitCursor = _previousOptionsWaitCursor;
+                            }
+
+                            if (IsPointerInActiveWorkspace() && Cursor.Current == Cursors.WaitCursor)
+                            {
+                                Cursor.Current = _previousCursor;
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    TraceLogger.LogStage("Performance.UI", "Options.LocalizationPreview.Busy.Exit", context: null);
+                }
+            }
         }
 
         private bool CheckLocalizationFileExist(bool showAlertOnError = false)

@@ -29,7 +29,6 @@ namespace JasonQuery.UI.Forms
             var schemaType = selection.SchemaType;
             var schemaName = selection.SchemaName;
 
-            tabSettings.TabVisible = false;
             tabSqlPreview.TabVisible = false;
 
             lblTableName01.Text = schemaName;
@@ -46,7 +45,6 @@ namespace JasonQuery.UI.Forms
                     {
                         tabTableStructure.TabVisible = true;
                         tabView100RowsTop.TabVisible = false;
-                        tabSettings.TabVisible = true;
                         tabData.TabVisible = true;
                         _selectedTableName = schemaName;
 

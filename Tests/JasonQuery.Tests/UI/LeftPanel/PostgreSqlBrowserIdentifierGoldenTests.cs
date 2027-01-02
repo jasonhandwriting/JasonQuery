@@ -1045,11 +1045,11 @@ namespace JasonQuery.Tests.UI.LeftPanel
             Assert.IsTrue(close.Contains("if (!HasPendingTableEditChanges())"));
             Assert.IsFalse(close.Contains("_modifiedCells.Clear();"));
 
-            var legacyClose = Between(browser, "StartsWith(\"CloseSchemaBrowserForm`\"", "//是否為 Reload Localization");
+            var appClose = Between(FormSource("MainForm.cs"), "private bool TryConfirmApplicationBrowserClose()", "private bool IsCurrentApplicationBrowserCloseTarget(");
 
-            Assert.IsTrue(legacyClose.Contains("MyGlobal.GlobalTemp.Replace($\"+{AccessibleDescription}+;\", string.Empty)"));
-            Assert.IsFalse(legacyClose.Contains("_modifiedCells.Clear();"));
-            Assert.IsTrue(browser.Contains("if (HasPendingTableEditChanges())"));
+            Assert.IsTrue(appClose.Contains("target.Browser.TryConfirmTabClose()"));
+            Assert.IsFalse(appClose.Contains("_modifiedCells.Clear();"));
+            Assert.IsFalse(browser.Contains("CloseSchemaBrowserForm`"), "Retire the duplicate Timer close route; both entry points must use the hidden-aware direct confirmation.");
             Assert.IsTrue(browser.Contains("if (HasPendingTableEditChanges() || (IsSqlServer && HasTableLocalEditsToPreserve()))"));
             Assert.IsTrue(pending.Contains("HasVisibleTableEditMarkers() || HasHiddenPendingTableEditChanges()"));
 

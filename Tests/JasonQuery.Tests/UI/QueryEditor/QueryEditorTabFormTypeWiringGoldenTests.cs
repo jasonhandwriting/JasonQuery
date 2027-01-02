@@ -217,8 +217,11 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(list.Contains("row[\"AccessibleDescription\"] = theTab.AccessibleDescription;"));
             Assert.IsTrue(list.Contains("RefreshSharedTabList();"));
             Assert.IsTrue(autoComplete.Contains("if (theTab.Control is QueryForm)"));
-            Assert.IsTrue(settings.Contains("tabPage.Control is QueryForm || tabPage.Control is SchemaBrowserForm"));
+            Assert.IsTrue(settings.Contains("ReloadQueryEditorSettingsForOpenEditors();"));
+            Assert.IsFalse(settings.Contains("GlobalTemp5"));
+
             Assert.AreEqual(1, Regex.Matches(source, @"SpecialTabName\s*\.\s*Contains\s*\(").Count);
+
             Assert.IsTrue(source.Contains("form.IsNameAllowed = name => SpecialTabName == null || !SpecialTabName.Contains(name);"));
         }
 
@@ -876,7 +879,7 @@ namespace JasonQuery.Tests.UI.QueryEditor
             Assert.IsTrue(reset.Contains("ClearSchemaObjectDisplayPane();") && reset.Contains("tabSchemaBrowser.SelectedTab = tabSqlPane;"));
             Assert.IsTrue(clear.Contains("ResetBrowserDataOutdatedUi();") && clear.Contains("editorSqlPane.Text = string.Empty;"));
 
-            foreach (var tab in new[] { "tabTableStructure", "tabView100RowsTop", "tabData", "tabSettings", "tabSqlPreview" })
+            foreach (var tab in new[] { "tabTableStructure", "tabView100RowsTop", "tabData", "tabSqlPreview" })
             {
                 Assert.IsTrue(clear.Contains(tab + ".TabVisible = false;"));
             }

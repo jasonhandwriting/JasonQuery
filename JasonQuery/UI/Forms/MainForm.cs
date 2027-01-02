@@ -58,6 +58,7 @@ namespace JasonQuery.UI.Forms
         private bool _isClosingTabPages;
         private QueryEditorCloseVisualScope _queryEditorCloseVisualScope;
         private FileOpeningRedrawScope _fileOpeningRedrawScope;
+        private OptionsCloseVisualScope _optionsCloseVisualScope;
         private bool _isClosingApplication;
         private HashSet<string> _MenuItems;
         private string _languageText = string.Empty;
@@ -3403,6 +3404,7 @@ namespace JasonQuery.UI.Forms
                                 _optionsForm = new OptionsForm
                                 {
                                     MdiParent = this,
+                                    CloseVisualHost = this,
                                     Tag = tabTitle,
                                     AccessibleDescription = accessibleDescription
                                 };
@@ -4525,9 +4527,28 @@ namespace JasonQuery.UI.Forms
                     return;
                 }
 
+                using var closeTrace = TraceLogger.Time("Performance.UI", "MainForm.OptionsClose.RemoveAndRestore", context: null);
+
                 try
                 {
+                    if (IsOptionsCloseInProgress(optionsForm))
+                    {
+                        Cursor.Current = Cursors.WaitCursor;
+
+                        ApplyPendingBrowserLocalizationBeforeOptionsClose();
+
+                        //A modal error or callback must not authorize removal of a different page.
+                        if (optionsForm.IsDisposed || optionsForm.Disposing || !ContainsTabPage(tabPage) || !ReferenceEquals(tabPage.Control, optionsForm)
+                            || !string.Equals(tabPage.AccessibleDescription, optionsForm.AccessibleDescription, StringComparison.Ordinal))
+                        {
+                            return;
+                        }
+                    }
+
+                    var closingIdentity = tabPage.AccessibleDescription;
+
                     RemoveClosedTabPage(tabPage);
+                    RemoveClosedOptionsLocalizationRecipient(closingIdentity);
 
                     mnuOptions.Enabled = true;
                     mnuOptions.Checked = false;
@@ -4547,6 +4568,8 @@ namespace JasonQuery.UI.Forms
                 }
                 catch (Exception ex)
                 {
+                    _optionsCloseVisualScope?.ResumeRedraw();
+
                     ExceptionDialogService.Show(this, ex);
                 }
             }
@@ -4628,35 +4651,18 @@ namespace JasonQuery.UI.Forms
             {
                 SaveRecentList(newValue.Substring(18));
             }
+            else if (newValue.StartsWith("ReloadTableEditColors`", StringComparison.Ordinal))
+            {
+                if (sender is OptionsForm)
+                {
+                    RefreshTableEditColorsForOpenBrowsers();
+                }
+            }
             else if (newValue.StartsWith("ReloadQueryEditorSetting`", StringComparison.Ordinal)) //重新載入 Query Editor 的設定值
             {
                 ApplySharedSqlNavigatorPreference();
 
-                var sbInfo = new StringBuilder();
-
-                for (var i = 0; i < tabControl1.TabPages.Count; i++)
-                {
-                    var tabPage = tabControl1.TabPages[i];
-                    var tabAccessibleDescription = tabPage.AccessibleDescription;
-
-                    //Schema Browser and SQL History also receive editor settings.
-                    if (tabPage.Control is QueryForm || tabPage.Control is SchemaBrowserForm
-                        || tabPage.Control is SqlHistoryForm || tabPage.Control is OracleCreateTableWizardForm)
-                    {
-                        sbInfo.Append($"{tabAccessibleDescription};");
-                    }
-                }
-
-                var info = sbInfo.ToString();
-
-                if (!string.IsNullOrWhiteSpace(info))
-                {
-                    MyGlobal.GlobalTemp5 = $"ReloadQueryEditorSetting`{info}";
-                }
-                else
-                {
-                    MyGlobal.GlobalTemp5 = string.Empty;
-                }
+                ReloadQueryEditorSettingsForOpenEditors();
             }
             else if (newValue.StartsWith("F7EditorStructuralDdl`", StringComparison.Ordinal))
             {
@@ -4755,8 +4761,12 @@ namespace JasonQuery.UI.Forms
             }
             else if (newValue.StartsWith("ReloadLocalization`", StringComparison.Ordinal)) //重新載入 Localization 的設定值
             {
+                using var localizationTrace = TraceLogger.Time("Performance.UI", "MainForm.ReloadLocalization", context: null);
+
                 try
                 {
+                    using var globalTrace = TraceLogger.Time("Performance.UI", "MainForm.ReloadLocalization.Global", context: null);
+
                     LoadGlobalSetting(true);
                     LocalizationHelper.LoadLocalizationXML();
                     ApplyLocalization();
@@ -4765,6 +4775,7 @@ namespace JasonQuery.UI.Forms
                 {
                     var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
+                    _optionsCloseVisualScope?.ResumeRedraw();
                     MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 }
 
@@ -4783,6 +4794,7 @@ namespace JasonQuery.UI.Forms
                     {
                         var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
+                        _optionsCloseVisualScope?.ResumeRedraw();
                         MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                     }
                 }
@@ -4790,6 +4802,8 @@ namespace JasonQuery.UI.Forms
                 {
                     try
                     {
+                        using var defaultTrace = TraceLogger.Time("Performance.UI", "MainForm.ReloadLocalization.Defaults", context: null);
+
                         LoadDefaultSetting();
                     }
                     catch (Exception ex)
@@ -4800,10 +4814,12 @@ namespace JasonQuery.UI.Forms
                                       + $"Root Message: {root.Message}\r\n\r\n"
                                       + ex.ToString();
 
+                        _optionsCloseVisualScope?.ResumeRedraw();
                         MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                     }
 
                     var sbInfo = new StringBuilder();
+                    var localizationPreviewRecipient = string.Empty;
 
                     try
                     {
@@ -4832,9 +4848,19 @@ namespace JasonQuery.UI.Forms
 
                             var supportsLocalizationReload = localizationTarget is QueryForm || localizationTarget is OptionsForm || localizationTarget is SchemaBrowserForm || localizationTarget is SqlHistoryForm || localizationTarget is OracleCreateTableWizardForm;
 
-                            if (supportsLocalizationReload && !string.IsNullOrWhiteSpace(tabAccessibleDescription))
+                            if (supportsLocalizationReload && !string.IsNullOrWhiteSpace(tabAccessibleDescription)
+                                && !(ReferenceEquals(localizationTarget, sender) && sender is OptionsForm closingOptions && IsOptionsCloseInProgress(closingOptions)))
                             {
-                                sbInfo.Append($"{tabAccessibleDescription};");
+                                if (ReferenceEquals(localizationTarget, sender) && sender is OptionsForm previewOptions
+                                    && previewOptions.IsLocalizationPreviewInProgress
+                                    && string.Equals(tabAccessibleDescription, previewOptions.AccessibleDescription, StringComparison.Ordinal))
+                                {
+                                    localizationPreviewRecipient = tabAccessibleDescription;
+                                }
+                                else
+                                {
+                                    sbInfo.Append($"{tabAccessibleDescription};");
+                                }
                             }
                         }
                     }
@@ -4842,7 +4868,15 @@ namespace JasonQuery.UI.Forms
                     {
                         var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
+                        _optionsCloseVisualScope?.ResumeRedraw();
                         MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
+                    }
+
+                    //Only an interactive Options language preview waits for its own final receipt.
+                    //The relative order of every other recipient and the close route remain unchanged.
+                    if (!string.IsNullOrEmpty(localizationPreviewRecipient))
+                    {
+                        sbInfo.Append($"{localizationPreviewRecipient};");
                     }
 
                     var info = sbInfo.ToString();
@@ -4899,6 +4933,7 @@ namespace JasonQuery.UI.Forms
                 {
                     var message = TraceLogger.GetStackTraceMessageAndContent(ex.StackTrace, ex.Message);
 
+                    _optionsCloseVisualScope?.ResumeRedraw();
                     MessageBox.Show(message, AppConfigHelper.MessageBoxCaption, MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
                 }
             }
@@ -4969,6 +5004,123 @@ namespace JasonQuery.UI.Forms
                 }
 
                 TryBindSharedSchemaExplorerAfterLegacyReload();
+            }
+        }
+
+        private void ApplyPendingBrowserLocalizationBeforeOptionsClose()
+        {
+            using var trace = TraceLogger.Time("Performance.UI", "MainForm.OptionsClose.BrowserLocalization", context: null);
+
+            var pages = tabControl1.TabPages.Cast<TabPage>().Where(page => page.Control is SchemaBrowserForm).ToArray();
+
+            foreach (var page in pages)
+            {
+                if (ContainsTabPage(page) && page.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing
+                    && !string.IsNullOrEmpty(page.AccessibleDescription)
+                    && string.Equals(page.AccessibleDescription, browser.AccessibleDescription, StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        browser.ApplyPendingLocalizationBeforeOptionsClose();
+                    }
+                    catch (Exception ex)
+                    {
+                        //A visual setting failure is not a transaction failure or a close veto.
+                        _optionsCloseVisualScope?.ResumeRedraw();
+
+                        TraceLogger.LogError("MainForm.OptionsClose.BrowserLocalization", ex);
+                        ExceptionDialogService.Show(this, ex);
+                    }
+                }
+            }
+        }
+
+        internal void RemoveMissingOptionsPreviewLocalizationRecipients(OptionsForm optionsForm)
+        {
+            if (IsDisposed || Disposing || InvokeRequired || optionsForm == null || optionsForm.IsDisposed
+                || optionsForm.Disposing || !optionsForm.IsLocalizationPreviewInProgress)
+            {
+                return;
+            }
+
+            var livePages = tabControl1.TabPages.Cast<TabPage>()
+                .Where(page => page.Control != null && !page.Control.IsDisposed && !page.Control.Disposing
+                               && !string.IsNullOrEmpty(page.AccessibleDescription)
+                               && string.Equals(page.AccessibleDescription, page.Control.AccessibleDescription, StringComparison.Ordinal))
+                .ToArray();
+
+            if (!livePages.Any(page => ReferenceEquals(page.Control, optionsForm)))
+            {
+                return;
+            }
+
+            const string command = "ReloadLocalization`";
+            var message = MyGlobal.InfoFromReloadLocalization;
+
+            if (string.IsNullOrEmpty(message) || !message.StartsWith(command, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var recipients = message.Substring(command.Length).Split(';').Where(identity => !string.IsNullOrEmpty(identity)).ToArray();
+            var liveIdentities = new HashSet<string>(livePages.Select(page => page.AccessibleDescription), StringComparer.Ordinal);
+            var remaining = recipients.Where(liveIdentities.Contains).ToArray();
+
+            if (remaining.Length != recipients.Length)
+            {
+                //A page closed between timer deliveries must not strand the preview's Busy cursor.
+                //Never skip a live receipt or change the transaction mailbox.
+                MyGlobal.InfoFromReloadLocalization = remaining.Length == 0 ? string.Empty : $"{command}{string.Join(";", remaining)};";
+            }
+        }
+
+        private static void RemoveClosedOptionsLocalizationRecipient(string identity)
+        {
+            const string command = "ReloadLocalization`";
+            var message = MyGlobal.InfoFromReloadLocalization;
+
+            if (string.IsNullOrEmpty(identity) || string.IsNullOrEmpty(message) || !message.StartsWith(command, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var recipients = message.Substring(command.Length).Split(';');
+
+            if (!recipients.Contains(identity, StringComparer.Ordinal))
+            {
+                return;
+            }
+
+            //Remove only the closed Options instance, keeping all other recipients in their original order.
+            var remaining = recipients.Where(recipient => !string.IsNullOrEmpty(recipient) && !string.Equals(recipient, identity, StringComparison.Ordinal)).ToArray();
+
+            MyGlobal.InfoFromReloadLocalization = remaining.Length == 0 ? string.Empty : $"{command}{string.Join(";", remaining)};";
+        }
+
+        private void ReloadQueryEditorSettingsForOpenEditors()
+        {
+            //Only QueryForm consumes editor settings. Do not leave a shared mailbox waiting for non-recipients.
+            var pages = tabControl1.TabPages.Cast<TabPage>().Where(page => page.Control is QueryForm).ToArray();
+
+            foreach (var page in pages)
+            {
+                if (ContainsTabPage(page) && page.Control is QueryForm query && !query.IsDisposed && !query.Disposing
+                    && !string.IsNullOrEmpty(page.AccessibleDescription)
+                    && string.Equals(page.AccessibleDescription, query.AccessibleDescription, StringComparison.Ordinal))
+                {
+                    query.ReloadQueryEditorSettingsFromHost();
+                }
+            }
+        }
+
+        private void RefreshTableEditColorsForOpenBrowsers()
+        {
+            foreach (TabPage page in tabControl1.TabPages)
+            {
+                if (page.Control is SchemaBrowserForm browser && !browser.IsDisposed && !browser.Disposing)
+                {
+                    browser.RefreshTableEditColors();
+                }
             }
         }
 
@@ -5736,57 +5888,14 @@ namespace JasonQuery.UI.Forms
                 //20240823 此處設定由 -1 改為 0，方便關閉 Schema Brower 時，判斷是否由 Main Form 關閉的
                 MyGlobal.CommitRollbackCheck = 0; //Mark the application-close phase for SchemaBrowser.
 
-                //20240802 判斷是否有異動 SchemaBrowser 內容，並詢問是否要繼續「關閉」JasonQuery
-                #region 關閉 SchemaBrowser Form !
+                //Confirm all live Browsers directly; a transaction notification must never block application close.
                 using (TraceLogger.Time("Performance.UI", "MainForm.Close.SchemaBrowserCheck", context: null))
                 {
-                    sb.Clear();
-                    sb.Append("CloseSchemaBrowserForm`");
-
-                    foreach (TabPage theTab in tabControl1.TabPages)
-                    {
-                        var tabAccessibleDescription = theTab.AccessibleDescription;
-
-                        if (theTab.Control is SchemaBrowserForm)
-                        {
-                            sb.Append(tabAccessibleDescription).Append(";");
-                        }
-                    }
-
-                    MyGlobal.GlobalTemp = sb.ToString();
-
-                    if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
-                    {
-                        MyGlobal.GlobalTemp = string.Empty; //沒有開啟 SchemaBrowser
-                    }
-
-                    var isCancelClose = false;
-
-                    while (!string.IsNullOrEmpty(MyGlobal.GlobalTemp))
-                    {
-                        if (MyGlobal.GlobalTemp.Contains("|CANCEL;"))
-                        {
-                            MyGlobal.GlobalTemp = string.Empty;
-                            isCancelClose = true;
-
-                            break;
-                        }
-
-                        if (MyGlobal.GlobalTemp == "CloseSchemaBrowserForm`")
-                        {
-                            MyGlobal.GlobalTemp = string.Empty;
-                            break;
-                        }
-
-                        Application.DoEvents();
-                    }
-
-                    if (isCancelClose)
+                    if (!TryConfirmApplicationBrowserClose())
                     {
                         return false;
                     }
                 }
-                #endregion
 
                 //Recovery consent is not permission to bypass local-edit, backup or Save As checks.
                 if (recoveryCloseApproved)
@@ -5822,6 +5931,37 @@ namespace JasonQuery.UI.Forms
                 MyGlobal.CommitRollbackCheck = -1;
                 _isClosingApplication = false;
             }
+        }
+
+        private bool TryConfirmApplicationBrowserClose()
+        {
+            //Capture the exact hosted Browser identities before showing any confirmation.
+            var targets = tabControl1.TabPages.Cast<TabPage>()
+                                     .Where(page => page.Control is SchemaBrowserForm)
+                                     .Select(page => new { Page = page, Browser = (SchemaBrowserForm)page.Control, Identity = page.AccessibleDescription })
+                                     .ToArray();
+
+            foreach (var target in targets)
+            {
+                if (!IsCurrentApplicationBrowserCloseTarget(target.Page, target.Browser, target.Identity)
+                    || !target.Browser.TryConfirmTabClose()
+                    || !IsCurrentApplicationBrowserCloseTarget(target.Page, target.Browser, target.Identity))
+                {
+                    return false;
+                }
+            }
+
+            //A modal confirmation can pump messages. Consent for an old target cannot authorize a new one.
+            return tabControl1.TabPages.Cast<TabPage>().Count(page => page.Control is SchemaBrowserForm) == targets.Length
+                   && targets.All(target => IsCurrentApplicationBrowserCloseTarget(target.Page, target.Browser, target.Identity));
+        }
+
+        private bool IsCurrentApplicationBrowserCloseTarget(TabPage page, SchemaBrowserForm browser, string identity)
+        {
+            return !IsDisposed && !Disposing && browser != null && !browser.IsDisposed && !browser.Disposing
+                   && !browser.InvokeRequired && ContainsTabPage(page) && ReferenceEquals(page.Control, browser)
+                   && !string.IsNullOrEmpty(identity) && string.Equals(page.AccessibleDescription, identity, StringComparison.Ordinal)
+                   && string.Equals(browser.AccessibleDescription, identity, StringComparison.Ordinal);
         }
 
         private void ReleaseRecoveryConnectionBeforeExit()
@@ -6005,9 +6145,211 @@ namespace JasonQuery.UI.Forms
             OpenFile();
         }
 
+        internal bool IsOptionsCloseInProgress(OptionsForm optionsForm)
+        {
+            return _optionsCloseVisualScope?.Owns(optionsForm) == true;
+        }
+
+        internal IDisposable BeginOptionsCloseVisualScope(OptionsForm optionsForm)
+        {
+            if (optionsForm == null || optionsForm.IsDisposed || optionsForm.Disposing || IsDisposed || Disposing
+                || InvokeRequired || _isClosingApplication || _optionsCloseVisualScope != null)
+            {
+                return null;
+            }
+
+            var page = tabControl1.TabPages.Cast<TabPage>().FirstOrDefault(target => ReferenceEquals(target.Control, optionsForm)
+                       && !string.IsNullOrEmpty(target.AccessibleDescription)
+                       && string.Equals(target.AccessibleDescription, optionsForm.AccessibleDescription, StringComparison.Ordinal));
+
+            if (page == null)
+            {
+                return null;
+            }
+
+            var scope = new OptionsCloseVisualScope(this, page, optionsForm);
+
+            _optionsCloseVisualScope = scope;
+
+            try
+            {
+                scope.BeginBusy();
+                return scope;
+            }
+            catch (Exception ex)
+            {
+                scope.Dispose();
+                TraceLogger.LogError("MainForm.OptionsClose.VisualScope.Enter", ex);
+
+                return null;
+            }
+        }
+
+        internal void BeginOptionsCloseRedraw(OptionsForm optionsForm)
+        {
+            if (IsOptionsCloseInProgress(optionsForm))
+            {
+                _optionsCloseVisualScope.TryBeginRedraw();
+            }
+        }
+
+        //Scope only the active tab host, never the MainForm, F7 or another window.
+        //Busy starts before the operation; redraw deferral starts only once Apply has committed settings.
+        private sealed class OptionsCloseVisualScope : IDisposable
+        {
+            private readonly MainForm _owner;
+            private readonly TabPage _page;
+            private readonly OptionsForm _options;
+            private readonly bool _previousUseWaitCursor;
+            private readonly Cursor _previousCursor;
+            private IntPtr _redrawHandle;
+            private bool _disposed;
+
+            internal OptionsCloseVisualScope(MainForm owner, TabPage page, OptionsForm options)
+            {
+                _owner = owner;
+                _page = page;
+                _options = options;
+                _previousUseWaitCursor = Application.UseWaitCursor;
+                _previousCursor = Cursor.Current;
+            }
+
+            internal bool Owns(OptionsForm options)
+            {
+                return !_disposed && ReferenceEquals(_options, options);
+            }
+
+            internal void BeginBusy()
+            {
+                _owner.ClearTabTooltip();
+
+                Application.UseWaitCursor = true;
+                Cursor.Current = Cursors.WaitCursor;
+
+                TraceLogger.LogStage("Performance.UI", "MainForm.OptionsClose.Busy.Enter", context: null);
+            }
+
+            internal void TryBeginRedraw()
+            {
+                if (_disposed || _redrawHandle != IntPtr.Zero || _owner.IsDisposed || _owner.Disposing
+                    || _owner._isClosingApplication || _owner._fileOpeningRedrawScope != null
+                    || _owner._queryEditorCloseVisualScope?.IsActive == true
+                    || !_owner.ContainsTabPage(_page) || !ReferenceEquals(_owner.tabControl1.SelectedTab, _page)
+                    || !ReferenceEquals(_page.Control, _options))
+                {
+                    return;
+                }
+
+                var host = _owner.tabControl1;
+
+                if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var handle = host.Handle;
+
+                    if (host.IsDisposed || host.Disposing || !host.IsHandleCreated || !host.Visible || host.Handle != handle)
+                    {
+                        return;
+                    }
+
+                    _redrawHandle = handle;
+
+                    SendRedrawMessage(_redrawHandle, SetRedrawMessage, IntPtr.Zero, IntPtr.Zero);
+                    TraceLogger.LogStage("Performance.UI", "MainForm.OptionsClose.Redraw.Enter", context: null);
+                }
+                catch (Exception ex)
+                {
+                    ResumeRedraw();
+                    TraceLogger.LogError("MainForm.OptionsClose.Redraw.Enter", ex);
+                }
+            }
+
+            internal void ResumeRedraw()
+            {
+                var handle = _redrawHandle;
+
+                _redrawHandle = IntPtr.Zero;
+
+                if (handle == IntPtr.Zero)
+                {
+                    return;
+                }
+
+                try
+                {
+                    var host = _owner.tabControl1;
+
+                    //The native suspension can affect visibility; always resume the exact live handle.
+                    if (host != null && !host.IsDisposed && !host.Disposing && host.IsHandleCreated && host.Handle == handle)
+                    {
+                        SendRedrawMessage(handle, SetRedrawMessage, new IntPtr(1), IntPtr.Zero);
+
+                        host.Invalidate(true);
+                        host.Update();
+
+                        TraceLogger.LogStage("Performance.UI", "MainForm.OptionsClose.Redraw.Exit", context: null);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    TraceLogger.LogError("MainForm.OptionsClose.Redraw.Exit", ex);
+                }
+            }
+
+            public void Dispose()
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _disposed = true;
+
+                try
+                {
+                    ResumeRedraw();
+                }
+                finally
+                {
+                    try
+                    {
+                        Application.UseWaitCursor = _previousUseWaitCursor;
+                    }
+                    catch (Exception ex)
+                    {
+                        TraceLogger.LogError("MainForm.OptionsClose.RestoreUseWaitCursor", ex);
+                    }
+                    finally
+                    {
+                        try
+                        {
+                            Cursor.Current = _previousCursor;
+
+                            TraceLogger.LogStage("Performance.UI", "MainForm.OptionsClose.Busy.Exit", context: null);
+                        }
+                        catch (Exception ex)
+                        {
+                            TraceLogger.LogError("MainForm.OptionsClose.RestoreCursor", ex);
+                        }
+                        finally
+                        {
+                            if (ReferenceEquals(_owner._optionsCloseVisualScope, this))
+                            {
+                                _owner._optionsCloseVisualScope = null;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         private FileOpeningRedrawScope BeginFileOpeningRedraw()
         {
-            if (_fileOpeningRedrawScope != null || _queryEditorCloseVisualScope != null
+            if (_fileOpeningRedrawScope != null || _queryEditorCloseVisualScope != null || _optionsCloseVisualScope != null
                 || _isClosingTabPages || _isClosingApplication || IsDisposed || Disposing)
             {
                 return null;
@@ -6157,7 +6499,7 @@ namespace JasonQuery.UI.Forms
 
             internal void TryBegin(TabPage page)
             {
-                if (_disposed || IsActive || _owner._fileOpeningRedrawScope?.IsRedrawSuspended == true
+                if (_disposed || IsActive || _owner._fileOpeningRedrawScope?.IsRedrawSuspended == true || _owner._optionsCloseVisualScope != null
                     || !ReferenceEquals(page, _targetPage) || !_owner.ContainsTabPage(page))
                 {
                     return;

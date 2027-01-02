@@ -377,7 +377,6 @@ namespace JasonQuery.UI.Forms
         private void PrepareDisplaySchemaInfoStart()
         {
             //20240602 此處先隱藏，畫面顯示效果較佳
-            tabSettings.TabVisible = false;
             tabSqlPreview.TabVisible = false;
         }
 
@@ -508,7 +507,6 @@ namespace JasonQuery.UI.Forms
             tabTableStructure.TabVisible = false;
             tabView100RowsTop.TabVisible = false;
             tabData.TabVisible = false;
-            tabSettings.TabVisible = false;
             tabSqlPreview.TabVisible = false;
 
             editorSqlPane.ReadOnly = false;
@@ -578,19 +576,6 @@ namespace JasonQuery.UI.Forms
                     case "tabData":
                         {
                             if (tabData.TabVisible)
-                            {
-                                tabSchemaBrowser.SelectedTab = tabData;
-                            }
-                            else
-                            {
-                                tabSchemaBrowser.SelectedTab = tabSqlPane;
-                            }
-
-                            break;
-                        }
-                    case "tabSettings":
-                        {
-                            if (tabSettings.TabVisible)
                             {
                                 tabSchemaBrowser.SelectedTab = tabData;
                             }

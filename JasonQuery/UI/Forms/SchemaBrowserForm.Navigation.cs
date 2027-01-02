@@ -80,8 +80,6 @@ namespace JasonQuery.UI.Forms
                 { "tabSqlPane", () => editorSqlPane.Focus() },
                 { "tabTableStructure", () => c1GridStructure.Focus() },
                 { "tabView100RowsTop", () => c1Grid100RowsTop.Focus() },
-                // "tabData" //20240601 此處需要經由使用者點擊 Grid 觸發「檢查按鈕狀態函數 - CheckButtonEnabled」，Focus 方法並不會觸發！
-                { "tabSettings", () => txtTemp.Focus() },
                 { "tabSqlPreview", () => editorSqlPreview.Focus() }
             };
 

@@ -127,21 +127,6 @@ namespace JasonQuery.UI.Forms
             this.btnHighlightData = new System.Windows.Forms.ToolStripButton();
             this.btnClearHighlightData = new System.Windows.Forms.ToolStripButton();
             this.toolStripSeparator18 = new System.Windows.Forms.ToolStripSeparator();
-            this.tabSettings = new C1.Win.C1Command.C1DockingTabPage();
-            this.grpEditedColors = new System.Windows.Forms.GroupBox();
-            this.txtTemp = new System.Windows.Forms.TextBox();
-            this.pnlChangedCellBackColor = new System.Windows.Forms.Panel();
-            this.lblChangedCellBackColor = new System.Windows.Forms.Label();
-            this.pnlChangedCellForeColor = new System.Windows.Forms.Panel();
-            this.lblChangedCellForeColor = new System.Windows.Forms.Label();
-            this.pnlDeletedRowBackColor = new System.Windows.Forms.Panel();
-            this.lblDeletedRowBackColor = new System.Windows.Forms.Label();
-            this.pnlDeletedRowForeColor = new System.Windows.Forms.Panel();
-            this.lblDeletedRowForeColor = new System.Windows.Forms.Label();
-            this.pnlNewRowBackColor = new System.Windows.Forms.Panel();
-            this.lblNewRowBackColor = new System.Windows.Forms.Label();
-            this.pnlNewRowForeColor = new System.Windows.Forms.Panel();
-            this.lblNewRowForeColor = new System.Windows.Forms.Label();
             this.tabSqlPreview = new C1.Win.C1Command.C1DockingTabPage();
             this.editorSqlPreview = new JasonLibrary.UI.Controls.ScintillaEditor();
             this.tsSqlPreview = new System.Windows.Forms.ToolStrip();
@@ -192,8 +177,6 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.btnOK)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.c1GridData)).BeginInit();
             this.tsData.SuspendLayout();
-            this.tabSettings.SuspendLayout();
-            this.grpEditedColors.SuspendLayout();
             this.tabSqlPreview.SuspendLayout();
             this.tsSqlPreview.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.c1ThemeController1)).BeginInit();
@@ -206,7 +189,6 @@ namespace JasonQuery.UI.Forms
             this.tabSchemaBrowser.Controls.Add(this.tabTableStructure);
             this.tabSchemaBrowser.Controls.Add(this.tabView100RowsTop);
             this.tabSchemaBrowser.Controls.Add(this.tabData);
-            this.tabSchemaBrowser.Controls.Add(this.tabSettings);
             this.tabSchemaBrowser.Controls.Add(this.tabSqlPreview);
             this.tabSchemaBrowser.Dock = System.Windows.Forms.DockStyle.Fill;
             this.tabSchemaBrowser.Location = new System.Drawing.Point(0, 0);
@@ -1297,187 +1279,6 @@ namespace JasonQuery.UI.Forms
             this.toolStripSeparator18.Name = "toolStripSeparator18";
             this.toolStripSeparator18.Size = new System.Drawing.Size(6, 25);
             // 
-            // tabSettings
-            // 
-            this.tabSettings.Controls.Add(this.grpEditedColors);
-            this.tabSettings.Image = ((System.Drawing.Image)(resources.GetObject("tabSettings.Image")));
-            this.tabSettings.Location = new System.Drawing.Point(1, 27);
-            this.tabSettings.Name = "tabSettings";
-            this.tabSettings.Size = new System.Drawing.Size(1434, 680);
-            this.tabSettings.TabIndex = 4;
-            this.tabSettings.TabVisible = false;
-            this.tabSettings.Text = "Settings";
-            // 
-            // grpEditedColors
-            // 
-            this.grpEditedColors.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
-            this.grpEditedColors.Controls.Add(this.txtTemp);
-            this.grpEditedColors.Controls.Add(this.pnlChangedCellBackColor);
-            this.grpEditedColors.Controls.Add(this.lblChangedCellBackColor);
-            this.grpEditedColors.Controls.Add(this.pnlChangedCellForeColor);
-            this.grpEditedColors.Controls.Add(this.lblChangedCellForeColor);
-            this.grpEditedColors.Controls.Add(this.pnlDeletedRowBackColor);
-            this.grpEditedColors.Controls.Add(this.lblDeletedRowBackColor);
-            this.grpEditedColors.Controls.Add(this.pnlDeletedRowForeColor);
-            this.grpEditedColors.Controls.Add(this.lblDeletedRowForeColor);
-            this.grpEditedColors.Controls.Add(this.pnlNewRowBackColor);
-            this.grpEditedColors.Controls.Add(this.lblNewRowBackColor);
-            this.grpEditedColors.Controls.Add(this.pnlNewRowForeColor);
-            this.grpEditedColors.Controls.Add(this.lblNewRowForeColor);
-            this.grpEditedColors.Location = new System.Drawing.Point(22, 12);
-            this.grpEditedColors.Name = "grpEditedColors";
-            this.grpEditedColors.Size = new System.Drawing.Size(1394, 110);
-            this.grpEditedColors.TabIndex = 126;
-            this.grpEditedColors.TabStop = false;
-            this.grpEditedColors.Text = "Color Config";
-            this.c1ThemeController1.SetTheme(this.grpEditedColors, "(default)");
-            // 
-            // txtTemp
-            // 
-            this.txtTemp.Location = new System.Drawing.Point(-104, 11);
-            this.txtTemp.Name = "txtTemp";
-            this.txtTemp.Size = new System.Drawing.Size(100, 23);
-            this.txtTemp.TabIndex = 127;
-            this.c1ThemeController1.SetTheme(this.txtTemp, "(default)");
-            // 
-            // pnlChangedCellBackColor
-            // 
-            this.pnlChangedCellBackColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlChangedCellBackColor.Location = new System.Drawing.Point(477, 77);
-            this.pnlChangedCellBackColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlChangedCellBackColor.Name = "pnlChangedCellBackColor";
-            this.pnlChangedCellBackColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlChangedCellBackColor.TabIndex = 51;
-            this.c1ThemeController1.SetTheme(this.pnlChangedCellBackColor, "(default)");
-            this.pnlChangedCellBackColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblChangedCellBackColor
-            // 
-            this.lblChangedCellBackColor.AutoSize = true;
-            this.lblChangedCellBackColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblChangedCellBackColor.Location = new System.Drawing.Point(347, 80);
-            this.lblChangedCellBackColor.Name = "lblChangedCellBackColor";
-            this.lblChangedCellBackColor.Size = new System.Drawing.Size(149, 16);
-            this.lblChangedCellBackColor.TabIndex = 50;
-            this.lblChangedCellBackColor.Text = "Changed Cell Back Color:";
-            this.lblChangedCellBackColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.c1ThemeController1.SetTheme(this.lblChangedCellBackColor, "(default)");
-            // 
-            // pnlChangedCellForeColor
-            // 
-            this.pnlChangedCellForeColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlChangedCellForeColor.Location = new System.Drawing.Point(150, 77);
-            this.pnlChangedCellForeColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlChangedCellForeColor.Name = "pnlChangedCellForeColor";
-            this.pnlChangedCellForeColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlChangedCellForeColor.TabIndex = 53;
-            this.c1ThemeController1.SetTheme(this.pnlChangedCellForeColor, "(default)");
-            this.pnlChangedCellForeColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblChangedCellForeColor
-            // 
-            this.lblChangedCellForeColor.AutoSize = true;
-            this.lblChangedCellForeColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblChangedCellForeColor.Location = new System.Drawing.Point(28, 80);
-            this.lblChangedCellForeColor.Name = "lblChangedCellForeColor";
-            this.lblChangedCellForeColor.Size = new System.Drawing.Size(148, 16);
-            this.lblChangedCellForeColor.TabIndex = 52;
-            this.lblChangedCellForeColor.Text = "Changed Cell Fore Color:";
-            this.lblChangedCellForeColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.c1ThemeController1.SetTheme(this.lblChangedCellForeColor, "(default)");
-            // 
-            // pnlDeletedRowBackColor
-            // 
-            this.pnlDeletedRowBackColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlDeletedRowBackColor.Location = new System.Drawing.Point(499, 49);
-            this.pnlDeletedRowBackColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlDeletedRowBackColor.Name = "pnlDeletedRowBackColor";
-            this.pnlDeletedRowBackColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlDeletedRowBackColor.TabIndex = 47;
-            this.c1ThemeController1.SetTheme(this.pnlDeletedRowBackColor, "(default)");
-            this.pnlDeletedRowBackColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblDeletedRowBackColor
-            // 
-            this.lblDeletedRowBackColor.AutoSize = true;
-            this.lblDeletedRowBackColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDeletedRowBackColor.Location = new System.Drawing.Point(347, 52);
-            this.lblDeletedRowBackColor.Name = "lblDeletedRowBackColor";
-            this.lblDeletedRowBackColor.Size = new System.Drawing.Size(146, 16);
-            this.lblDeletedRowBackColor.TabIndex = 46;
-            this.lblDeletedRowBackColor.Text = "Deleted Row Back Color:";
-            this.lblDeletedRowBackColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.c1ThemeController1.SetTheme(this.lblDeletedRowBackColor, "(default)");
-            // 
-            // pnlDeletedRowForeColor
-            // 
-            this.pnlDeletedRowForeColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlDeletedRowForeColor.Location = new System.Drawing.Point(150, 49);
-            this.pnlDeletedRowForeColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlDeletedRowForeColor.Name = "pnlDeletedRowForeColor";
-            this.pnlDeletedRowForeColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlDeletedRowForeColor.TabIndex = 49;
-            this.c1ThemeController1.SetTheme(this.pnlDeletedRowForeColor, "(default)");
-            this.pnlDeletedRowForeColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblDeletedRowForeColor
-            // 
-            this.lblDeletedRowForeColor.AutoSize = true;
-            this.lblDeletedRowForeColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblDeletedRowForeColor.Location = new System.Drawing.Point(28, 52);
-            this.lblDeletedRowForeColor.Name = "lblDeletedRowForeColor";
-            this.lblDeletedRowForeColor.Size = new System.Drawing.Size(145, 16);
-            this.lblDeletedRowForeColor.TabIndex = 48;
-            this.lblDeletedRowForeColor.Text = "Deleted Row Fore Color:";
-            this.lblDeletedRowForeColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.c1ThemeController1.SetTheme(this.lblDeletedRowForeColor, "(default)");
-            // 
-            // pnlNewRowBackColor
-            // 
-            this.pnlNewRowBackColor.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(255)))), ((int)(((byte)(255)))), ((int)(((byte)(192)))));
-            this.pnlNewRowBackColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlNewRowBackColor.Location = new System.Drawing.Point(477, 21);
-            this.pnlNewRowBackColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlNewRowBackColor.Name = "pnlNewRowBackColor";
-            this.pnlNewRowBackColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlNewRowBackColor.TabIndex = 43;
-            this.pnlNewRowBackColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblNewRowBackColor
-            // 
-            this.lblNewRowBackColor.AutoSize = true;
-            this.lblNewRowBackColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblNewRowBackColor.Location = new System.Drawing.Point(347, 23);
-            this.lblNewRowBackColor.Name = "lblNewRowBackColor";
-            this.lblNewRowBackColor.Size = new System.Drawing.Size(127, 16);
-            this.lblNewRowBackColor.TabIndex = 42;
-            this.lblNewRowBackColor.Text = "New Row Back Color:";
-            this.lblNewRowBackColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.c1ThemeController1.SetTheme(this.lblNewRowBackColor, "(default)");
-            // 
-            // pnlNewRowForeColor
-            // 
-            this.pnlNewRowForeColor.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
-            this.pnlNewRowForeColor.Location = new System.Drawing.Point(150, 21);
-            this.pnlNewRowForeColor.Margin = new System.Windows.Forms.Padding(3, 4, 3, 4);
-            this.pnlNewRowForeColor.Name = "pnlNewRowForeColor";
-            this.pnlNewRowForeColor.Size = new System.Drawing.Size(74, 23);
-            this.pnlNewRowForeColor.TabIndex = 45;
-            this.c1ThemeController1.SetTheme(this.pnlNewRowForeColor, "(default)");
-            this.pnlNewRowForeColor.Click += new System.EventHandler(this.SelectColor_Click);
-            // 
-            // lblNewRowForeColor
-            // 
-            this.lblNewRowForeColor.AutoSize = true;
-            this.lblNewRowForeColor.Font = new System.Drawing.Font("微軟正黑體", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(136)));
-            this.lblNewRowForeColor.Location = new System.Drawing.Point(28, 23);
-            this.lblNewRowForeColor.Name = "lblNewRowForeColor";
-            this.lblNewRowForeColor.Size = new System.Drawing.Size(126, 16);
-            this.lblNewRowForeColor.TabIndex = 44;
-            this.lblNewRowForeColor.Text = "New Row Fore Color:";
-            this.lblNewRowForeColor.TextAlign = System.Drawing.ContentAlignment.MiddleRight;
-            // 
             // tabSqlPreview
             // 
             this.tabSqlPreview.Controls.Add(this.editorSqlPreview);
@@ -1751,9 +1552,6 @@ namespace JasonQuery.UI.Forms
             ((System.ComponentModel.ISupportInitialize)(this.c1GridData)).EndInit();
             this.tsData.ResumeLayout(false);
             this.tsData.PerformLayout();
-            this.tabSettings.ResumeLayout(false);
-            this.grpEditedColors.ResumeLayout(false);
-            this.grpEditedColors.PerformLayout();
             this.tabSqlPreview.ResumeLayout(false);
             this.tabSqlPreview.PerformLayout();
             this.tsSqlPreview.ResumeLayout(false);
@@ -1816,21 +1614,7 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator12;
         private System.Windows.Forms.ToolStripButton btnRefreshData;
         private System.Windows.Forms.ToolStripButton btnFilterRedData;
-        private C1.Win.C1Command.C1DockingTabPage tabSettings;
         private C1.Win.C1Command.C1DockingTabPage tabSqlPreview;
-        private System.Windows.Forms.GroupBox grpEditedColors;
-        private System.Windows.Forms.Panel pnlChangedCellBackColor;
-        private System.Windows.Forms.Label lblChangedCellBackColor;
-        private System.Windows.Forms.Panel pnlChangedCellForeColor;
-        private System.Windows.Forms.Label lblChangedCellForeColor;
-        private System.Windows.Forms.Panel pnlDeletedRowBackColor;
-        private System.Windows.Forms.Label lblDeletedRowBackColor;
-        private System.Windows.Forms.Panel pnlDeletedRowForeColor;
-        private System.Windows.Forms.Label lblDeletedRowForeColor;
-        private System.Windows.Forms.Panel pnlNewRowBackColor;
-        private System.Windows.Forms.Label lblNewRowBackColor;
-        private System.Windows.Forms.Panel pnlNewRowForeColor;
-        private System.Windows.Forms.Label lblNewRowForeColor;
         private System.Windows.Forms.ToolStrip tsSqlPreview;
         private System.Windows.Forms.ToolStripButton btnSelectAllSqlPreview;
         private System.Windows.Forms.ToolStripButton btnCopySqlPreview;
@@ -1878,7 +1662,6 @@ namespace JasonQuery.UI.Forms
         private System.Windows.Forms.ToolStripButton btnClearHighlightData;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator18;
         private C1.Win.C1SuperTooltip.C1SuperTooltip c1SuperTooltip1;
-        private System.Windows.Forms.TextBox txtTemp;
         private System.Windows.Forms.ToolStripButton btnApplyEditSqlPreview;
         private System.Windows.Forms.ToolStripButton btnCancelEditSqlPreview;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator7;

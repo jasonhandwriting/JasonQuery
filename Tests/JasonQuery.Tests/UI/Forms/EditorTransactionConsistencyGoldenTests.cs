@@ -523,7 +523,7 @@ namespace JasonQuery.Tests.UI.Forms
         public void M2GA109_RecoveryCleanupIsAfterAllLocalCloseChecks()
         {
             var main = GAForm("MainForm.cs", "private bool BeforeCloseApplication(");
-            var browserCancel = main.IndexOf("if(isCancelClose){returnfalse;}", StringComparison.Ordinal);
+            var browserCancel = main.IndexOf("if(!TryConfirmApplicationBrowserClose()){returnfalse;}", StringComparison.Ordinal);
             var backup = main.IndexOf("varcanClose=AppConfigHelper.IsBackupFile?TryPersistDirtyEditorBackupsBeforeClose():CloseTabBeforeCloseApplication();", StringComparison.Ordinal);
             var cleanup = main.IndexOf("if(canClose){ReleaseRecoveryConnectionBeforeExit();}", StringComparison.Ordinal);
 

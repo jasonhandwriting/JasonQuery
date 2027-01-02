@@ -425,7 +425,6 @@ namespace JasonQuery.UI.Forms
 
             tabTableStructure.TabVisible = isTable;
             tabData.TabVisible = isTable;
-            tabSettings.TabVisible = isTable;
             tabView100RowsTop.TabVisible = isView;
             tabSqlPreview.TabVisible = false;
 
